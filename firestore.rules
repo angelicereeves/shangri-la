@@ -1,0 +1,1779 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================
+    // AUTHENTICATION
+    // ========================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated()
+        && request.auth.uid == userId;
+    }
+
+    // ========================================
+    // SHARED VALIDATION
+    // ========================================
+
+    function validTheme(theme) {
+      return theme in [
+        'emerald',
+        'orchid',
+        'ocean',
+        'midnight',
+        'sakura',
+        'arctic',
+        'forest',
+        'celestial',
+        'ruby',
+        'golden',
+        'lagoon'
+      ];
+    }
+
+    function validDayOfWeek(day) {
+      return day in [
+        'monday',
+        'tuesday',
+        'wednesday',
+        'thursday',
+        'friday',
+        'saturday',
+        'sunday'
+      ];
+    }
+
+    function validRegional(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'timezone',
+          'locale',
+          'timeFormat',
+          'measurementSystem',
+          'weekStartsOn'
+        ])
+
+        && data.keys().hasOnly([
+          'timezone',
+          'locale',
+          'timeFormat',
+          'measurementSystem',
+          'weekStartsOn'
+        ])
+
+        && data.timezone is string
+        && data.timezone.size() > 0
+        && data.timezone.size() <= 100
+
+        && data.locale is string
+        && data.locale.size() > 0
+        && data.locale.size() <= 35
+
+        && data.timeFormat in [
+          '12-hour',
+          '24-hour'
+        ]
+
+        && data.measurementSystem in [
+          'metric',
+          'imperial'
+        ]
+
+        && validDayOfWeek(data.weekStartsOn);
+    }
+
+    function validWellness(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'hydrationGoalMl',
+          'sleepGoalMinutes'
+        ])
+
+        && data.keys().hasOnly([
+          'hydrationGoalMl',
+          'sleepGoalMinutes'
+        ])
+
+        && data.hydrationGoalMl is int
+        && data.hydrationGoalMl > 0
+
+        && data.sleepGoalMinutes is int
+        && data.sleepGoalMinutes >= 0
+        && data.sleepGoalMinutes <= 1440;
+    }
+
+    function validFeatures(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'schedule',
+          'physical-wellness',
+          'mental-wellness',
+          'professional-growth',
+          'personal-growth',
+          'habits',
+          'goals',
+          'journal',
+          'insights',
+          'relationship',
+          'library',
+          'hydration',
+          'sleep',
+          'reading',
+          'hobbies',
+          'job-search',
+          'projects',
+          'learning'
+        ])
+
+        && data.keys().hasOnly([
+          'schedule',
+          'physical-wellness',
+          'mental-wellness',
+          'professional-growth',
+          'personal-growth',
+          'habits',
+          'goals',
+          'journal',
+          'insights',
+          'relationship',
+          'library',
+          'hydration',
+          'sleep',
+          'reading',
+          'hobbies',
+          'job-search',
+          'projects',
+          'learning'
+        ])
+
+        && data.schedule is bool
+        && data['physical-wellness'] is bool
+        && data['mental-wellness'] is bool
+        && data['professional-growth'] is bool
+        && data['personal-growth'] is bool
+        && data.habits is bool
+        && data.goals is bool
+        && data.journal is bool
+        && data.insights is bool
+        && data.relationship is bool
+        && data.library is bool
+        && data.hydration is bool
+        && data.sleep is bool
+        && data.reading is bool
+        && data.hobbies is bool
+        && data['job-search'] is bool
+        && data.projects is bool
+        && data.learning is bool;
+    }
+
+    function validIntentions(values) {
+      return values is list
+
+        && values.size() <= 15
+
+        && values.hasOnly([
+          'physical-health',
+          'mental-wellness',
+          'emotional-regulation',
+          'self-confidence',
+          'self-discovery',
+          'daily-structure',
+          'healthy-habits',
+          'professional-growth',
+          'financial-stability',
+          'knowledge-learning',
+          'creativity',
+          'relationships',
+          'independence',
+          'enjoyment',
+          'balance'
+        ])
+
+        && values.toSet().size() == values.size();
+    }
+
+    function validScheduleStartingOption(value) {
+      return value in [
+        'suggested',
+        'custom',
+        'blank'
+      ];
+    }
+
+    // ========================================
+    // USER PROFILE VALIDATION
+    // ========================================
+
+    function validProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'firstName',
+        'role',
+        'onboardingStatus',
+        'createdAt',
+        'updatedAt'
+      ])
+
+      && data.keys().hasOnly([
+        'uid',
+        'email',
+        'displayName',
+        'firstName',
+        'photoURL',
+        'role',
+        'onboardingStatus',
+        'onboardingVersion',
+        'createdAt',
+        'updatedAt',
+        'lastLoginAt'
+      ])
+
+      && data.uid is string
+
+      && data.email is string
+      && data.email.size() <= 320
+
+      && data.displayName is string
+      && data.displayName.size() > 0
+      && data.displayName.size() <= 80
+
+      && data.firstName is string
+      && data.firstName.size() > 0
+      && data.firstName.size() <= 80
+
+      && data.role in ['user', 'admin']
+
+      && data.onboardingStatus in [
+        'not-started',
+        'in-progress',
+        'completed'
+      ]
+
+      && (
+        !('onboardingVersion' in data)
+        || (
+          data.onboardingVersion is int
+          && data.onboardingVersion >= 0
+          && data.onboardingVersion <= 1
+        )
+      )
+
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp
+
+      && (
+        !('photoURL' in data)
+        || data.photoURL is string
+      )
+
+      && (
+        !('lastLoginAt' in data)
+        || data.lastLoginAt is timestamp
+      );
+    }
+
+    // ========================================
+    // PREFERENCES VALIDATION
+    // ========================================
+
+    function validPreferences(data) {
+      return data.keys().hasAll([
+        'appearance',
+        'regional',
+        'wellness',
+        'dashboard',
+        'notifications',
+        'privacy',
+        'features',
+        'updatedAt'
+      ])
+
+      && data.keys().hasOnly([
+        'appearance',
+        'regional',
+        'wellness',
+        'dashboard',
+        'notifications',
+        'privacy',
+        'features',
+        'updatedAt'
+      ])
+
+      && data.appearance is map
+
+      && data.appearance.keys().hasAll([
+        'theme',
+        'mode',
+        'reducedMotion'
+      ])
+
+      && data.appearance.keys().hasOnly([
+        'theme',
+        'mode',
+        'reducedMotion'
+      ])
+
+      && validTheme(data.appearance.theme)
+
+      && data.appearance.mode in [
+        'light',
+        'dark',
+        'system'
+      ]
+
+      && data.appearance.reducedMotion is bool
+
+      && validRegional(data.regional)
+
+      && validWellness(data.wellness)
+
+      && data.dashboard is map
+
+      && data.notifications is map
+
+      && data.privacy is map
+
+      && validFeatures(data.features)
+
+      && data.updatedAt == request.time;
+    }
+
+    // ========================================
+    // ONBOARDING VALIDATION
+    // ========================================
+
+    function validOnboardingStep(step) {
+      return step in [
+        'welcome',
+        'theme',
+        'intentions',
+        'features',
+        'preferences',
+        'schedule',
+        'completion'
+      ];
+    }
+
+    function validCompletedSteps(steps) {
+      return steps is list
+
+        && steps.size() <= 7
+
+        && steps.hasOnly([
+          'welcome',
+          'theme',
+          'intentions',
+          'features',
+          'preferences',
+          'schedule',
+          'completion'
+        ])
+
+        && steps.toSet().size() == steps.size();
+    }
+
+    function validOnboardingData(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'displayName',
+          'firstName',
+          'theme',
+          'intentions',
+          'features',
+          'regional',
+          'wellness',
+          'scheduleStartingOption'
+        ])
+
+        && data.keys().hasOnly([
+          'displayName',
+          'firstName',
+          'theme',
+          'intentions',
+          'features',
+          'regional',
+          'wellness',
+          'scheduleStartingOption'
+        ])
+
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 80
+
+        && data.firstName is string
+        && data.firstName.size() > 0
+        && data.firstName.size() <= 80
+
+        && validTheme(data.theme)
+
+        && validIntentions(data.intentions)
+
+        && validFeatures(data.features)
+
+        && validRegional(data.regional)
+
+        && validWellness(data.wellness)
+
+        && validScheduleStartingOption(
+          data.scheduleStartingOption
+        );
+    }
+
+    function validOnboarding(data) {
+      return data.keys().hasAll([
+        'version',
+        'currentStep',
+        'completedSteps',
+        'data',
+        'startedAt',
+        'updatedAt'
+      ])
+
+      && data.keys().hasOnly([
+        'version',
+        'currentStep',
+        'completedSteps',
+        'data',
+        'startedAt',
+        'updatedAt',
+        'completedAt'
+      ])
+
+      && data.version == 1
+
+      && validOnboardingStep(
+        data.currentStep
+      )
+
+      && validCompletedSteps(
+        data.completedSteps
+      )
+
+      && validOnboardingData(data.data)
+
+      && data.startedAt is timestamp
+
+      && data.updatedAt == request.time
+
+      && (
+        !('completedAt' in data)
+        || (
+          data.completedAt == request.time
+
+          && data.currentStep == 'completion'
+
+          && data.completedSteps.hasAll([
+            'welcome',
+            'theme',
+            'intentions',
+            'features',
+            'preferences',
+            'schedule',
+            'completion'
+          ])
+        )
+      );
+    }
+
+    // ========================================
+    // PERSONALIZATION VALIDATION
+    // ========================================
+
+    function validPersonalization(data) {
+      return data.keys().hasAll([
+        'intentions',
+        'scheduleStartingOption',
+        'updatedAt'
+      ])
+
+      && data.keys().hasOnly([
+        'intentions',
+        'scheduleStartingOption',
+        'updatedAt'
+      ])
+
+      && validIntentions(data.intentions)
+
+      && validScheduleStartingOption(
+        data.scheduleStartingOption
+      )
+
+      && data.updatedAt == request.time;
+    }
+
+    // ========================================
+    // PRIVATE USER DOCUMENTS
+    // ========================================
+
+    match /users/{userId} {
+
+      allow get: if isOwner(userId);
+
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+
+        && validProfile(request.resource.data)
+
+        && request.resource.data.uid == userId
+
+        && request.resource.data.email
+          == request.auth.token.email
+
+        && request.resource.data.role == 'user'
+
+        && request.resource.data.onboardingStatus
+          == 'not-started'
+
+        && (
+          !('onboardingVersion'
+            in request.resource.data)
+          || request.resource.data.onboardingVersion == 0
+        )
+
+        && request.resource.data.createdAt
+          == request.time
+
+        && request.resource.data.updatedAt
+          == request.time;
+
+      allow update: if isOwner(userId)
+
+        && validProfile(request.resource.data)
+
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'displayName',
+            'firstName',
+            'photoURL',
+            'onboardingStatus',
+            'onboardingVersion',
+            'updatedAt',
+            'lastLoginAt'
+          ])
+
+        && request.resource.data.updatedAt
+          == request.time;
+
+      allow delete: if false;
+
+      // ======================================
+      // USER PREFERENCES
+      // ======================================
+
+      match /preferences/{preferenceId} {
+
+        allow get: if isOwner(userId)
+          && preferenceId == 'general';
+
+        allow list: if false;
+
+        allow create, update:
+          if isOwner(userId)
+
+          && preferenceId == 'general'
+
+          && validPreferences(
+            request.resource.data
+          );
+
+        allow delete: if false;
+      }
+
+      // ======================================
+      // ONBOARDING PROGRESS
+      // ======================================
+
+      match /onboarding/{onboardingId} {
+
+        allow get: if isOwner(userId)
+          && onboardingId == 'current';
+
+        allow list: if false;
+
+        allow create: if isOwner(userId)
+
+          && onboardingId == 'current'
+
+          && validOnboarding(
+            request.resource.data
+          )
+
+          && request.resource.data.startedAt
+            == request.time
+
+          && !('completedAt'
+            in request.resource.data);
+
+        allow update: if isOwner(userId)
+
+          && onboardingId == 'current'
+
+          && validOnboarding(
+            request.resource.data
+          )
+
+          && !('completedAt' in resource.data)
+
+          && request.resource.data.version
+            == resource.data.version
+
+          && request.resource.data.startedAt
+            == resource.data.startedAt;
+
+        allow delete: if false;
+      }
+
+      // ======================================
+      // PERSONALIZATION
+      // ======================================
+
+      match /personalization/{personalizationId} {
+
+        allow get: if isOwner(userId)
+          && personalizationId == 'general';
+
+        allow list: if false;
+
+        allow create, update:
+          if isOwner(userId)
+
+          && personalizationId == 'general'
+
+          && validPersonalization(
+            request.resource.data
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // ========================================
+    // SCHEDULE SHARED VALIDATION
+    // ========================================
+
+    function scheduleValidId(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 150
+        && value.matches('^[^/]+$')
+        && value != '.'
+        && value != '..';
+    }
+
+    function scheduleValidDate(value) {
+      return value is string
+        && value.matches(
+          '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+        );
+    }
+
+    function scheduleValidISOString(value) {
+      return value is string
+        && value.size() >= 20
+        && value.size() <= 40
+        && value.matches(
+          '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
+        );
+    }
+
+    function scheduleOptionalString(data, field, maxLength) {
+      return !(field in data)
+        || (
+          data[field] is string
+          && data[field].size() <= maxLength
+        );
+    }
+
+    function scheduleOptionalId(data, field) {
+      return !(field in data)
+        || scheduleValidId(data[field]);
+    }
+
+    function scheduleValidOwnership(data, uid, id) {
+      return data.userId == uid
+        && data.id == id
+        && scheduleValidId(id);
+    }
+
+    function scheduleCreateTimestamps(data) {
+      return data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function scheduleUpdateTimestamps(data) {
+      return data.createdAt == resource.data.createdAt
+        && data.updatedAt == request.time
+        && data.id == resource.data.id
+        && data.userId == resource.data.userId;
+    }
+
+    // ========================================
+    // ATOMIC TEMPLATE REFERENCE VALIDATION
+    //
+    // getAfter supports transactions that create
+    // a template and its assignment together.
+    // ========================================
+
+    function scheduleTemplateAvailable(uid, id) {
+      let path =
+        /databases/$(database)/documents/users/$(uid)/scheduleTemplates/$(id);
+
+      return scheduleValidId(id)
+
+        && existsAfter(path)
+
+        && getAfter(path).data.userId == uid
+
+        && getAfter(path).data.archived == false;
+    }
+
+    // ========================================
+    // SCHEDULE STRUCTURAL REVISION
+    // ========================================
+
+    function scheduleRevisionPath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/scheduleMetadata/state;
+    }
+
+    function scheduleValidRevision(data, uid) {
+      return data.keys().hasAll([
+        'userId',
+        'revision',
+        'createdAt',
+        'updatedAt'
+      ])
+
+        && data.keys().hasOnly([
+          'userId',
+          'revision',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && data.userId == uid
+
+        && data.revision is int
+
+        && data.revision >= 1
+
+        && data.revision <= 9007199254740991
+
+        && data.createdAt is timestamp
+
+        && data.updatedAt == request.time;
+    }
+
+    // ========================================
+    // REQUIRE AN ATOMIC REVISION INCREMENT
+    //
+    // Every structural write must be accompanied
+    // by a revision increment in the same commit.
+    // ========================================
+
+    function scheduleRevisionAdvanced(uid) {
+      let path = scheduleRevisionPath(uid);
+
+      return existsAfter(path)
+
+        && scheduleValidRevision(
+          getAfter(path).data,
+          uid
+        )
+
+        && (
+          (
+            !exists(path)
+
+            && getAfter(path).data.revision == 1
+
+            && getAfter(path).data.createdAt
+              == request.time
+          )
+
+          || (
+            exists(path)
+
+            && getAfter(path).data.revision
+              == get(path).data.revision + 1
+
+            && getAfter(path).data.createdAt
+              == get(path).data.createdAt
+          )
+        );
+    }
+
+    // ========================================
+    // SCHEDULE TEMPLATE VALIDATION
+    // ========================================
+
+    function scheduleValidTemplate(data, uid, id) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'name',
+        'type',
+        'color',
+        'icon',
+        'activities',
+        'archived',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ])
+
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'name',
+          'description',
+          'type',
+          'color',
+          'icon',
+          'activities',
+          'archived',
+          'version',
+          'sourceTemplateId',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && scheduleValidOwnership(data, uid, id)
+
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 100
+
+        && scheduleOptionalString(
+          data,
+          'description',
+          1000
+        )
+
+        && data.type in [
+          'standard',
+          'weekday',
+          'weekend',
+          'minimum-day',
+          'recovery',
+          'workday',
+          'rest-day',
+          'vacation',
+          'custom'
+        ]
+
+        && data.color in [
+          'emerald',
+          'teal',
+          'cyan',
+          'sky',
+          'blue',
+          'indigo',
+          'violet',
+          'purple',
+          'fuchsia',
+          'pink',
+          'rose',
+          'red',
+          'amber',
+          'yellow',
+          'lime',
+          'green',
+          'slate'
+        ]
+
+        && data.icon in [
+          'activity',
+          'alarm-clock',
+          'apple',
+          'bed',
+          'book',
+          'brain',
+          'briefcase',
+          'calendar',
+          'check-circle',
+          'coffee',
+          'computer',
+          'dumbbell',
+          'droplets',
+          'footprints',
+          'graduation-cap',
+          'guitar',
+          'heart',
+          'home',
+          'leaf',
+          'moon',
+          'music',
+          'notebook',
+          'palette',
+          'pen',
+          'shopping-bag',
+          'sparkles',
+          'sun',
+          'target',
+          'timer',
+          'users',
+          'utensils',
+          'wallet'
+        ]
+
+        && data.activities is list
+        && data.activities.size() <= 50
+
+        && data.archived is bool
+
+        && data.version is int
+        && data.version >= 1
+        && data.version <= 9007199254740991
+
+        && scheduleOptionalId(
+          data,
+          'sourceTemplateId'
+        );
+    }
+
+    // ========================================
+    // SCHEDULE RECURRENCE VALIDATION
+    // ========================================
+
+    function scheduleValidRecurrence(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'type',
+          'startDate'
+        ])
+
+        && data.keys().hasOnly([
+          'type',
+          'startDate',
+          'endDate',
+          'daysOfWeek'
+        ])
+
+        && data.type in [
+          'daily',
+          'weekly',
+          'date-range'
+        ]
+
+        && scheduleValidDate(data.startDate)
+
+        && (
+          !('endDate' in data)
+          || scheduleValidDate(data.endDate)
+        )
+
+        && (
+          data.type != 'date-range'
+          || 'endDate' in data
+        )
+
+        && (
+          (
+            data.type == 'weekly'
+
+            && 'daysOfWeek' in data
+
+            && data.daysOfWeek is list
+            && data.daysOfWeek.size() >= 1
+            && data.daysOfWeek.size() <= 7
+
+            && data.daysOfWeek.hasOnly([
+              'monday',
+              'tuesday',
+              'wednesday',
+              'thursday',
+              'friday',
+              'saturday',
+              'sunday'
+            ])
+
+            && data.daysOfWeek.toSet().size()
+              == data.daysOfWeek.size()
+          )
+
+          || (
+            data.type != 'weekly'
+
+            && (
+              !('daysOfWeek' in data)
+
+              || (
+                data.daysOfWeek is list
+                && data.daysOfWeek.size() == 0
+              )
+            )
+          )
+        );
+    }
+
+    // ========================================
+    // SCHEDULE ASSIGNMENT VALIDATION
+    // ========================================
+
+    function scheduleValidAssignment(data, uid, id) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'templateId',
+        'recurrence',
+        'enabled',
+        'priority',
+        'createdAt',
+        'updatedAt'
+      ])
+
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'templateId',
+          'recurrence',
+          'enabled',
+          'priority',
+          'label',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && scheduleValidOwnership(data, uid, id)
+
+        && scheduleValidId(data.templateId)
+
+        && scheduleValidRecurrence(data.recurrence)
+
+        && data.enabled is bool
+
+        && data.priority is int
+        && data.priority >= 0
+        && data.priority <= 100
+
+        && scheduleOptionalString(
+          data,
+          'label',
+          100
+        );
+    }
+
+    // ========================================
+    // SCHEDULE OVERRIDE VALIDATION
+    // ========================================
+
+    function scheduleValidOverrideMode(data) {
+      return (
+        data.mode == 'modify'
+
+        && !('replacementTemplateId' in data)
+
+        && !('customActivities' in data)
+      )
+
+      || (
+        data.mode == 'replace-template'
+
+        && 'replacementTemplateId' in data
+
+        && scheduleValidId(
+          data.replacementTemplateId
+        )
+
+        && !('customActivities' in data)
+
+        && data.activityOverrides.size() == 0
+
+        && data.addedActivities.size() == 0
+      )
+
+      || (
+        data.mode == 'custom'
+
+        && !('replacementTemplateId' in data)
+
+        && 'customActivities' in data
+
+        && data.customActivities is list
+
+        && data.customActivities.size() <= 50
+
+        && data.activityOverrides.size() == 0
+
+        && data.addedActivities.size() == 0
+      )
+
+      || (
+        data.mode == 'clear'
+
+        && !('replacementTemplateId' in data)
+
+        && !('customActivities' in data)
+
+        && data.activityOverrides.size() == 0
+
+        && data.addedActivities.size() == 0
+      );
+    }
+
+    function scheduleValidOverride(data, uid, id) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'dateKey',
+        'mode',
+        'activityOverrides',
+        'addedActivities',
+        'createdAt',
+        'updatedAt'
+      ])
+
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'dateKey',
+          'mode',
+          'replacementTemplateId',
+          'activityOverrides',
+          'addedActivities',
+          'customActivities',
+          'reason',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && scheduleValidOwnership(data, uid, id)
+
+        && scheduleValidDate(id)
+
+        && data.dateKey == id
+
+        && data.activityOverrides is list
+
+        && data.activityOverrides.size() <= 50
+
+        && data.addedActivities is list
+
+        && data.addedActivities.size() <= 50
+
+        && scheduleOptionalString(
+          data,
+          'reason',
+          500
+        )
+
+        && scheduleValidOverrideMode(data);
+    }
+
+    // ========================================
+    // RECONCILIATION VALIDATION
+    // ========================================
+
+    function scheduleValidEditScope(scope) {
+      return scope in [
+        'this-day',
+        'this-and-future',
+        'template'
+      ];
+    }
+
+    function scheduleValidReconciliation(data) {
+      return data is map
+
+        && data.keys().hasAll([
+          'revision',
+          'lastReconciledAt',
+          'lastEditScope'
+        ])
+
+        && data.keys().hasOnly([
+          'revision',
+          'lastReconciledAt',
+          'lastEditScope',
+          'reason'
+        ])
+
+        && data.revision is int
+
+        && data.revision >= 1
+
+        && data.revision <= 9007199254740991
+
+        && scheduleValidISOString(
+          data.lastReconciledAt
+        )
+
+        && scheduleValidEditScope(
+          data.lastEditScope
+        )
+
+        && scheduleOptionalString(
+          data,
+          'reason',
+          500
+        );
+    }
+
+    function scheduleReconciliationRevision(data) {
+      return 'reconciliation' in data
+        ? data.reconciliation.revision
+        : 0;
+    }
+
+    function scheduleReconciliationAdvanced(
+      previous,
+      next
+    ) {
+      return 'reconciliation' in next
+
+        && scheduleValidReconciliation(
+          next.reconciliation
+        )
+
+        && next.reconciliation.revision
+          == scheduleReconciliationRevision(
+            previous
+          ) + 1;
+    }
+
+    function scheduleValidRemovedActivities(data) {
+      return !('removedActivities' in data)
+
+        || (
+          data.removedActivities is list
+
+          && data.removedActivities.size() <= 100
+
+          && (
+            data.removedActivities.size() == 0
+
+            || 'reconciliation' in data
+          )
+        );
+    }
+
+    // ========================================
+    // DAILY RECORD VALIDATION
+    // ========================================
+
+    function scheduleValidDailyRecord(data, uid, id) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'dateKey',
+        'dayOfWeek',
+        'timezone',
+        'source',
+        'activities',
+        'createdAt',
+        'updatedAt'
+      ])
+
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'dateKey',
+          'dayOfWeek',
+          'timezone',
+          'source',
+          'templateId',
+          'templateName',
+          'templateVersion',
+          'assignmentId',
+          'overrideId',
+          'activities',
+          'removedActivities',
+          'reconciliation',
+          'notes',
+          'finalizedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+
+        && scheduleValidOwnership(data, uid, id)
+
+        && scheduleValidDate(id)
+
+        && data.dateKey == id
+
+        && validDayOfWeek(data.dayOfWeek)
+
+        && data.timezone is string
+
+        && data.timezone.size() >= 1
+
+        && data.timezone.size() <= 100
+
+        && data.source in [
+          'template',
+          'override',
+          'custom',
+          'empty'
+        ]
+
+        && scheduleOptionalId(
+          data,
+          'templateId'
+        )
+
+        && scheduleOptionalString(
+          data,
+          'templateName',
+          100
+        )
+
+        && (
+          !('templateVersion' in data)
+
+          || (
+            data.templateVersion is int
+
+            && data.templateVersion >= 1
+
+            && data.templateVersion
+              <= 9007199254740991
+          )
+        )
+
+        && scheduleOptionalId(
+          data,
+          'assignmentId'
+        )
+
+        && scheduleOptionalId(
+          data,
+          'overrideId'
+        )
+
+        && data.activities is list
+
+        && data.activities.size() <= 50
+
+        && scheduleValidRemovedActivities(data)
+
+        && (
+          !('reconciliation' in data)
+
+          || scheduleValidReconciliation(
+            data.reconciliation
+          )
+        )
+
+        && scheduleOptionalString(
+          data,
+          'notes',
+          3000
+        )
+
+        && (
+          !('finalizedAt' in data)
+
+          || data.finalizedAt == request.time
+        );
+    }
+
+    // ========================================
+    // DAILY RECORD IDENTITY
+    //
+    // These fields must remain unchanged even
+    // during structural reconciliation.
+    // ========================================
+
+    function scheduleDailyIdentityUnchanged(
+      previous,
+      next
+    ) {
+      return next.id == previous.id
+
+        && next.userId == previous.userId
+
+        && next.dateKey == previous.dateKey
+
+        && next.dayOfWeek == previous.dayOfWeek
+
+        && next.timezone == previous.timezone
+
+        && next.createdAt == previous.createdAt;
+    }
+
+    // ========================================
+    // ORDINARY DAILY RECORD UPDATES
+    //
+    // Progress, notes, and finalization do not
+    // increment the structural revision.
+    // ========================================
+
+    function scheduleValidProgressUpdate(
+      previous,
+      next
+    ) {
+      return next.diff(previous)
+        .affectedKeys()
+        .hasOnly([
+          'activities',
+          'notes',
+          'updatedAt',
+          'finalizedAt'
+        ])
+
+        && next.activities.size()
+          == previous.activities.size();
+    }
+
+    // ========================================
+    // RECONCILED DAILY RECORD UPDATES
+    //
+    // Permit controlled changes to the daily
+    // snapshot and removed activity history.
+    // ========================================
+
+    function scheduleValidReconciledUpdate(
+      previous,
+      next
+    ) {
+      return next.diff(previous)
+        .affectedKeys()
+        .hasOnly([
+          'source',
+          'templateId',
+          'templateName',
+          'templateVersion',
+          'assignmentId',
+          'overrideId',
+          'activities',
+          'removedActivities',
+          'reconciliation',
+          'updatedAt'
+        ])
+
+        && scheduleReconciliationAdvanced(
+          previous,
+          next
+        )
+
+        && !('finalizedAt' in next);
+    }
+
+    // ========================================
+    // SCHEDULE REVISION METADATA
+    // ========================================
+
+    match /users/{uid}/scheduleMetadata/{metadataId} {
+
+      allow get: if isOwner(uid)
+
+        && metadataId == 'state';
+
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+
+        && metadataId == 'state'
+
+        && scheduleValidRevision(
+          request.resource.data,
+          uid
+        )
+
+        && request.resource.data.revision == 1
+
+        && request.resource.data.createdAt
+          == request.time;
+
+      allow update: if isOwner(uid)
+
+        && metadataId == 'state'
+
+        && scheduleValidRevision(
+          request.resource.data,
+          uid
+        )
+
+        && request.resource.data.userId
+          == resource.data.userId
+
+        && request.resource.data.createdAt
+          == resource.data.createdAt
+
+        && request.resource.data.revision
+          == resource.data.revision + 1;
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // SCHEDULE TEMPLATE PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/scheduleTemplates/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+
+        && scheduleValidTemplate(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleCreateTimestamps(
+          request.resource.data
+        )
+
+        && request.resource.data.version == 1
+
+        && scheduleRevisionAdvanced(uid);
+
+      allow update: if isOwner(uid)
+
+        && scheduleValidTemplate(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleUpdateTimestamps(
+          request.resource.data
+        )
+
+        && request.resource.data.version
+          == resource.data.version + 1
+
+        && scheduleRevisionAdvanced(uid);
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // SCHEDULE ASSIGNMENT PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/scheduleAssignments/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+
+        && request.query.limit <= 201;
+
+      allow create: if isOwner(uid)
+
+        && scheduleValidAssignment(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleCreateTimestamps(
+          request.resource.data
+        )
+
+        && scheduleTemplateAvailable(
+          uid,
+          request.resource.data.templateId
+        )
+
+        && scheduleRevisionAdvanced(uid);
+
+      allow update: if isOwner(uid)
+
+        && scheduleValidAssignment(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleUpdateTimestamps(
+          request.resource.data
+        )
+
+        && (
+          (
+            request.resource.data.enabled == false
+
+            && request.resource.data.templateId
+              == resource.data.templateId
+          )
+
+          || scheduleTemplateAvailable(
+            uid,
+            request.resource.data.templateId
+          )
+        )
+
+        && scheduleRevisionAdvanced(uid);
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // SCHEDULE OVERRIDE PERMISSIONS
+    // ========================================
+
+    // Do not change an override for a finalized daily record.
+    function scheduleOverrideDayEditable(uid, id) {
+      let path = /databases/$(database)/documents/users/$(uid)/dailyRecords/$(id);
+      return (!exists(path) || !('finalizedAt' in get(path).data))
+        && (!existsAfter(path) || !('finalizedAt' in getAfter(path).data));
+    }
+
+    match /users/{uid}/scheduleOverrides/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+
+        && scheduleValidOverride(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleCreateTimestamps(
+          request.resource.data
+        )
+
+        && (
+          request.resource.data.mode
+            != 'replace-template'
+
+          || scheduleTemplateAvailable(
+            uid,
+            request.resource.data.replacementTemplateId
+          )
+        )
+
+        && scheduleOverrideDayEditable(uid, id)
+        && scheduleRevisionAdvanced(uid);
+
+      allow update: if isOwner(uid)
+
+        && scheduleValidOverride(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleUpdateTimestamps(
+          request.resource.data
+        )
+
+        && (
+          request.resource.data.mode
+            != 'replace-template'
+
+          || scheduleTemplateAvailable(
+            uid,
+            request.resource.data.replacementTemplateId
+          )
+        )
+
+        && scheduleOverrideDayEditable(uid, id)
+        && scheduleRevisionAdvanced(uid);
+
+      allow delete: if isOwner(uid)
+
+        && scheduleOverrideDayEditable(uid, id)
+        && scheduleRevisionAdvanced(uid);
+    }
+
+    // ========================================
+    // DAILY RECORD PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/dailyRecords/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+
+        && scheduleValidDailyRecord(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleCreateTimestamps(
+          request.resource.data
+        )
+
+        && !('finalizedAt'
+          in request.resource.data)
+
+        && !('reconciliation'
+          in request.resource.data)
+
+        && (
+          !('removedActivities'
+            in request.resource.data)
+
+          || request.resource.data
+            .removedActivities.size() == 0
+        );
+
+      allow update: if isOwner(uid)
+
+        && scheduleValidDailyRecord(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && scheduleUpdateTimestamps(
+          request.resource.data
+        )
+
+        && scheduleDailyIdentityUnchanged(
+          resource.data,
+          request.resource.data
+        )
+
+        && !('finalizedAt' in resource.data)
+
+        && (
+          scheduleValidProgressUpdate(
+            resource.data,
+            request.resource.data
+          )
+
+          || scheduleValidReconciledUpdate(
+            resource.data,
+            request.resource.data
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // DENY ALL UNIMPLEMENTED COLLECTIONS
+    // ========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

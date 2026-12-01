@@ -1,0 +1,264 @@
+/* ========================================
+   EMERALD PARADISE — DEFAULT
+   Tropical Green
+======================================== */
+
+:root,
+[data-theme="emerald"] {
+  color-scheme: light;
+
+  --primary: #047857;
+  --primary-dark: #065f46;
+  --secondary: #10b981;
+  --accent: #a3e635;
+
+  --primary-light: #ecfdf5;
+  --primary-soft: #a7f3d0;
+
+  --background: #f0f9f4;
+  --surface: #fcfffd;
+  --surface-secondary: #e0f2e7;
+
+  --foreground: #102e22;
+  --muted: #4b695a;
+  --border: #c9e4d4;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #022c22 0%,
+    #065f46 35%,
+    #047857 70%,
+    #15803d 100%
+  );
+}
+
+/* ========================================
+   ORCHID PARADISE
+   Royal Purple
+======================================== */
+
+[data-theme="orchid"] {
+  color-scheme: light;
+
+  --primary: #7e22ce;
+  --primary-dark: #6b21a8;
+  --secondary: #a855f7;
+  --accent: #d8b4fe;
+
+  --primary-light: #f3e8ff;
+  --primary-soft: #d8b4fe;
+
+  --background: #faf5ff;
+  --surface: #fefbff;
+  --surface-secondary: #f0e1fc;
+
+  --foreground: #301344;
+  --muted: #705681;
+  --border: #e4d0f5;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #3b0764 0%,
+    #581c87 35%,
+    #7e22ce 70%,
+    #9333ea 100%
+  );
+}
+
+/* ========================================
+   OCEAN PARADISE
+   Sapphire Blue
+======================================== */
+
+[data-theme="ocean"] {
+  color-scheme: light;
+
+  --primary: #1d4ed8;
+  --primary-dark: #1e40af;
+  --secondary: #3b82f6;
+  --accent: #93c5fd;
+
+  --primary-light: #dbeafe;
+  --primary-soft: #bfdbfe;
+
+  --background: #eff6ff;
+  --surface: #fbfdff;
+  --surface-secondary: #e0ecff;
+
+  --foreground: #14274d;
+  --muted: #4c6385;
+  --border: #c9dcf7;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #172554 0%,
+    #1e3a8a 35%,
+    #1d4ed8 70%,
+    #2563eb 100%
+  );
+}
+
+/* ========================================
+   SAKURA PARADISE
+   Romantic Pink
+======================================== */
+
+[data-theme="sakura"] {
+  color-scheme: light;
+
+  --primary: #be185d;
+  --primary-dark: #9d174d;
+  --secondary: #ec4899;
+  --accent: #f9a8d4;
+
+  --primary-light: #fce7f3;
+  --primary-soft: #fbcfe8;
+
+  --background: #fff1f5;
+  --surface: #fffbfd;
+  --surface-secondary: #fce1ee;
+
+  --foreground: #42172d;
+  --muted: #805269;
+  --border: #f2cbdc;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #500724 0%,
+    #831843 35%,
+    #be185d 70%,
+    #db2777 100%
+  );
+}
+
+/* ========================================
+   RUBY PARADISE
+   Crimson Red
+======================================== */
+
+[data-theme="ruby"] {
+  color-scheme: light;
+
+  --primary: #b91c1c;
+  --primary-dark: #991b1b;
+  --secondary: #ef4444;
+  --accent: #fca5a5;
+
+  --primary-light: #fee2e2;
+  --primary-soft: #fecaca;
+
+  --background: #fff5f5;
+  --surface: #fffcfc;
+  --surface-secondary: #fce3e3;
+
+  --foreground: #401919;
+  --muted: #805353;
+  --border: #f0cccc;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #450a0a 0%,
+    #7f1d1d 35%,
+    #b91c1c 70%,
+    #dc2626 100%
+  );
+}
+
+/* ========================================
+   GOLDEN PARADISE
+   Radiant Yellow and Gold
+======================================== */
+
+[data-theme="golden"] {
+  color-scheme: light;
+
+  --primary: #a16207;
+  --primary-dark: #854d0e;
+  --secondary: #eab308;
+  --accent: #fde047;
+
+  --primary-light: #fef9c3;
+  --primary-soft: #fef08a;
+
+  --background: #fffceb;
+  --surface: #fffef7;
+  --surface-secondary: #fdf5c8;
+
+  --foreground: #382d10;
+  --muted: #75643a;
+  --border: #eadca0;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #422006 0%,
+    #713f12 35%,
+    #854d0e 70%,
+    #a16207 100%
+  );
+}
+
+/* ========================================
+   LAGOON PARADISE
+   Tropical Turquoise
+======================================== */
+
+[data-theme="lagoon"] {
+  color-scheme: light;
+
+  --primary: #0e7490;
+  --primary-dark: #115e59;
+  --secondary: #14b8a6;
+  --accent: #5eead4;
+
+  --primary-light: #ccfbf1;
+  --primary-soft: #99f6e4;
+
+  --background: #f0fdfa;
+  --surface: #f9fffe;
+  --surface-secondary: #d5f5ee;
+
+  --foreground: #123b37;
+  --muted: #426d66;
+  --border: #bce6dc;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #042f2e 0%,
+    #134e4a 35%,
+    #0f766e 70%,
+    #0d9488 100%
+  );
+}
+
+/* ========================================
+   MIDNIGHT PARADISE
+   Charcoal and Silver — Dark Theme
+======================================== */
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+
+  --primary: #a1a1aa;
+  --primary-dark: #52525b;
+  --secondary: #71717a;
+  --accent: #e4e4e7;
+
+  --primary-light: #292929;
+  --primary-soft: #3f3f46;
+
+  --background: #121212;
+  --surface: #1c1c1c;
+  --surface-secondary: #272727;
+
+  --foreground: #f4f4f5;
+  --muted: #a1a1aa;
+  --border: #3a3a3a;
+
+  --theme-gradient: linear-gradient(
+    145deg,
+    #090909 0%,
+    #181818 35%,
+    #272727 70%,
+    #3f3f46 100%
+  );
+}

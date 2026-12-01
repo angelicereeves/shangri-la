@@ -1,0 +1,174 @@
+import { z } from "zod";
+
+import {
+  isValidTheme,
+  isLegacyTheme,
+  normalizeTheme,
+} from "@/config/themes";
+
+import type { ThemeId } from "@/config/themes";
+
+import { FEATURE_IDS } from "@/types/features";
+
+/* =========================================================
+   Shared validation schemas
+========================================================= */
+
+const dayOfWeekSchema = z.enum([
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+]);
+
+const timezoneSchema = z
+  .string()
+  .min(1)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat("en", {
+        timeZone: value,
+      });
+
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid timezone.");
+
+/* =========================================================
+   Theme validation
+========================================================= */
+
+export const themeIdSchema = z.custom<ThemeId>(
+  isValidTheme,
+  {
+    message: "Invalid theme.",
+  }
+);
+
+export const compatibleThemeIdSchema = z.preprocess(
+  (value) => {
+    if (isLegacyTheme(value)) {
+      return normalizeTheme(value);
+    }
+
+    return value;
+  },
+  themeIdSchema
+);
+
+/* =========================================================
+   Appearance preferences
+========================================================= */
+
+export const appearancePreferencesSchema = z.object({
+  theme: compatibleThemeIdSchema,
+
+  mode: z.enum([
+    "light",
+    "dark",
+    "system",
+  ]),
+
+  reducedMotion: z.boolean(),
+});
+
+/* =========================================================
+   Regional preferences
+========================================================= */
+
+export const regionalPreferencesSchema = z.object({
+  timezone: timezoneSchema,
+
+  locale: z.string().min(1).max(35),
+
+  timeFormat: z.enum([
+    "12-hour",
+    "24-hour",
+  ]),
+
+  measurementSystem: z.enum([
+    "metric",
+    "imperial",
+  ]),
+
+  weekStartsOn: dayOfWeekSchema,
+});
+
+/* =========================================================
+   Wellness preferences
+========================================================= */
+
+export const wellnessPreferencesSchema = z.object({
+  hydrationGoalMl: z.number().int().positive(),
+
+  sleepGoalMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(1440),
+});
+
+/* =========================================================
+   Dashboard preferences
+========================================================= */
+
+export const dashboardPreferencesSchema = z.object({
+  showSchedule: z.boolean(),
+  showHydration: z.boolean(),
+  showMoodCheckIn: z.boolean(),
+  showPriorities: z.boolean(),
+  showHabits: z.boolean(),
+  showGoals: z.boolean(),
+  showDailyReflection: z.boolean(),
+});
+
+/* =========================================================
+   Notification preferences
+========================================================= */
+
+export const notificationPreferencesSchema = z.object({
+  enabled: z.boolean(),
+  scheduleReminders: z.boolean(),
+  habitReminders: z.boolean(),
+  hydrationReminders: z.boolean(),
+  journalReminders: z.boolean(),
+  weeklyReviewReminders: z.boolean(),
+});
+
+/* =========================================================
+   Privacy preferences
+========================================================= */
+
+export const privacyPreferencesSchema = z.object({
+  allowConnectionRequests: z.boolean(),
+});
+
+/* =========================================================
+   Feature preferences
+========================================================= */
+
+export const featurePreferencesSchema = z.record(
+  z.enum(FEATURE_IDS),
+  z.boolean()
+);
+
+/* =========================================================
+   Complete user preferences
+========================================================= */
+
+export const userPreferencesSchema = z.object({
+  appearance: appearancePreferencesSchema,
+  regional: regionalPreferencesSchema,
+  wellness: wellnessPreferencesSchema,
+  dashboard: dashboardPreferencesSchema,
+  notifications: notificationPreferencesSchema,
+  privacy: privacyPreferencesSchema,
+  features: featurePreferencesSchema,
+
+  updatedAt: z.string().datetime(),
+});

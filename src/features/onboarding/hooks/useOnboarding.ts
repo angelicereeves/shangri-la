@@ -1,0 +1,709 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { auth } from "@/lib/firebase/client";
+
+import { useAuth } from "@/hooks/useAuth";
+import { useTheme } from "@/hooks/useTheme";
+
+import {
+  getAuthErrorMessage,
+} from "@/lib/firebase/authErrors";
+
+import {
+  onboardingSteps,
+} from "@/config/onboarding";
+
+import {
+  onboardingDataSchema,
+} from "@/lib/validation/onboarding";
+
+import {
+  initializeOnboarding,
+  saveOnboardingProgress,
+  finishOnboarding,
+  markOnboardingStepCompleted,
+  getNextOnboardingStep,
+  getPreviousOnboardingStep,
+} from "@/services/onboardingService";
+
+import type {
+  OnboardingData,
+  OnboardingProgress,
+} from "@/types/onboarding";
+
+import type {
+  ThemeId,
+} from "@/config/themes";
+
+export function useOnboarding() {
+  const {
+    user,
+    profile,
+    preferences,
+    refreshProfile,
+    refreshPreferences,
+    logout,
+  } = useAuth();
+
+  const {
+    previewTheme,
+    cancelPreview,
+  } = useTheme();
+
+  const uid = user?.uid;
+
+  const [progress, setProgress] =
+    useState<OnboardingProgress | null>(null);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [saving, setSaving] =
+    useState(false);
+
+  const [exiting, setExiting] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
+  const [direction, setDirection] =
+    useState(1);
+
+  const [hasSavedProgress, setHasSavedProgress] =
+    useState(false);
+
+  const [completed, setCompleted] =
+    useState(false);
+
+  const [retryCount, setRetryCount] =
+    useState(0);
+
+  const activeOperation = useRef(false);
+
+  const mountedRef = useRef(false);
+
+  const sessionRef = useRef(0);
+
+  const lastSavedProgress =
+    useRef<OnboardingProgress | null>(null);
+
+  const accountRef = useRef({
+    profile,
+    preferences,
+  });
+
+  // ========================================
+  // LIFECYCLE
+  // ========================================
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      sessionRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    accountRef.current = {
+      profile,
+      preferences,
+    };
+  }, [profile, preferences]);
+
+  const isCurrentSession = useCallback(
+    (session: number) => {
+      return (
+        mountedRef.current &&
+        sessionRef.current === session &&
+        auth.currentUser?.uid === uid
+      );
+    },
+    [uid]
+  );
+
+  // ========================================
+  // INITIALIZE OR RESTORE ONBOARDING
+  // ========================================
+
+  useEffect(() => {
+    const session = ++sessionRef.current;
+
+    async function loadOnboarding() {
+      const accountProfile =
+        accountRef.current.profile;
+
+      const accountPreferences =
+        accountRef.current.preferences;
+
+      if (
+        !uid ||
+        !accountProfile ||
+        accountProfile.uid !== uid ||
+        !accountPreferences
+      ) {
+        return;
+      }
+
+      try {
+        const restoredProgress =
+          await initializeOnboarding(
+            accountProfile,
+            accountPreferences
+          );
+
+        if (!isCurrentSession(session)) {
+          return;
+        }
+
+        lastSavedProgress.current =
+          restoredProgress;
+
+        setProgress(restoredProgress);
+        setHasSavedProgress(true);
+
+        if (restoredProgress.completedAt) {
+          await Promise.all([
+            refreshProfile(),
+            refreshPreferences(),
+          ]);
+
+          if (isCurrentSession(session)) {
+            setCompleted(true);
+          }
+
+          return;
+        }
+
+        previewTheme(
+          restoredProgress.data.theme
+        );
+      } catch (loadError) {
+        if (isCurrentSession(session)) {
+          setError(
+            getAuthErrorMessage(loadError)
+          );
+        }
+      } finally {
+        if (isCurrentSession(session)) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadOnboarding();
+
+    return () => {
+      sessionRef.current += 1;
+      cancelPreview();
+    };
+  }, [
+    uid,
+    retryCount,
+    isCurrentSession,
+    previewTheme,
+    cancelPreview,
+    refreshProfile,
+    refreshPreferences,
+  ]);
+
+  // ========================================
+  // RETRY
+  // ========================================
+
+  const retry = useCallback(() => {
+    if (activeOperation.current) {
+      return;
+    }
+
+    setError(null);
+    setLoading(true);
+
+    setRetryCount(
+      (current) => current + 1
+    );
+  }, []);
+
+  // ========================================
+  // UPDATE DRAFT DATA
+  // ========================================
+
+  const updateData = useCallback(
+    (updates: Partial<OnboardingData>) => {
+      if (activeOperation.current) {
+        return;
+      }
+
+      setError(null);
+      setHasSavedProgress(false);
+
+      setProgress((current) => {
+        if (!current) {
+          return current;
+        }
+
+        return {
+          ...current,
+
+          data: {
+            ...current.data,
+            ...updates,
+          },
+
+          updatedAt:
+            new Date().toISOString(),
+        };
+      });
+    },
+    []
+  );
+
+  // ========================================
+  // THEME SELECTION
+  // ========================================
+
+  const selectTheme = useCallback(
+    (themeId: ThemeId) => {
+      if (activeOperation.current) {
+        return;
+      }
+
+      previewTheme(themeId);
+
+      updateData({
+        theme: themeId,
+      });
+    },
+    [previewTheme, updateData]
+  );
+
+  // ========================================
+  // SAVE AND ADVANCE
+  // ========================================
+
+  const goNext = useCallback(async () => {
+    if (
+      !uid ||
+      !progress ||
+      activeOperation.current
+    ) {
+      return;
+    }
+
+    const nextStep =
+      getNextOnboardingStep(
+        progress.currentStep
+      );
+
+    if (!nextStep) {
+      return;
+    }
+
+    const session = sessionRef.current;
+
+    activeOperation.current = true;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const validatedData =
+        onboardingDataSchema.parse(
+          progress.data
+        );
+
+      const updatedProgress =
+        markOnboardingStepCompleted(
+          {
+            ...progress,
+            data: validatedData,
+          },
+          progress.currentStep
+        );
+
+      const nextProgress: OnboardingProgress = {
+        ...updatedProgress,
+
+        currentStep: nextStep,
+      };
+
+      await saveOnboardingProgress(
+        uid,
+        nextProgress
+      );
+
+      if (!isCurrentSession(session)) {
+        return;
+      }
+
+      lastSavedProgress.current =
+        nextProgress;
+
+      setDirection(1);
+      setProgress(nextProgress);
+      setHasSavedProgress(true);
+    } catch (saveError) {
+      if (isCurrentSession(session)) {
+        setError(
+          getAuthErrorMessage(saveError)
+        );
+      }
+    } finally {
+      activeOperation.current = false;
+
+      if (isCurrentSession(session)) {
+        setSaving(false);
+      }
+    }
+  }, [
+    uid,
+    progress,
+    isCurrentSession,
+  ]);
+
+  // ========================================
+  // GO BACK
+  // ========================================
+
+  const goBack = useCallback(async () => {
+    if (
+      !uid ||
+      !progress ||
+      activeOperation.current
+    ) {
+      return;
+    }
+
+    const previousStep =
+      getPreviousOnboardingStep(
+        progress.currentStep
+      );
+
+    if (!previousStep) {
+      return;
+    }
+
+    const session = sessionRef.current;
+
+    activeOperation.current = true;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const validation =
+        onboardingDataSchema.safeParse(
+          progress.data
+        );
+
+      const validData = validation.success
+        ? validation.data
+        : lastSavedProgress.current?.data;
+
+      if (!validData) {
+        throw new Error(
+          "Unable to restore your saved selections."
+        );
+      }
+
+      const updatedProgress: OnboardingProgress = {
+        ...progress,
+
+        data: validData,
+
+        currentStep: previousStep,
+
+        updatedAt:
+          new Date().toISOString(),
+      };
+
+      await saveOnboardingProgress(
+        uid,
+        updatedProgress
+      );
+
+      if (!isCurrentSession(session)) {
+        return;
+      }
+
+      lastSavedProgress.current =
+        updatedProgress;
+
+      previewTheme(validData.theme);
+
+      setDirection(-1);
+      setProgress(updatedProgress);
+      setHasSavedProgress(true);
+    } catch (saveError) {
+      if (isCurrentSession(session)) {
+        setError(
+          getAuthErrorMessage(saveError)
+        );
+      }
+    } finally {
+      activeOperation.current = false;
+
+      if (isCurrentSession(session)) {
+        setSaving(false);
+      }
+    }
+  }, [
+    uid,
+    progress,
+    previewTheme,
+    isCurrentSession,
+  ]);
+
+  // ========================================
+  // SKIP OPTIONAL STEP
+  // ========================================
+
+  const skipStep = useCallback(async () => {
+    if (!progress) {
+      return;
+    }
+
+    const stepDefinition =
+      onboardingSteps.find(
+        (step) =>
+          step.id === progress.currentStep
+      );
+
+    if (!stepDefinition?.optional) {
+      return;
+    }
+
+    await goNext();
+  }, [progress, goNext]);
+
+  // ========================================
+  // COMPLETE ONBOARDING
+  // ========================================
+
+  const complete = useCallback(async () => {
+    if (
+      !uid ||
+      !progress ||
+      activeOperation.current ||
+      progress.currentStep !== "completion"
+    ) {
+      return;
+    }
+
+    const session = sessionRef.current;
+
+    activeOperation.current = true;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      await finishOnboarding(
+        uid,
+        progress
+      );
+
+      if (!isCurrentSession(session)) {
+        return;
+      }
+
+      // Refresh preferences before the profile
+      // so the personalized theme is available
+      // before onboarding is marked complete.
+
+      await refreshPreferences();
+      await refreshProfile();
+
+      if (!isCurrentSession(session)) {
+        return;
+      }
+
+      cancelPreview();
+
+      setHasSavedProgress(true);
+      setCompleted(true);
+    } catch (completionError) {
+      if (isCurrentSession(session)) {
+        setError(
+          getAuthErrorMessage(
+            completionError
+          )
+        );
+      }
+    } finally {
+      activeOperation.current = false;
+
+      if (isCurrentSession(session)) {
+        setSaving(false);
+      }
+    }
+  }, [
+    uid,
+    progress,
+    refreshProfile,
+    refreshPreferences,
+    cancelPreview,
+    isCurrentSession,
+  ]);
+
+  // ========================================
+  // SAVE AND EXIT
+  // ========================================
+
+  const exit = useCallback(async () => {
+    if (activeOperation.current) {
+      return;
+    }
+
+    const session = sessionRef.current;
+
+    activeOperation.current = true;
+
+    setExiting(true);
+    setError(null);
+
+    try {
+      if (
+        uid &&
+        progress &&
+        !progress.completedAt &&
+        !completed &&
+        !hasSavedProgress
+      ) {
+        const validation =
+          onboardingDataSchema.safeParse(
+            progress.data
+          );
+
+        if (!validation.success) {
+          const discardInvalidDraft =
+            window.confirm(
+              "Your current changes are incomplete. Leave onboarding and keep your last saved progress?"
+            );
+
+          if (!discardInvalidDraft) {
+            return;
+          }
+        } else {
+          await saveOnboardingProgress(
+            uid,
+            {
+              ...progress,
+              data: validation.data,
+            }
+          );
+        }
+      }
+
+      if (!isCurrentSession(session)) {
+        return;
+      }
+
+      cancelPreview();
+
+      await logout();
+    } catch (exitError) {
+      if (isCurrentSession(session)) {
+        setError(
+          getAuthErrorMessage(exitError)
+        );
+      }
+    } finally {
+      activeOperation.current = false;
+
+      if (mountedRef.current) {
+        setExiting(false);
+      }
+    }
+  }, [
+    uid,
+    progress,
+    completed,
+    hasSavedProgress,
+    cancelPreview,
+    logout,
+    isCurrentSession,
+  ]);
+
+  // ========================================
+  // DERIVED STATE
+  // ========================================
+
+  const currentStep =
+    progress?.currentStep ?? "welcome";
+
+  const currentStepIndex =
+    onboardingSteps.findIndex(
+      (step) => step.id === currentStep
+    );
+
+  const currentStepDefinition =
+    onboardingSteps[currentStepIndex];
+
+  const isFirstStep =
+    currentStepIndex === 0;
+
+  const isLastStep =
+    currentStep === "completion";
+
+  return {
+    progress,
+
+    data: progress?.data ?? null,
+
+    currentStep,
+
+    currentStepIndex,
+
+    currentStepDefinition,
+
+    completedSteps:
+      progress?.completedSteps ?? [],
+
+    isFirstStep,
+
+    isLastStep,
+
+    canSkip:
+      currentStepDefinition?.optional ?? false,
+
+    loading,
+
+    saving,
+
+    exiting,
+
+    error,
+
+    direction,
+
+    completed,
+
+    hasSavedProgress,
+
+    retry,
+
+    updateData,
+
+    selectTheme,
+
+    goNext,
+
+    goBack,
+
+    skipStep,
+
+    complete,
+
+    exit,
+  };
+}

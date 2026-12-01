@@ -1,0 +1,661 @@
+@import "tailwindcss";
+@import "../styles/themes.css";
+
+/* ========================================
+   GLOBAL DESIGN TOKENS
+======================================== */
+
+:root {
+  --success: #047857;
+  --warning: #a16207;
+  --danger: #be123c;
+  --info: #0e7490;
+
+  /* Activity categories */
+
+  --activity-routine: #64748b;
+  --activity-physical: #059669;
+  --activity-mental: #9333ea;
+  --activity-career: #2563eb;
+  --activity-business: #0f766e;
+  --activity-learning: #0891b2;
+  --activity-creativity: #c026d3;
+  --activity-reading: #6366f1;
+  --activity-personal: #65a30d;
+  --activity-relationship: #e11d48;
+  --activity-journal: #7c3aed;
+  --activity-hydration: #06b6d4;
+  --activity-rest: #4338ca;
+
+  /* Shadows */
+
+  --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.04);
+
+  --shadow-elevated:
+    0 8px 30px rgba(15, 23, 42, 0.08);
+
+  --shadow-floating:
+    0 16px 60px rgba(15, 23, 42, 0.12);
+
+  /* Layout */
+
+  --sidebar-width: 288px;
+  --header-height: 72px;
+  --mobile-nav-height: 76px;
+}
+
+/* ========================================
+   THEME-AWARE GLOBAL TOKENS
+======================================== */
+
+:root {
+  --button-primary-foreground: #ffffff;
+  --button-primary-hover-foreground: #ffffff;
+  --badge-foreground: var(--primary-dark);
+  --text-gradient: var(--theme-gradient);
+  --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.035);
+}
+
+:root[data-theme="midnight"] {
+  --success: #6ee7b7;
+  --warning: #fde047;
+  --danger: #fda4af;
+  --info: #67e8f9;
+
+  --activity-routine: #cbd5e1;
+  --activity-physical: #6ee7b7;
+  --activity-mental: #d8b4fe;
+  --activity-career: #93c5fd;
+  --activity-business: #5eead4;
+  --activity-learning: #67e8f9;
+  --activity-creativity: #f0abfc;
+  --activity-reading: #a5b4fc;
+  --activity-personal: #bef264;
+  --activity-relationship: #fda4af;
+  --activity-journal: #c4b5fd;
+  --activity-hydration: #67e8f9;
+  --activity-rest: #a5b4fc;
+
+  --shadow-card: 0 2px 8px rgb(0 0 0 / 0.24);
+  --shadow-elevated: 0 8px 30px rgb(0 0 0 / 0.35);
+  --shadow-floating: 0 16px 60px rgb(0 0 0 / 0.48);
+  --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.3);
+
+  --button-primary-hover-foreground: #121212;
+  --badge-foreground: #e4e4e7;
+  --text-gradient: linear-gradient(145deg, #fafafa, #a1a1aa);
+}
+
+/* ========================================
+   TAILWIND THEME
+======================================== */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+
+  --color-primary: var(--primary);
+  --color-primary-dark: var(--primary-dark);
+  --color-primary-light: var(--primary-light);
+  --color-primary-soft: var(--primary-soft);
+
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+
+  --color-activity-routine: var(--activity-routine);
+  --color-activity-physical: var(--activity-physical);
+  --color-activity-mental: var(--activity-mental);
+  --color-activity-career: var(--activity-career);
+  --color-activity-business: var(--activity-business);
+  --color-activity-learning: var(--activity-learning);
+  --color-activity-creativity: var(--activity-creativity);
+  --color-activity-reading: var(--activity-reading);
+  --color-activity-personal: var(--activity-personal);
+  --color-activity-relationship: var(--activity-relationship);
+  --color-activity-journal: var(--activity-journal);
+  --color-activity-hydration: var(--activity-hydration);
+  --color-activity-rest: var(--activity-rest);
+
+  --font-sans: var(--font-manrope);
+  --font-heading: var(--font-outfit);
+  --font-serif: var(--font-playfair);
+}
+
+/* ========================================
+   BASE STYLES
+======================================== */
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100dvh;
+  margin: 0;
+
+  background: var(--background);
+  color: var(--foreground);
+
+  font-family: var(--font-manrope), sans-serif;
+
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-outfit), sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: var(--primary-soft);
+  color: var(--foreground);
+}
+
+/* ========================================
+   ACCESSIBILITY
+======================================== */
+
+:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+
+  padding: 12px 20px;
+
+  transform: translateY(-150%);
+
+  border-radius: 12px;
+  background: var(--primary-dark);
+  color: white;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* ========================================
+   SCROLLBARS
+======================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ========================================
+   REUSABLE COMPONENT CLASSES
+======================================== */
+
+@layer components {
+  .section-container {
+    @apply mx-auto w-full max-w-7xl px-5 sm:px-8 lg:px-12;
+  }
+
+  .dashboard-container {
+    @apply mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-10;
+  }
+
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.2em];
+  }
+
+  .surface-card {
+    @apply rounded-3xl border border-border bg-surface;
+    box-shadow: var(--shadow-card);
+  }
+
+  .elevated-card {
+    @apply rounded-3xl border border-border bg-surface;
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .button-primary {
+    @apply inline-flex min-h-12 items-center justify-center
+      gap-2 rounded-full bg-primary-dark px-6 py-3
+      text-sm font-semibold
+      transition-colors hover:bg-primary
+      disabled:opacity-50;
+    color: var(--button-primary-foreground);
+  }
+
+  .button-primary:hover:not(:disabled) {
+    color: var(--button-primary-hover-foreground);
+  }
+
+  .button-secondary {
+    @apply inline-flex min-h-12 items-center justify-center
+      gap-2 rounded-full border border-border
+      bg-surface px-6 py-3 text-sm font-semibold
+      text-foreground transition-colors
+      hover:bg-surface-secondary
+      disabled:opacity-50;
+  }
+
+  .button-ghost {
+    @apply inline-flex min-h-11 items-center justify-center
+      gap-2 rounded-xl px-4 py-2 text-sm font-semibold
+      text-muted transition-colors
+      hover:bg-surface-secondary hover:text-foreground;
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-border
+      bg-surface px-4 py-3 text-base text-foreground
+      placeholder:text-muted
+      transition-colors focus:border-primary
+      disabled:opacity-50;
+  }
+
+  .field-label {
+    @apply mb-2 block text-sm font-semibold text-foreground;
+  }
+
+  .section-heading {
+    @apply font-heading text-2xl font-semibold
+      tracking-tight sm:text-3xl;
+  }
+
+  .muted-text {
+    @apply text-sm leading-relaxed text-muted;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5
+      rounded-full bg-primary-light px-3 py-1
+      text-xs font-semibold;
+    color: var(--badge-foreground);
+  }
+}
+
+/* ========================================
+   VISUAL UTILITIES
+======================================== */
+
+.theme-gradient {
+  background: var(--theme-gradient);
+}
+
+.text-gradient {
+  background-image: var(--text-gradient);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+.paradise-background {
+  background:
+    radial-gradient(
+      ellipse at top left,
+      color-mix(in srgb, var(--primary-soft) 35%, transparent),
+      transparent 45%
+    ),
+    radial-gradient(
+      ellipse at bottom right,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      transparent 45%
+    ),
+    var(--background);
+}
+
+.dot-pattern {
+  background-image: radial-gradient(
+    var(--border) 1px,
+    transparent 1px
+  );
+
+  background-size: 24px 24px;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ========================================
+   ANIMATIONS
+======================================== */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 300ms ease-out both;
+}
+
+.animate-slide-up {
+  animation: slide-up 400ms ease-out both;
+}
+
+.animate-slide-in-left {
+  animation: slide-in-left 280ms
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ========================================
+   REDUCED MOTION
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ========================================
+   USER ACCESSIBILITY PREFERENCES
+   ======================================== */
+
+html[data-reduced-motion="true"] {
+  scroll-behavior: auto !important;
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* ========================================
+   SYSTEM ACCESSIBILITY PREFERENCES
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ========================================
+   APPLICATION SIDEBAR
+   ======================================== */
+
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18)
+    transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.18);
+  border-radius: 999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.sidebar-content :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.sidebar-content {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ========================================
+   MOBILE NAVIGATION
+   ======================================== */
+
+.mobile-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+
+  width: min(86vw, 340px);
+  max-width: none;
+
+  height: 100dvh;
+  max-height: none;
+
+  margin: 0;
+  padding: 0;
+
+  border: 0;
+  outline: none;
+
+  overflow: hidden;
+
+  background: var(--primary-dark);
+  color: white;
+
+  box-shadow:
+    20px 0 60px rgb(0 0 0 / 0.18);
+}
+
+.mobile-drawer[open] {
+  animation:
+    mobile-drawer-enter
+    280ms
+    cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+
+.mobile-drawer::backdrop {
+  background: rgb(0 0 0 / 0.48);
+  backdrop-filter: blur(3px);
+}
+
+.mobile-drawer[open]::backdrop {
+  animation:
+    mobile-backdrop-enter
+    220ms ease-out both;
+}
+
+.mobile-bottom-navigation {
+  padding-bottom:
+    env(safe-area-inset-bottom, 0px);
+
+  box-shadow: var(--shadow-mobile-nav);
+}
+
+@keyframes mobile-drawer-enter {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mobile-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* ========================================
+   SHORT SCREEN SIDEBAR ADJUSTMENTS
+   ======================================== */
+
+@media (max-height: 700px) {
+  .sidebar-top {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  .sidebar-profile-spacing {
+    margin-top: 1rem;
+  }
+
+  .sidebar-bottom {
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+   ======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-drawer[open],
+  .mobile-drawer[open]::backdrop {
+    animation: none;
+  }
+}
+
+[data-reduced-motion="true"]
+  .mobile-drawer[open],
+[data-reduced-motion="true"]
+  .mobile-drawer[open]::backdrop {
+  animation: none;
+}
+
+/* ========================================
+   PERMANENT APPLICATION SHELL
+   ======================================== */
+
+.app-shell {
+  min-height: 100dvh;
+}
+
+.app-workspace {
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.app-main {
+  min-width: 0;
+
+  padding-bottom: calc(
+    var(--mobile-nav-height) +
+    env(safe-area-inset-bottom, 0px) +
+    1.5rem
+  );
+
+  scroll-margin-top: calc(
+    var(--header-height) +
+    env(safe-area-inset-top, 0px) +
+    1rem
+  );
+}
+
+.app-main:focus {
+  outline: none;
+}
+
+@media (min-width: 1024px) {
+  .app-main {
+    padding-bottom: 0;
+  }
+}
