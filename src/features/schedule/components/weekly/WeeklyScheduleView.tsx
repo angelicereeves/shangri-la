@@ -1,32 +1,43 @@
 "use client";
 
-import { CalendarDays } from "lucide-react";
-
-import ScheduleDateNavigator from "../shared/ScheduleDateNavigator";
+import { useState } from "react";
+import { RefreshCw, AlertCircle } from "lucide-react";
+import { useScheduleSelection } from "@/features/schedule/hooks/useScheduleSelection";
+import { useWeeklySchedule } from "@/features/schedule/hooks/useWeeklySchedule";
+import AssignmentManager from "../assignments/AssignmentManager";
+import WeeklyScheduleHeader from "./WeeklyScheduleHeader";
+import WeeklyScheduleOverview from "./WeeklyScheduleOverview";
+import WeeklyScheduleGrid from "./WeeklyScheduleGrid";
+import WeeklyScheduleSkeleton from "./WeeklyScheduleSkeleton";
 
 export default function WeeklyScheduleView() {
+  const { selectedDate, today, openDay, openTemplates } = useScheduleSelection();
+  const { schedule, summary, loading, refreshing, error, refresh } = useWeeklySchedule(selectedDate);
+  const [manageAssignments, setManageAssignments] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
+  async function retry() {
+    setRefreshError(false);
+    try { await refresh(); } catch { setRefreshError(true); }
+  }
+  if (manageAssignments) return <AssignmentManager today={today} onBack={() => setManageAssignments(false)} onOpenTemplates={openTemplates} />;
   return (
     <div className="min-w-0 space-y-6">
-      <ScheduleDateNavigator />
-
-      <section className="flex min-h-80 flex-col items-center justify-center rounded-3xl border border-border bg-surface p-8 text-center">
-        <div className="flex size-20 items-center justify-center rounded-3xl bg-primary/10 text-primary">
-          <CalendarDays size={36} aria-hidden="true" />
+      <WeeklyScheduleHeader onOpenTemplates={openTemplates} />
+      <button type="button" className="button-primary" onClick={() => setManageAssignments(true)}>Manage assignments</button>
+      {(error || refreshError) && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-warning/30 bg-surface p-4">
+          <AlertCircle size={20} className="text-warning" aria-hidden="true" />
+          <p className="flex-1 text-sm text-foreground">{schedule ? "Some weekly information may be out of date." : "Unable to load this week."}</p>
+          <button type="button" className="button-secondary" disabled={refreshing} onClick={() => void retry()}><RefreshCw size={16} aria-hidden="true" /> Retry</button>
         </div>
-
-        <h2 className="mt-6 text-2xl font-semibold text-foreground">
-          Your week at a glance
-        </h2>
-
-        <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
-          View your weekly routines, upcoming activities,
-          daily commitments, and overall progress in one place.
-        </p>
-
-        <span className="mt-5 rounded-full border border-border bg-surface-secondary px-3 py-1.5 text-xs font-medium text-muted">
-          In development
-        </span>
-      </section>
+      )}
+      {refreshing && <p role="status" className="text-sm text-muted">Updating weekly schedule…</p>}
+      {loading && !schedule ? <WeeklyScheduleSkeleton /> : schedule && summary ? (
+        <>
+          <WeeklyScheduleOverview summary={summary} />
+          <WeeklyScheduleGrid days={schedule.days} today={today} selectedDate={selectedDate} onOpenDay={openDay} />
+        </>
+      ) : !error && <p className="surface-card p-6 text-muted">Weekly schedule is not available yet.</p>}
     </div>
   );
 }

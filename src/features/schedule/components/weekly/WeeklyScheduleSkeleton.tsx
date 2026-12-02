@@ -1,0 +1,3 @@
+export default function WeeklyScheduleSkeleton() {
+  return <div role="status" aria-label="Loading weekly schedule" className="space-y-6 motion-safe:animate-pulse"><div aria-hidden="true" className="grid grid-cols-2 gap-3 xl:grid-cols-4">{Array.from({length:4}, (_, i) => <div key={i} className="h-28 rounded-2xl border border-border bg-surface-secondary" />)}</div><div aria-hidden="true" className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{Array.from({length:7}, (_, i) => <div key={i} className="h-64 rounded-3xl border border-border bg-surface-secondary" />)}</div><span className="sr-only">Loading your weekly routines.</span></div>;
+}

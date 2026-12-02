@@ -44,6 +44,7 @@ import {
 ========================================================= */
 
 interface ScheduleTemplatePickerProps {
+  context?: "daily" | "assignment";
   templates: readonly ScheduleTemplate[];
 
   currentTemplateId?: EntityId | null;
@@ -428,12 +429,14 @@ function SelectedTemplateDetails({
   template,
   summary,
   current,
+  context = "daily",
 }: {
   template: ScheduleTemplate;
 
   summary: TemplateSummary;
 
   current: boolean;
+  context?: "daily" | "assignment";
 }) {
   const [expanded, setExpanded] =
     useState(false);
@@ -607,13 +610,13 @@ function SelectedTemplateDetails({
 
         <div>
           <p className="text-sm font-medium text-foreground">
-            {current
+            {context === "assignment" ? "Routine for your recurring assignment" : current
               ? "Using your current template"
               : "A different routine for your day"}
           </p>
 
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            {current
+            {context === "assignment" ? "Choose when this routine repeats in the assignment editor." : current
               ? "Selecting this template again may affect existing customizations. Review the proposed changes before continuing."
               : "You will review how this template affects your selected day and any existing activity progress before applying changes."}
           </p>
@@ -628,6 +631,7 @@ function SelectedTemplateDetails({
 ========================================================= */
 
 export default function ScheduleTemplatePicker({
+  context = "daily",
   templates,
 
   currentTemplateId = null,
@@ -820,8 +824,7 @@ export default function ScheduleTemplatePicker({
           </h2>
 
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Select a template that fits the kind
-            of day you want to have.
+            {context === "assignment" ? "Choose a routine to repeat on your selected dates." : "Select a template that fits the kind of day you want to have."}
           </p>
         </div>
 
@@ -1011,6 +1014,7 @@ export default function ScheduleTemplatePicker({
           <aside className="min-w-0 lg:sticky lg:top-6 lg:col-span-2">
             {selectedTemplate ? (
               <SelectedTemplateDetails
+                context={context}
                 key={
                   selectedTemplate.template.id
                 }
@@ -1110,7 +1114,7 @@ export default function ScheduleTemplatePicker({
               </>
             ) : (
               <>
-                Review changes
+                {context === "assignment" ? "Use routine" : "Review changes"}
 
                 <ArrowRight
                   size={17}

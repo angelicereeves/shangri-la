@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import {
   AlertCircle,
@@ -36,7 +36,6 @@ import TemplateToolbar from "./TemplateToolbar";
 import TemplateGrid from "./TemplateGrid";
 import TemplateEmptyState from "./TemplateEmptyState";
 import TemplateEditor from "./TemplateEditor";
-import ConfirmationDialog from "../shared/ConfirmationDialog";
 
 /* =========================================================
    Workspace types
@@ -67,14 +66,6 @@ export default function ScheduleTemplatesView() {
 
   const [editingTemplate, setEditingTemplate] =
     useState<ScheduleTemplate | null>(null);
-
-  const [pendingAction, setPendingAction] = useState<{
-    kind: "duplicate" | "archive" | "restore";
-    template: ScheduleTemplate;
-  } | null>(null);
-  const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const actionLock = useRef(false);
 
   const [search, setSearch] = useState("");
 
@@ -123,9 +114,6 @@ export default function ScheduleTemplatesView() {
   const {
     createTemplate,
     saveTemplateDraft,
-    duplicateTemplate,
-    archiveTemplate,
-    restoreTemplate,
     isTemplateSaving,
     creating,
   } = useTemplateActions();
@@ -238,38 +226,49 @@ export default function ScheduleTemplatesView() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  function openAction(kind: "duplicate" | "archive" | "restore", templateId: EntityId): void {
-    const template = getTemplate(templateId);
-    if (!template || isTemplateSaving(templateId) || actionLock.current) return;
-    if (kind === "restore" ? !template.archived : template.archived) return;
-    setMessage(null);
-    setActionError(null);
-    setPendingAction({ kind, template });
+  function handleDuplicate(
+    templateId: EntityId
+  ): void {
+    const template =
+      getTemplate(templateId);
+
+    setMessage({
+      type: "info",
+
+      text: `Duplication for "${
+        template?.name ?? "this template"
+      }" is not connected yet.`,
+    });
   }
 
-  function handleDuplicate(id: EntityId): void { openAction("duplicate", id); }
-  function handleArchive(id: EntityId): void { openAction("archive", id); }
-  function handleRestore(id: EntityId): void { openAction("restore", id); }
+  function handleArchive(
+    templateId: EntityId
+  ): void {
+    const template =
+      getTemplate(templateId);
 
-  async function confirmAction(): Promise<void> {
-    if (!pendingAction || actionLock.current) return;
-    const { kind, template } = pendingAction;
-    actionLock.current = true;
-    setActionBusy(true);
-    setActionError(null);
-    try {
-      const result = await (kind === "duplicate" ? duplicateTemplate(template.id)
-        : kind === "archive" ? archiveTemplate(template.id) : restoreTemplate(template.id));
-      clearFilters();
-      if (kind === "archive") setArchiveFilter("archived");
-      setMessage({ type: "success", text: `"${result.name}" was ${kind === "duplicate" ? "created as a copy" : kind === "archive" ? "archived" : "restored"} successfully.` });
-      setPendingAction(null);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Unable to complete this action. Please try again.");
-    } finally {
-      actionLock.current = false;
-      setActionBusy(false);
-    }
+    setMessage({
+      type: "info",
+
+      text: `Archiving "${
+        template?.name ?? "this template"
+      }" will require confirmation.`,
+    });
+  }
+
+  function handleRestore(
+    templateId: EntityId
+  ): void {
+    const template =
+      getTemplate(templateId);
+
+    setMessage({
+      type: "info",
+
+      text: `Restoration for "${
+        template?.name ?? "this template"
+      }" is not connected yet.`,
+    });
   }
 
   /* -------------------------------------------------------
@@ -551,22 +550,6 @@ export default function ScheduleTemplatesView() {
           variant={emptyVariant}
           onCreate={handleCreate}
           onClearFilters={clearFilters}
-        />
-      )}
-      {pendingAction && (
-        <ConfirmationDialog
-          title={`${pendingAction.kind === "duplicate" ? "Duplicate" : pendingAction.kind === "archive" ? "Archive" : "Restore"} template?`}
-          description={pendingAction.kind === "duplicate"
-            ? `Create an independent copy of "${pendingAction.template.name}". Existing assignments will not be copied.`
-            : pendingAction.kind === "archive"
-              ? `Move "${pendingAction.template.name}" to your archived library. Templates in use cannot be archived. Historical records are retained.`
-              : `Return "${pendingAction.template.name}" to your active library.`}
-          confirmLabel={pendingAction.kind === "duplicate" ? "Duplicate" : pendingAction.kind === "archive" ? "Archive" : "Restore"}
-          destructive={pendingAction.kind === "archive"}
-          busy={actionBusy}
-          error={actionError}
-          onConfirm={() => { void confirmAction(); }}
-          onCancel={() => { if (!actionLock.current) setPendingAction(null); }}
         />
       )}
     </div>
