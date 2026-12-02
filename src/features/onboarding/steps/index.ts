@@ -8,6 +8,4 @@ export { default as FeaturesStep } from "./FeaturesStep";
 
 export { default as PreferencesStep } from "./PreferencesStep";
 
-export { default as ScheduleStep } from "./ScheduleStep";
-
 export { default as CompletionStep } from "./CompletionStep";

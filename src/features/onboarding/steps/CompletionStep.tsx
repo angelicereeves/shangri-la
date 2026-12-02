@@ -6,7 +6,7 @@ import {
   Palette,
   Target,
   LayoutGrid,
-  CalendarDays,
+  Heart,
   Globe,
   Check,
 } from "lucide-react";
@@ -17,7 +17,6 @@ import {
 
 import {
   intentions,
-  scheduleStartingOptions,
 } from "@/config/onboarding";
 
 import {
@@ -29,6 +28,43 @@ import OnboardingStepHeader from "../components/OnboardingStepHeader";
 import type {
   OnboardingStepProps,
 } from "./types";
+
+/* =========================================================
+   Format wellness preferences
+========================================================= */
+
+function formatHydrationGoal(
+  milliliters: number,
+  locale: string
+): string {
+  const liters = milliliters / 1000;
+
+  return `${new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 2,
+  }).format(liters)} L`;
+}
+
+function formatSleepGoal(
+  minutes: number
+): string {
+  const hours = Math.floor(minutes / 60);
+
+  const remainingMinutes = minutes % 60;
+
+  if (remainingMinutes === 0) {
+    return `${hours} hr`;
+  }
+
+  if (hours === 0) {
+    return `${remainingMinutes} min`;
+  }
+
+  return `${hours} hr ${remainingMinutes} min`;
+}
+
+/* =========================================================
+   Completion step
+========================================================= */
 
 export default function CompletionStep({
   data,
@@ -45,11 +81,14 @@ export default function CompletionStep({
       (feature) => data.features[feature.id]
     );
 
-  const scheduleOption =
-    scheduleStartingOptions.find(
-      (option) =>
-        option.id === data.scheduleStartingOption
-    );
+  const hydrationGoal = formatHydrationGoal(
+    data.wellness.hydrationGoalMl,
+    data.regional.locale
+  );
+
+  const sleepGoal = formatSleepGoal(
+    data.wellness.sleepGoalMinutes
+  );
 
   return (
     <div>
@@ -116,6 +155,9 @@ export default function CompletionStep({
         </h2>
 
         <div className="grid gap-4 sm:grid-cols-2">
+
+          {/* Appearance */}
+
           <div className="surface-card p-5 sm:p-6">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary-light text-primary">
               <Palette size={22} />
@@ -145,6 +187,8 @@ export default function CompletionStep({
             </div>
           </div>
 
+          {/* Enabled features */}
+
           <div className="surface-card p-5 sm:p-6">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary-light text-primary">
               <LayoutGrid size={22} />
@@ -165,28 +209,45 @@ export default function CompletionStep({
             </p>
           </div>
 
+          {/* Wellness preferences */}
+
           <div className="surface-card p-5 sm:p-6">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary-light text-primary">
-              <CalendarDays size={22} />
+              <Heart size={22} />
             </div>
 
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Your routine
+              Your wellbeing
             </p>
 
             <h3 className="mt-2 text-lg">
-              {data.features.schedule
-                ? scheduleOption?.title ??
-                  "Start fresh"
-                : "No daily schedule"}
+              Your daily wellness goals
             </h3>
 
-            <p className="mt-2 text-xs leading-5 text-muted">
-              {data.features.schedule
-                ? scheduleOption?.description
-                : "Explore your sanctuary without a structured routine."}
-            </p>
+            <div className="mt-3 space-y-2">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-muted">
+                  Hydration
+                </span>
+
+                <span className="font-medium text-foreground">
+                  {hydrationGoal}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-muted">
+                  Sleep
+                </span>
+
+                <span className="font-medium text-foreground">
+                  {sleepGoal}
+                </span>
+              </div>
+            </div>
           </div>
+
+          {/* Regional preferences */}
 
           <div className="surface-card p-5 sm:p-6">
             <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary-light text-primary">

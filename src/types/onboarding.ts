@@ -9,7 +9,31 @@ import type {
 
 import type { FeaturePreferences } from "./features";
 
+/* =========================================================
+   Active onboarding steps
+========================================================= */
+
 export const ONBOARDING_STEP_IDS = [
+  "welcome",
+  "theme",
+  "intentions",
+  "features",
+  "preferences",
+  "completion",
+] as const;
+
+export type OnboardingStepId =
+  (typeof ONBOARDING_STEP_IDS)[number];
+
+/* =========================================================
+   Legacy onboarding compatibility
+
+   Previous onboarding records may contain the removed
+   schedule step. These identifiers are accepted when
+   reading stored records, but are not used for navigation.
+========================================================= */
+
+export const LEGACY_ONBOARDING_STEP_IDS = [
   "welcome",
   "theme",
   "intentions",
@@ -19,8 +43,12 @@ export const ONBOARDING_STEP_IDS = [
   "completion",
 ] as const;
 
-export type OnboardingStepId =
-  (typeof ONBOARDING_STEP_IDS)[number];
+export type LegacyOnboardingStepId =
+  (typeof LEGACY_ONBOARDING_STEP_IDS)[number];
+
+/* =========================================================
+   Personal intentions
+========================================================= */
 
 export const INTENTION_IDS = [
   "physical-health",
@@ -43,6 +71,13 @@ export const INTENTION_IDS = [
 export type IntentionId =
   (typeof INTENTION_IDS)[number];
 
+/* =========================================================
+   Legacy schedule personalization
+
+   Retained for compatibility with existing user data.
+   New accounts default to "blank".
+========================================================= */
+
 export const SCHEDULE_STARTING_OPTIONS = [
   "suggested",
   "custom",
@@ -51,6 +86,10 @@ export const SCHEDULE_STARTING_OPTIONS = [
 
 export type ScheduleStartingOption =
   (typeof SCHEDULE_STARTING_OPTIONS)[number];
+
+/* =========================================================
+   Onboarding definitions
+========================================================= */
 
 export interface OnboardingStepDefinition {
   id: OnboardingStepId;
@@ -65,11 +104,9 @@ export interface IntentionDefinition {
   description: string;
 }
 
-export interface ScheduleStartingDefinition {
-  id: ScheduleStartingOption;
-  title: string;
-  description: string;
-}
+/* =========================================================
+   Regional preferences
+========================================================= */
 
 export interface OnboardingRegionalPreferences {
   timezone: string;
@@ -79,10 +116,18 @@ export interface OnboardingRegionalPreferences {
   weekStartsOn: DayOfWeek;
 }
 
+/* =========================================================
+   Wellness preferences
+========================================================= */
+
 export interface OnboardingWellnessPreferences {
   hydrationGoalMl: number;
   sleepGoalMinutes: number;
 }
+
+/* =========================================================
+   Onboarding data
+========================================================= */
 
 export interface OnboardingData {
   displayName: string;
@@ -98,8 +143,16 @@ export interface OnboardingData {
 
   wellness: OnboardingWellnessPreferences;
 
+  /**
+   * Legacy personalization field.
+   * No longer exposed during onboarding.
+   */
   scheduleStartingOption: ScheduleStartingOption;
 }
+
+/* =========================================================
+   Onboarding progress
+========================================================= */
 
 export interface OnboardingProgress {
   version: number;

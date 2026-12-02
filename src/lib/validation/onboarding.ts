@@ -11,8 +11,10 @@ import {
 
 import {
   ONBOARDING_STEP_IDS,
+  LEGACY_ONBOARDING_STEP_IDS,
   INTENTION_IDS,
   SCHEDULE_STARTING_OPTIONS,
+  type OnboardingStepId,
 } from "@/types/onboarding";
 
 import {
@@ -26,9 +28,63 @@ import {
   wellnessPreferencesSchema,
 } from "./preferences";
 
+/* =========================================================
+   Active onboarding step validation
+========================================================= */
+
 export const onboardingStepSchema = z.enum(
   ONBOARDING_STEP_IDS
 );
+
+/* =========================================================
+   Legacy step validation
+========================================================= */
+
+const legacyOnboardingStepSchema = z.enum(
+  LEGACY_ONBOARDING_STEP_IDS
+);
+
+/* =========================================================
+   Normalize stored current step
+
+   Users previously on the removed schedule step
+   continue directly to completion.
+========================================================= */
+
+const storedCurrentStepSchema =
+  legacyOnboardingStepSchema.transform(
+    (step): OnboardingStepId =>
+      step === "schedule"
+        ? "completion"
+        : step
+  );
+
+/* =========================================================
+   Normalize stored completed steps
+
+   Previously reviewed schedule steps are removed
+   from the active onboarding progress.
+========================================================= */
+
+const storedCompletedStepsSchema = z
+  .array(legacyOnboardingStepSchema)
+  .max(LEGACY_ONBOARDING_STEP_IDS.length)
+  .refine(
+    (values) =>
+      new Set(values).size === values.length,
+    "Completed steps must be unique."
+  )
+  .transform(
+    (steps): OnboardingStepId[] =>
+      steps.filter(
+        (step): step is OnboardingStepId =>
+          step !== "schedule"
+      )
+  );
+
+/* =========================================================
+   Personalization validation
+========================================================= */
 
 export const intentionSchema = z.enum(
   INTENTION_IDS
@@ -37,6 +93,10 @@ export const intentionSchema = z.enum(
 export const scheduleStartingOptionSchema = z.enum(
   SCHEDULE_STARTING_OPTIONS
 );
+
+/* =========================================================
+   Onboarding data validation
+========================================================= */
 
 export const onboardingDataSchema = z.object({
   displayName: displayNameSchema,
@@ -63,23 +123,24 @@ export const onboardingDataSchema = z.object({
 
   wellness: wellnessPreferencesSchema,
 
+  /*
+   * Retained for compatibility with existing
+   * personalization and onboarding documents.
+   */
   scheduleStartingOption:
-    scheduleStartingOptionSchema,
+    scheduleStartingOptionSchema.default("blank"),
 });
+
+/* =========================================================
+   Onboarding progress validation
+========================================================= */
 
 export const onboardingProgressSchema = z.object({
   version: z.number().int().positive(),
 
-  currentStep: onboardingStepSchema,
+  currentStep: storedCurrentStepSchema,
 
-  completedSteps: z
-    .array(onboardingStepSchema)
-    .max(ONBOARDING_STEP_IDS.length)
-    .refine(
-      (values) =>
-        new Set(values).size === values.length,
-      "Completed steps must be unique."
-    ),
+  completedSteps: storedCompletedStepsSchema,
 
   data: onboardingDataSchema,
 
@@ -89,6 +150,10 @@ export const onboardingProgressSchema = z.object({
 
   completedAt: z.string().datetime().optional(),
 });
+
+/* =========================================================
+   Onboarding completion validation
+========================================================= */
 
 export const onboardingCompletionSchema =
   onboardingProgressSchema.superRefine(
@@ -105,7 +170,9 @@ export const onboardingCompletionSchema =
         });
       }
 
-      if (progress.currentStep !== "completion") {
+      if (
+        progress.currentStep !== "completion"
+      ) {
         context.addIssue({
           code: "custom",
           path: ["currentStep"],
@@ -119,10 +186,11 @@ export const onboardingCompletionSchema =
           (step) => step !== "completion"
         );
 
-      const allStepsVisited = requiredSteps.every(
-        (step) =>
-          progress.completedSteps.includes(step)
-      );
+      const allStepsVisited =
+        requiredSteps.every(
+          (step) =>
+            progress.completedSteps.includes(step)
+        );
 
       if (!allStepsVisited) {
         context.addIssue({
@@ -134,6 +202,10 @@ export const onboardingCompletionSchema =
       }
     }
   );
+
+/* =========================================================
+   Validated types
+========================================================= */
 
 export type ValidatedOnboardingData = z.infer<
   typeof onboardingDataSchema

@@ -29,7 +29,6 @@ import {
   IntentionsStep,
   FeaturesStep,
   PreferencesStep,
-  ScheduleStep,
   CompletionStep,
 } from "./steps";
 
@@ -211,12 +210,6 @@ export default function OnboardingFlow() {
     case "preferences":
       stepContent = (
         <PreferencesStep {...stepProps} />
-      );
-      break;
-
-    case "schedule":
-      stepContent = (
-        <ScheduleStep {...stepProps} />
       );
       break;
 

@@ -359,7 +359,6 @@ service cloud.firestore {
         'intentions',
         'features',
         'preferences',
-        'schedule',
         'completion'
       ];
     }
@@ -367,7 +366,7 @@ service cloud.firestore {
     function validCompletedSteps(steps) {
       return steps is list
 
-        && steps.size() <= 7
+        && steps.size() <= 6
 
         && steps.hasOnly([
           'welcome',
@@ -375,7 +374,6 @@ service cloud.firestore {
           'intentions',
           'features',
           'preferences',
-          'schedule',
           'completion'
         ])
 
@@ -479,7 +477,6 @@ service cloud.firestore {
             'intentions',
             'features',
             'preferences',
-            'schedule',
             'completion'
           ])
         )

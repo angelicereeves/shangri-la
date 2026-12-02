@@ -1,10 +1,17 @@
 import type {
   OnboardingStepDefinition,
   IntentionDefinition,
-  ScheduleStartingDefinition,
 } from "@/types/onboarding";
 
+/* =========================================================
+   Onboarding version
+========================================================= */
+
 export const CURRENT_ONBOARDING_VERSION = 1;
+
+/* =========================================================
+   Active onboarding flow
+========================================================= */
 
 export const onboardingSteps: OnboardingStepDefinition[] = [
   {
@@ -43,13 +50,6 @@ export const onboardingSteps: OnboardingStepDefinition[] = [
     optional: true,
   },
   {
-    id: "schedule",
-    title: "Your starting point",
-    description:
-      "Decide how you want to structure your days.",
-    optional: true,
-  },
-  {
     id: "completion",
     title: "Your journey begins",
     description:
@@ -57,6 +57,10 @@ export const onboardingSteps: OnboardingStepDefinition[] = [
     optional: false,
   },
 ];
+
+/* =========================================================
+   Personal intentions
+========================================================= */
 
 export const intentions: IntentionDefinition[] = [
   {
@@ -151,27 +155,9 @@ export const intentions: IntentionDefinition[] = [
   },
 ];
 
-export const scheduleStartingOptions:
-  ScheduleStartingDefinition[] = [
-    {
-      id: "suggested",
-      title: "Guide me",
-      description:
-        "Start with a suggested routine that I can personalize.",
-    },
-    {
-      id: "custom",
-      title: "Let me build",
-      description:
-        "Create my own schedule around my existing life and responsibilities.",
-    },
-    {
-      id: "blank",
-      title: "Start fresh",
-      description:
-        "Begin without a structured schedule and explore at my own pace.",
-    },
-  ];
+/* =========================================================
+   Onboarding step count
+========================================================= */
 
 export const TOTAL_ONBOARDING_STEPS =
   onboardingSteps.length;
