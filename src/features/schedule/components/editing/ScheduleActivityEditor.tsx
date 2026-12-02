@@ -54,6 +54,8 @@ interface ScheduleActivityEditorProps {
 
   submitting?: boolean;
 
+  context?: "daily" | "template";
+
   onSubmit: (
     input: CreateScheduleActivityInput
   ) => void | Promise<void>;
@@ -579,6 +581,7 @@ function ActivityEditorForm({
   activity,
   sortOrder = 0,
   submitting = false,
+  context = "daily",
   onSubmit,
   onCancel,
 }: ScheduleActivityEditorProps) {
@@ -598,8 +601,14 @@ function ActivityEditorForm({
   const busy =
     saving || submitting;
 
-  const isEditing =
-    Boolean(activity);
+  const isEditing = Boolean(activity);
+  const isTemplateContext = context === "template";
+  const submitLabel = isTemplateContext
+    ? isEditing ? "Save activity" : "Add activity"
+    : "Review changes";
+  const submittingLabel = isTemplateContext
+    ? "Saving activity"
+    : "Preparing preview";
 
   const fixedDuration =
     calculateFixedDuration(
@@ -725,7 +734,7 @@ function ActivityEditorForm({
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Schedule activity
+            {isTemplateContext ? "Template activity" : "Schedule activity"}
           </p>
 
           <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
@@ -735,9 +744,13 @@ function ActivityEditorForm({
           </h2>
 
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            {isEditing
-              ? "Adjust this activity to better fit your day."
-              : "Make time for something that matters to you."}
+            {isTemplateContext
+              ? isEditing
+                ? "Refine this activity within your reusable routine."
+                : "Add an activity to your reusable routine."
+              : isEditing
+                ? "Adjust this activity to better fit your day."
+                : "Make time for something that matters to you."}
           </p>
         </div>
 
@@ -1329,14 +1342,13 @@ function ActivityEditorForm({
 
               <div>
                 <p className="text-sm font-semibold text-foreground">
-                  Your progress matters
+                  {isTemplateContext ? "Part of your routine" : "Your progress matters"}
                 </p>
 
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Before applying schedule changes,
-                  you will review how they affect
-                  your activities and any existing
-                  progress.
+                  {isTemplateContext
+                    ? "This activity will become part of your template draft. Your changes will be stored when you save the complete template."
+                    : "Before applying schedule changes, you will review how they affect your activities and any existing progress."}
                 </p>
               </div>
             </div>
@@ -1376,7 +1388,7 @@ function ActivityEditorForm({
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="button-primary"
         >
           {busy ? (
             <>
@@ -1386,16 +1398,17 @@ function ActivityEditorForm({
                 aria-hidden="true"
               />
 
-              Preparing preview
+              {submittingLabel}
             </>
           ) : (
             <>
-              Review changes
+              {submitLabel}
 
-              <ArrowRight
-                size={17}
-                aria-hidden="true"
-              />
+              {isTemplateContext ? (
+                <Check size={17} aria-hidden="true" />
+              ) : (
+                <ArrowRight size={17} aria-hidden="true" />
+              )}
             </>
           )}
         </button>

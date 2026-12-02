@@ -6,6 +6,7 @@ import { useSchedule } from "@/hooks/useSchedule";
 
 import {
   createScheduleTemplate,
+  saveScheduleTemplateDraft,
   updateScheduleTemplate,
   duplicateScheduleTemplate,
   archiveScheduleTemplate,
@@ -38,6 +39,12 @@ import type {
 export interface ScheduleTemplateActions {
   createTemplate: (
     input: CreateScheduleTemplateInput
+  ) => Promise<ScheduleTemplate>;
+
+  saveTemplateDraft: (
+    templateId: EntityId,
+    input: CreateScheduleTemplateInput,
+    expectedVersion: number
   ) => Promise<ScheduleTemplate>;
 
   updateTemplate: (
@@ -120,6 +127,22 @@ export function useTemplateActions():
       /* ---------------------------------------------------
          Update template
       --------------------------------------------------- */
+
+      saveTemplateDraft: (templateId, input, expectedVersion) =>
+        executeMutation({
+          type: "update-template",
+          entityId: templateId,
+          conflictKeys: [getTemplateConflictKey(templateId)],
+          execute: async (uid) => {
+            const template = await saveScheduleTemplateDraft(
+              uid, templateId, input, expectedVersion
+            );
+            return {
+              data: template,
+              cacheUpdates: [{ type: "upsert-template", template }],
+            };
+          },
+        }),
 
       updateTemplate: (
         templateId,

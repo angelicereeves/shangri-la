@@ -70,6 +70,10 @@ import type {
   UpdateScheduleActivityInput,
 } from "@/types/schedule";
 
+import {
+  areScheduleEditValuesEqual,
+} from "@/features/schedule/utils/scheduleEditFingerprint";
+
 const MAX_TEMPLATE_RESULTS = 100;
 
 /* =========================================================
@@ -292,7 +296,8 @@ async function mutateScheduleTemplate(
   mutate: (
     template: ScheduleTemplate
   ) => UpdateScheduleTemplateInput,
-  archiveDependencies?: ScheduleTemplateDependencies
+  archiveDependencies?: ScheduleTemplateDependencies,
+  editDependencies?: ScheduleTemplateDependencies
 ): Promise<ScheduleTemplate> {
   const reference =
     scheduleTemplateDocument(
@@ -319,6 +324,13 @@ async function mutateScheduleTemplate(
           snapshot,
           uid
         );
+
+      if (editDependencies) {
+        assertScheduleSafeguardRevision(
+          editDependencies.revision,
+          revisionState.current
+        );
+      }
 
       const changes =
         updateScheduleTemplateSchema.parse(
@@ -448,6 +460,58 @@ export async function updateScheduleTemplate(
 
     dependencies
   );
+}
+
+/* =========================================================
+   Save a complete template draft with version protection
+========================================================= */
+
+export async function saveScheduleTemplateDraft(
+  uid: UserId,
+  templateId: EntityId,
+  input: CreateScheduleTemplateInput,
+  expectedVersion: number
+): Promise<ScheduleTemplate> {
+  const draft = createScheduleTemplateSchema.parse(
+    structuredClone(input)
+  );
+
+  const dependencies = await getScheduleTemplateDependencies(
+    uid,
+    templateId
+  );
+
+  return mutateScheduleTemplate(uid, templateId, (existing) => {
+    if (existing.version !== expectedVersion) {
+      throw new Error(
+        "This template has changed since you opened it. Your draft is still available. Cancel and reopen the template before trying again."
+      );
+    }
+
+    if (existing.archived) {
+      throw new Error("Restore this template before editing it.");
+    }
+
+    const activities = normalizeActivityOrder(draft.activities);
+    const structuralChange =
+      existing.type !== draft.type ||
+      !areScheduleEditValuesEqual(existing.activities, activities);
+
+    if (structuralChange && dependencies.hasDependencies) {
+      throw new Error(
+        "This template is used by an enabled assignment or date-specific override. Duplicate it to change its activities or type, or use the recurring schedule editing workflow."
+      );
+    }
+
+    return {
+      name: draft.name,
+      description: draft.description ?? "",
+      type: draft.type,
+      color: draft.color,
+      icon: draft.icon,
+      activities,
+    };
+  }, undefined, dependencies);
 }
 
 /* =========================================================
