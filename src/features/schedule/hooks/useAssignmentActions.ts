@@ -14,6 +14,10 @@ import {
 } from "@/services/scheduleAssignmentService";
 
 import {
+  saveScheduleAssignmentEdit,
+} from "@/services/scheduleAssignmentEditingService";
+
+import {
   getAssignmentConflictKey,
   getTemplateConflictKey,
 } from "@/features/schedule/utils/mutations";
@@ -33,6 +37,11 @@ import type {
   CreateScheduleAssignmentInput,
   UpdateScheduleAssignmentInput,
 } from "@/types/schedule";
+
+import type {
+  ScheduleAssignmentEditRequest,
+  ScheduleAssignmentEditResult,
+} from "@/types/scheduleAssignmentEditing";
 
 /* =========================================================
    Split assignment result
@@ -57,6 +66,10 @@ export interface ScheduleAssignmentActions {
     assignmentId: EntityId,
     changes: UpdateScheduleAssignmentInput
   ) => Promise<ScheduleAssignment>;
+
+  saveAssignmentEdit: (
+    request: ScheduleAssignmentEditRequest
+  ) => Promise<ScheduleAssignmentEditResult>;
 
   disableAssignment: (
     assignmentId: EntityId
@@ -143,6 +156,10 @@ export function useAssignmentActions():
 
         /* -------------------------------------------------
            Update assignment
+
+           Low-level assignment update operation.
+           User-facing editing should use
+           saveAssignmentEdit instead.
         ------------------------------------------------- */
 
         updateAssignment: (
@@ -188,6 +205,108 @@ export function useAssignmentActions():
               };
             },
           }),
+
+        /* -------------------------------------------------
+           Save assignment edit
+
+           Supports direct updates and effective-date
+           splits through the protected editing service.
+        ------------------------------------------------- */
+
+        saveAssignmentEdit: (request) => {
+          const editingRequest =
+            structuredClone(request);
+
+          const {
+            originalAssignment,
+            input,
+            effectiveDate,
+          } = editingRequest;
+
+          const conflictKeys = [
+            ...new Set([
+              getAssignmentConflictKey(
+                originalAssignment.id
+              ),
+
+              getTemplateConflictKey(
+                originalAssignment.templateId
+              ),
+
+              getTemplateConflictKey(
+                input.templateId
+              ),
+
+              "assignments:create",
+            ]),
+          ];
+
+          return executeMutation<ScheduleAssignmentEditResult>({
+            type: "update-assignment",
+
+            entityId:
+              originalAssignment.id,
+
+            dateKey:
+              effectiveDate,
+
+            conflictKeys,
+
+            execute: async (uid) => {
+              const result =
+                await saveScheduleAssignmentEdit(
+                  uid,
+                  editingRequest
+                );
+
+              /* -------------------------------------------
+                 Direct assignment update
+              ------------------------------------------- */
+
+              if (result.mode === "direct") {
+                return {
+                  data: result,
+
+                  cacheUpdates: [
+                    {
+                      type: "upsert-assignment",
+
+                      assignment:
+                        result.assignment,
+                    },
+                  ],
+                };
+              }
+
+              /* -------------------------------------------
+                 Effective-date split
+
+                 Synchronize both the preserved original
+                 assignment and the replacement.
+              ------------------------------------------- */
+
+              return {
+                data: result,
+
+                cacheUpdates: [
+                  {
+                    type: "upsert-assignment",
+
+                    assignment:
+                      result.previousAssignment,
+                  },
+
+                  {
+                    type: "upsert-assignment",
+
+                    assignment:
+                      result.futureAssignment,
+                  },
+                ],
+              };
+            },
+          });
+        },
 
         /* -------------------------------------------------
            Disable assignment
