@@ -73,14 +73,13 @@ export default function SidebarContent({
             justify-between gap-3
           "
         >
-          <div
-            className="min-w-0"
-            onClick={onNavigate}
-          >
+          <div className="min-w-0">
             <Brand
               light
               showTagline
+              guarded
               href={ROUTES.DASHBOARD}
+              onNavigationComplete={onNavigate}
             />
           </div>
 

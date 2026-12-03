@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
 
 import {
   ChevronRight,
@@ -36,9 +36,9 @@ export default function SidebarProfile({
   );
 
   return (
-    <Link
+    <GuardedLink
       href={ROUTES.SETTINGS.ROOT}
-      onClick={onNavigate}
+      onNavigationComplete={onNavigate}
       aria-label="Manage your account"
       className="
         group relative flex items-center
@@ -94,6 +94,6 @@ export default function SidebarProfile({
           group-hover:text-white
         "
       />
-    </Link>
+    </GuardedLink>
   );
 }

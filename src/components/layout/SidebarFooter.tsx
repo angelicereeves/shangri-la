@@ -12,6 +12,10 @@ import {
 
 import { useAuth } from "@/hooks/useAuth";
 
+import {
+  useNavigationGuard,
+} from "@/hooks/useNavigationGuard";
+
 import { ROUTES } from "@/config/routes";
 
 import {
@@ -29,14 +33,26 @@ export default function SidebarFooter({
 
   const { logout } = useAuth();
 
+  const {
+    requestNavigation,
+    isNavigationPending,
+  } = useNavigationGuard();
+
   const [signingOut, setSigningOut] =
     useState(false);
 
   const [error, setError] =
     useState<string | null>(null);
 
+  const busy =
+    signingOut || isNavigationPending;
+
+  /* =======================================================
+     Protected logout
+  ======================================================= */
+
   async function handleLogout() {
-    if (signingOut) {
+    if (busy) {
       return;
     }
 
@@ -44,11 +60,13 @@ export default function SidebarFooter({
     setError(null);
 
     try {
-      await logout();
+      await requestNavigation(async () => {
+        await logout();
 
-      onNavigate?.();
+        onNavigate?.();
 
-      router.replace(ROUTES.AUTH.LOGIN);
+        router.replace(ROUTES.AUTH.LOGIN);
+      });
     } catch (logoutError) {
       setError(
         getAuthErrorMessage(logoutError)
@@ -57,6 +75,10 @@ export default function SidebarFooter({
       setSigningOut(false);
     }
   }
+
+  /* =======================================================
+     Footer
+  ======================================================= */
 
   return (
     <div className="border-t border-white/15 pt-4">
@@ -100,7 +122,7 @@ export default function SidebarFooter({
       <button
         type="button"
         onClick={handleLogout}
-        disabled={signingOut}
+        disabled={busy}
         aria-busy={signingOut}
         className="
           flex min-h-11 w-full items-center

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
 
 import {
   Menu,
@@ -58,7 +58,6 @@ export default function AppHeader({
         {/* Page context */}
 
         <div className="flex min-w-0 items-center gap-3">
-
           {onOpenMenu && (
             <button
               type="button"
@@ -145,7 +144,7 @@ export default function AppHeader({
           />
 
           {profile && (
-            <Link
+            <GuardedLink
               href={ROUTES.SETTINGS.ROOT}
               aria-label="Manage your account"
               className="
@@ -182,7 +181,7 @@ export default function AppHeader({
                   xl:block
                 "
               />
-            </Link>
+            </GuardedLink>
           )}
         </div>
       </div>
