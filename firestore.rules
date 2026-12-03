@@ -1766,6 +1766,220 @@ service cloud.firestore {
     }
 
     // ========================================
+    // JOURNAL VALIDATION
+    // ========================================
+
+    function journalValidId(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 150
+        && value.matches('^[^/]+$')
+        && value != '.'
+        && value != '..';
+    }
+
+    function journalValidDate(value) {
+      return value is string
+        && value.matches(
+          '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+        );
+    }
+
+    function journalValidCategory(value) {
+      return value == null
+        || value in [
+          'free-writing',
+          'daily-reflection',
+          'gratitude',
+          'personal-growth',
+          'emotional-processing',
+          'guided-journaling'
+        ];
+    }
+
+    function journalValidMood(value) {
+      return value == null
+        || value in [
+          'happy',
+          'excited',
+          'grateful',
+          'calm',
+          'neutral',
+          'tired',
+          'sad',
+          'anxious',
+          'overwhelmed',
+          'frustrated',
+          'angry'
+        ];
+    }
+
+    function journalValidTag(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 30;
+    }
+
+    function journalValidTags(tags) {
+      return tags is list
+        && tags.size() <= 10
+        && tags.toSet().size() == tags.size()
+
+        && (tags.size() < 1 || journalValidTag(tags[0]))
+        && (tags.size() < 2 || journalValidTag(tags[1]))
+        && (tags.size() < 3 || journalValidTag(tags[2]))
+        && (tags.size() < 4 || journalValidTag(tags[3]))
+        && (tags.size() < 5 || journalValidTag(tags[4]))
+        && (tags.size() < 6 || journalValidTag(tags[5]))
+        && (tags.size() < 7 || journalValidTag(tags[6]))
+        && (tags.size() < 8 || journalValidTag(tags[7]))
+        && (tags.size() < 9 || journalValidTag(tags[8]))
+        && (tags.size() < 10 || journalValidTag(tags[9]));
+    }
+
+    function journalValidPrompt(data) {
+      return (
+        data.promptId == null
+        && data.promptText == null
+      )
+      || (
+        journalValidId(data.promptId)
+        && data.promptText is string
+        && data.promptText.size() >= 1
+        && data.promptText.size() <= 1000
+      );
+    }
+
+    function journalValidEntry(data, uid, id) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'dateKey',
+        'timezone',
+        'title',
+        'content',
+        'category',
+        'mood',
+        'tags',
+        'favorite',
+        'status',
+        'promptId',
+        'promptText',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ])
+
+      && data.keys().hasOnly([
+        'id',
+        'userId',
+        'dateKey',
+        'timezone',
+        'title',
+        'content',
+        'category',
+        'mood',
+        'tags',
+        'favorite',
+        'status',
+        'promptId',
+        'promptText',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ])
+
+      && journalValidId(id)
+
+      && data.id == id
+      && data.userId == uid
+
+      && journalValidDate(data.dateKey)
+
+      && data.timezone is string
+      && data.timezone.size() >= 1
+      && data.timezone.size() <= 100
+
+      && data.title is string
+      && data.title.size() <= 150
+
+      && data.content is string
+      && data.content.size() <= 50000
+
+      && journalValidCategory(data.category)
+      && journalValidMood(data.mood)
+      && journalValidTags(data.tags)
+
+      && data.favorite is bool
+
+      && data.status in [
+        'draft',
+        'published'
+      ]
+
+      && (
+        data.status == 'draft'
+        || data.content.matches('(?s).*[^[:space:]].*')
+      )
+
+      && journalValidPrompt(data)
+
+      && data.version is int
+      && data.version >= 1
+      && data.version <= 9007199254740991
+
+      && data.createdAt is timestamp
+      && data.updatedAt == request.time;
+    }
+
+    // ========================================
+    // PRIVATE JOURNAL PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/journalEntries/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+        && request.query.limit <= 51;
+
+      allow create: if isOwner(uid)
+
+        && journalValidEntry(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && request.resource.data.version == 1
+
+        && request.resource.data.createdAt
+          == request.time;
+
+      allow update: if isOwner(uid)
+
+        && journalValidEntry(
+          request.resource.data,
+          uid,
+          id
+        )
+
+        && request.resource.data.id
+          == resource.data.id
+
+        && request.resource.data.userId
+          == resource.data.userId
+
+        && request.resource.data.createdAt
+          == resource.data.createdAt
+
+        && request.resource.data.version
+          == resource.data.version + 1;
+
+      allow delete: if isOwner(uid);
+    }
+
+    // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
 

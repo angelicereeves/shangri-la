@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
 
 import {
   useNavigation,
@@ -140,7 +140,7 @@ export default function MobileNavigation({
           }
 
           return (
-            <Link
+            <GuardedLink
               key={item.id}
               href={item.href}
               aria-current={
@@ -151,7 +151,7 @@ export default function MobileNavigation({
               className={itemClassName}
             >
               {content}
-            </Link>
+            </GuardedLink>
           );
         })}
       </div>

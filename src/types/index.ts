@@ -9,3 +9,4 @@ export * from "./schedule";
 export * from "./scheduleState";
 export * from "./scheduleMutation";
 export * from "./scheduleReconciliation";
+export * from "./journal";

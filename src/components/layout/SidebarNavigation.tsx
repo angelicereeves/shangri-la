@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
 
 import {
   useNavigation,
@@ -53,9 +53,9 @@ export default function SidebarNavigation({
 
               return (
                 <li key={item.id}>
-                  <Link
+                  <GuardedLink
                     href={item.href}
-                    onClick={onNavigate}
+                    onNavigationComplete={onNavigate}
                     aria-current={
                       exactMatch
                         ? "page"
@@ -122,7 +122,7 @@ export default function SidebarNavigation({
                     <span className="min-w-0">
                       {item.label}
                     </span>
-                  </Link>
+                  </GuardedLink>
                 </li>
               );
             })}
