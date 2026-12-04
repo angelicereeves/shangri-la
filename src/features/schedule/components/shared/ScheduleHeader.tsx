@@ -190,13 +190,13 @@ export default function ScheduleHeader({
       <div
         className="
           relative z-10
-          flex flex-col gap-6
-          p-6
-          sm:p-8
+          flex flex-col gap-4
+          p-5
+          sm:p-6
           lg:flex-row
           lg:items-center
           lg:justify-between
-          lg:p-10
+          lg:p-8
         "
       >
         {/* Main content */}
@@ -207,7 +207,7 @@ export default function ScheduleHeader({
 
           <div
             className="
-              mb-4
+              mb-3
               inline-flex items-center gap-2
               rounded-full
               border border-white/20
@@ -235,7 +235,7 @@ export default function ScheduleHeader({
               leading-tight
               tracking-tight
               sm:text-4xl
-              lg:text-5xl
+              lg:text-4xl
             "
           >
             {content.title}
@@ -260,7 +260,7 @@ export default function ScheduleHeader({
 
           <div
             className="
-              mt-6
+              mt-4
               flex items-center gap-2.5
               text-sm font-medium
               text-white

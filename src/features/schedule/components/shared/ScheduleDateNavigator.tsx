@@ -269,12 +269,12 @@ export default function ScheduleDateNavigator() {
         border border-border
         bg-surface
         p-4 shadow-sm
-        sm:p-5
+        sm:p-4
       "
     >
       <div
         className="
-          flex flex-col gap-5
+          flex flex-col gap-3
           lg:flex-row
           lg:items-center
           lg:justify-between
@@ -287,7 +287,7 @@ export default function ScheduleDateNavigator() {
         <div
           className="
             flex min-w-0
-            items-center gap-4
+            items-center gap-3
           "
         >
           {/* Calendar icon */}

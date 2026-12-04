@@ -34,7 +34,11 @@ export const COLLECTIONS = {
 
   HABITS: "habits",
 
+  HABIT_REVISIONS: "habitRevisions",
+
   HABIT_RECORDS: "habitRecords",
+
+  HABIT_DELETION_LOCKS: "habitDeletionLocks",
 
   GOALS: "goals",
 
