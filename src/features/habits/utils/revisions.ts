@@ -270,18 +270,72 @@ export function resolveHistoricalHabitDates(
   endDate: DateKey,
   today?: DateKey
 ): HistoricalHabitDate[] {
-  return enumerateHabitDates(
+  const dates = enumerateHabitDates(
     startDate,
     endDate
-  ).map((dateKey) => ({
-    dateKey,
+  );
 
-    ...getHistoricalHabitEligibility(
-      revisions,
+  if (dates.length === 0) {
+    return [];
+  }
+
+  const sortedRevisions =
+    sortHabitRevisions(revisions);
+
+  let revisionIndex = 0;
+
+  let resolvedRevision: HabitRevision | null =
+    null;
+
+  return dates.map((dateKey) => {
+    habitDateKeySchema.parse(dateKey);
+
+    while (
+      revisionIndex < sortedRevisions.length
+    ) {
+      const candidate =
+        sortedRevisions[revisionIndex];
+
+      if (
+        candidate.effectiveFrom > dateKey
+      ) {
+        break;
+      }
+
+      if (
+        resolvedRevision === null ||
+        compareHabitRevisions(
+          candidate,
+          resolvedRevision
+        ) > 0
+      ) {
+        resolvedRevision = candidate;
+      }
+
+      revisionIndex += 1;
+    }
+
+    if (resolvedRevision === null) {
+      return {
+        dateKey,
+        eligible: false,
+        reason: "before-revision",
+        revision: null,
+      };
+    }
+
+    return {
       dateKey,
-      today
-    ),
-  }));
+
+      ...getHabitRevisionEligibility(
+        resolvedRevision,
+        dateKey,
+        today
+      ),
+
+      revision: resolvedRevision,
+    };
+  });
 }
 
 /* =========================================================

@@ -21,7 +21,8 @@ import {
 } from "@/services/habitDeletionService";
 
 import {
-  resolveHabitHistoryItem,
+  createHabitHistoryRevisionIndex,
+  resolveIndexedHabitHistoryItem,
   sortHabitHistoryItems,
   type HabitHistoryFilters,
   type HabitHistoryItem,
@@ -203,19 +204,51 @@ export async function loadHabitHistory(
 
         throwIfRequestCancelled(signal);
 
+        /*
+         * Validate the complete revision chain before
+         * constructing an index or resolving records.
+         *
+         * Indexing must never replace or bypass
+         * historical integrity validation.
+         */
+
         const validatedRevisions =
           assertCompleteHabitRevisionHistory(
             habit,
             revisions
           );
 
+        throwIfRequestCancelled(signal);
+
+        /*
+         * Construct one request-local revision index
+         * for this habit.
+         *
+         * Every historical record associated with
+         * this habit reuses the same index instead
+         * of repeatedly searching the revision array.
+         *
+         * Index construction: O(R)
+         * Record resolution: O(N) average
+         *
+         * R = number of revisions
+         * N = number of historical records
+         */
+
+        const revisionIndex =
+          createHabitHistoryRevisionIndex(
+            validatedRevisions
+          );
+
+        throwIfRequestCancelled(signal);
+
         const habitRecords =
           recordsByHabit.get(habit.id) ?? [];
 
         return habitRecords.map((record) =>
-          resolveHabitHistoryItem(
+          resolveIndexedHabitHistoryItem(
             habit,
-            validatedRevisions,
+            revisionIndex,
             record
           )
         );

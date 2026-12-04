@@ -48,6 +48,11 @@ export interface HabitHistorySummary {
   recordedHabits: number;
 }
 
+export type HabitHistoryRevisionIndex = ReadonlyMap<
+  string,
+  HabitRevision
+>;
+
 /* =========================================================
    Default filters
 ========================================================= */
@@ -105,13 +110,45 @@ export function validateHabitHistoryFilters(
 }
 
 /* =========================================================
-   Resolve original historical revision
+   Build historical revision index
+
+   Construct a request-local lookup table so multiple
+   historical records can resolve their original revisions
+   without repeatedly searching the revision history.
 ========================================================= */
 
-export function resolveHabitHistoryItem(
+export function createHabitHistoryRevisionIndex(
+  revisions: readonly HabitRevision[]
+): HabitHistoryRevisionIndex {
+  const index = new Map<string, HabitRevision>();
+
+  for (const revision of revisions) {
+    /*
+     * Preserve the first matching revision, consistent
+     * with the behavior of Array.find().
+     */
+
+    if (!index.has(revision.id)) {
+      index.set(revision.id, revision);
+    }
+  }
+
+  return index;
+}
+
+/* =========================================================
+   Shared historical revision resolution
+
+   Both indexed and backward-compatible resolution paths
+   must enforce identical historical integrity checks.
+========================================================= */
+
+function resolveHabitHistoryItemWithLookup(
   habit: Habit,
-  revisions: readonly HabitRevision[],
-  record: HabitRecord
+  record: HabitRecord,
+  lookupRevision: (
+    revisionId: string
+  ) => HabitRevision | undefined
 ): HabitHistoryItem {
   if (
     record.userId !== habit.userId ||
@@ -122,9 +159,8 @@ export function resolveHabitHistoryItem(
     );
   }
 
-  const revision = revisions.find(
-    (candidate) =>
-      candidate.id === record.habitRevisionId
+  const revision = lookupRevision(
+    record.habitRevisionId
   );
 
   if (!revision) {
@@ -159,6 +195,48 @@ export function resolveHabitHistoryItem(
     revision,
     record,
   };
+}
+
+/* =========================================================
+   Resolve historical revision using an index
+
+   Resolve the original revision through an indexed lookup
+   while preserving all existing integrity checks.
+========================================================= */
+
+export function resolveIndexedHabitHistoryItem(
+  habit: Habit,
+  revisionIndex: HabitHistoryRevisionIndex,
+  record: HabitRecord
+): HabitHistoryItem {
+  return resolveHabitHistoryItemWithLookup(
+    habit,
+    record,
+    (revisionId) => revisionIndex.get(revisionId)
+  );
+}
+
+/* =========================================================
+   Resolve original historical revision
+
+   Preserve the existing public interface for callers
+   that supply revision arrays instead of indexes.
+========================================================= */
+
+export function resolveHabitHistoryItem(
+  habit: Habit,
+  revisions: readonly HabitRevision[],
+  record: HabitRecord
+): HabitHistoryItem {
+  return resolveHabitHistoryItemWithLookup(
+    habit,
+    record,
+    (revisionId) =>
+      revisions.find(
+        (candidate) =>
+          candidate.id === revisionId
+      )
+  );
 }
 
 /* =========================================================
