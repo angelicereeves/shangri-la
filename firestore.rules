@@ -1980,6 +1980,560 @@ service cloud.firestore {
     }
 
     // ========================================
+    // HABITS SHARED VALIDATION
+    // ========================================
+
+    function habitValidVersion(value) {
+      return value is int
+        && value >= 1
+        && value <= 9007199254740991;
+    }
+
+    function habitValidText(value, minLength, maxLength) {
+      return value is string
+        && value.size() >= minLength
+        && value.size() <= maxLength;
+    }
+
+    function habitValidNonemptyText(value, maxLength) {
+      return habitValidText(value, 1, maxLength)
+        && value.matches('(?s).*[^[:space:]].*');
+    }
+
+    function habitValidNumber(value) {
+      return (value is int || value is float)
+        && value >= 0
+        && value <= 1000000;
+    }
+
+    function habitValidStatus(value) {
+      return value in ['active', 'paused', 'archived'];
+    }
+
+    function habitValidColor(value) {
+      return value in [
+        'emerald', 'teal', 'cyan', 'sky',
+        'blue', 'indigo', 'violet', 'purple',
+        'fuchsia', 'pink', 'rose', 'red',
+        'amber', 'yellow', 'lime', 'green',
+        'slate'
+      ];
+    }
+
+    function habitValidIcon(value) {
+      return value in [
+        'activity', 'alarm-clock', 'apple',
+        'bed', 'book', 'brain', 'briefcase',
+        'calendar', 'check-circle', 'coffee',
+        'computer', 'dumbbell', 'droplets',
+        'footprints', 'graduation-cap', 'guitar',
+        'heart', 'home', 'leaf', 'moon',
+        'music', 'notebook', 'palette', 'pen',
+        'shopping-bag', 'sparkles', 'sun',
+        'target', 'timer', 'users', 'utensils',
+        'wallet'
+      ];
+    }
+
+    function habitValidCategory(data) {
+      return data.category in [
+        'physical-wellness',
+        'mental-wellness',
+        'personal-growth',
+        'professional-growth',
+        'productivity',
+        'relationships',
+        'nutrition',
+        'sleep',
+        'household',
+        'financial',
+        'custom'
+      ]
+      && (
+        (
+          data.category == 'custom'
+          && habitValidNonemptyText(data.customCategory, 50)
+        )
+        || (
+          data.category != 'custom'
+          && data.customCategory == null
+        )
+      );
+    }
+
+    // ========================================
+    // HABIT TRACKING VALIDATION
+    // ========================================
+
+    function habitValidTracking(data) {
+      return data is map
+        && (
+          (
+            data.type == 'boolean'
+            && data.keys().hasOnly(['type'])
+          )
+          || (
+            data.type == 'quantity'
+            && data.keys().hasOnly(['type', 'target', 'unit'])
+            && habitValidNumber(data.target)
+            && data.target > 0
+            && habitValidNonemptyText(data.unit, 30)
+          )
+          || (
+            data.type == 'duration'
+            && data.keys().hasOnly(['type', 'target'])
+            && habitValidNumber(data.target)
+            && data.target > 0
+          )
+          || (
+            data.type == 'limit'
+            && data.keys().hasOnly(['type', 'target', 'unit'])
+            && habitValidNumber(data.target)
+            && habitValidNonemptyText(data.unit, 30)
+          )
+        );
+    }
+
+    // ========================================
+    // HABIT RECURRENCE VALIDATION
+    // ========================================
+
+    function habitValidRecurrence(data) {
+      return data is map
+        && (
+          (
+            data.type == 'daily'
+            && data.keys().hasOnly(['type'])
+          )
+          || (
+            data.type == 'selected-days'
+            && data.keys().hasOnly(['type', 'days'])
+            && data.days is list
+            && data.days.size() >= 1
+            && data.days.size() <= 7
+            && data.days.hasOnly([
+              'sunday', 'monday', 'tuesday',
+              'wednesday', 'thursday',
+              'friday', 'saturday'
+            ])
+            && data.days.toSet().size() == data.days.size()
+          )
+          || (
+            data.type == 'weekly-frequency'
+            && data.keys().hasOnly([
+              'type', 'targetDays', 'weekStartsOn'
+            ])
+            && data.targetDays is int
+            && data.targetDays >= 1
+            && data.targetDays <= 7
+            && validDayOfWeek(data.weekStartsOn)
+          )
+          || (
+            data.type == 'weekly-total'
+            && data.keys().hasOnly(['type', 'weekStartsOn'])
+            && validDayOfWeek(data.weekStartsOn)
+          )
+        );
+    }
+
+    // ========================================
+    // HABIT CONFIGURATION VALIDATION
+    // ========================================
+
+    function habitConfigurationFields() {
+      return [
+        'name',
+        'description',
+        'category',
+        'customCategory',
+        'color',
+        'icon',
+        'tracking',
+        'recurrence',
+        'startDate',
+        'endDate',
+        'timezone'
+      ];
+    }
+
+    function habitValidConfiguration(data) {
+      return habitValidNonemptyText(data.name, 100)
+        && habitValidText(data.description, 0, 1000)
+        && habitValidCategory(data)
+        && habitValidColor(data.color)
+        && habitValidIcon(data.icon)
+        && habitValidTracking(data.tracking)
+        && habitValidRecurrence(data.recurrence)
+        && scheduleValidDate(data.startDate)
+        && (
+          data.endDate == null
+          || (
+            scheduleValidDate(data.endDate)
+            && data.endDate >= data.startDate
+          )
+        )
+        && habitValidText(data.timezone, 1, 100)
+        && (
+          data.recurrence.type != 'weekly-total'
+          || data.tracking.type != 'boolean'
+        );
+    }
+
+    function habitConfigurationMatches(habit, revision) {
+      return habit.name == revision.name
+        && habit.description == revision.description
+        && habit.category == revision.category
+        && habit.customCategory == revision.customCategory
+        && habit.color == revision.color
+        && habit.icon == revision.icon
+        && habit.tracking == revision.tracking
+        && habit.recurrence == revision.recurrence
+        && habit.startDate == revision.startDate
+        && habit.endDate == revision.endDate
+        && habit.timezone == revision.timezone
+        && habit.status == revision.status;
+    }
+
+    // ========================================
+    // HABIT DOCUMENT PATHS
+    // ========================================
+
+    function habitPath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/habits/$(id);
+    }
+
+    function habitRevisionPath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/habitRevisions/$(id);
+    }
+
+    function habitDeletionLockPath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/habitDeletionLocks/$(id);
+    }
+
+    // ========================================
+    // HABIT DELETION PROTECTION
+    // ========================================
+
+    function habitMutationAllowed(uid, id) {
+      let path = habitDeletionLockPath(uid, id);
+
+      return !exists(path)
+        && !existsAfter(path);
+    }
+
+    // ========================================
+    // HABIT DEFINITION VALIDATION
+    // ========================================
+
+    function habitDefinitionFields() {
+      return habitConfigurationFields().concat([
+        'id',
+        'userId',
+        'status',
+        'currentRevisionId',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function habitValidDefinition(data, uid, id) {
+      return data.keys().hasAll(habitDefinitionFields())
+        && data.keys().hasOnly(habitDefinitionFields())
+        && scheduleValidOwnership(data, uid, id)
+        && habitValidConfiguration(data)
+        && habitValidStatus(data.status)
+        && scheduleValidId(data.currentRevisionId)
+        && habitValidVersion(data.version)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // ========================================
+    // HABIT REVISION VALIDATION
+    // ========================================
+
+    function habitRevisionFields() {
+      return habitConfigurationFields().concat([
+        'id',
+        'userId',
+        'habitId',
+        'status',
+        'effectiveFrom',
+        'revisionNumber',
+        'createdAt'
+      ]);
+    }
+
+    function habitValidRevision(data, uid, id) {
+      return data.keys().hasAll(habitRevisionFields())
+        && data.keys().hasOnly(habitRevisionFields())
+        && scheduleValidOwnership(data, uid, id)
+        && scheduleValidId(data.habitId)
+        && habitValidConfiguration(data)
+        && habitValidStatus(data.status)
+        && scheduleValidDate(data.effectiveFrom)
+        && data.effectiveFrom >= data.startDate
+        && habitValidVersion(data.revisionNumber)
+        && data.createdAt == request.time;
+    }
+
+    // ========================================
+    // ATOMIC HABIT AND REVISION VALIDATION
+    // ========================================
+
+    function habitHasMatchingNewRevision(uid, data) {
+      let path = habitRevisionPath(uid, data.currentRevisionId);
+      let revision = getAfter(path).data;
+
+      return !exists(path)
+        && existsAfter(path)
+        && revision.id == data.currentRevisionId
+        && revision.userId == uid
+        && revision.habitId == data.id
+        && revision.revisionNumber == data.version
+        && revision.createdAt == request.time
+        && habitConfigurationMatches(data, revision);
+    }
+
+    function habitRevisionHasMatchingParent(uid, revision) {
+      let path = habitPath(uid, revision.habitId);
+      let parent = getAfter(path).data;
+
+      return existsAfter(path)
+        && parent.id == revision.habitId
+        && parent.userId == uid
+        && parent.currentRevisionId == revision.id
+        && parent.version == revision.revisionNumber
+        && parent.updatedAt == request.time
+        && habitConfigurationMatches(parent, revision)
+        && (
+          (
+            !exists(path)
+            && revision.revisionNumber == 1
+            && revision.effectiveFrom == revision.startDate
+          )
+          || (
+            exists(path)
+            && parent.version == get(path).data.version + 1
+            && parent.currentRevisionId != get(path).data.currentRevisionId
+            && revision.effectiveFrom >= get(
+              habitRevisionPath(
+                uid,
+                get(path).data.currentRevisionId
+              )
+            ).data.effectiveFrom
+          )
+        );
+    }
+
+    function habitValidStatusTransition(previous, next) {
+      return previous == next
+        || (
+          previous == 'active'
+          && next in ['paused', 'archived']
+        )
+        || (
+          previous == 'paused'
+          && next in ['active', 'archived']
+        )
+        || (
+          previous == 'archived'
+          && next == 'active'
+        );
+    }
+
+    // ========================================
+    // HABIT DEFINITION PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/habits/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+        && habitValidDefinition(request.resource.data, uid, id)
+        && request.resource.data.status == 'active'
+        && request.resource.data.version == 1
+        && request.resource.data.createdAt == request.time
+        && habitMutationAllowed(uid, id)
+        && habitHasMatchingNewRevision(uid, request.resource.data);
+
+      allow update: if isOwner(uid)
+        && habitValidDefinition(request.resource.data, uid, id)
+        && scheduleUpdateTimestamps(request.resource.data)
+        && request.resource.data.startDate == resource.data.startDate
+        && request.resource.data.version == resource.data.version + 1
+        && request.resource.data.currentRevisionId
+          != resource.data.currentRevisionId
+        && habitValidStatusTransition(
+          resource.data.status,
+          request.resource.data.status
+        )
+        && habitMutationAllowed(uid, id)
+        && habitHasMatchingNewRevision(uid, request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // HABIT REVISION PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/habitRevisions/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+        && habitValidRevision(request.resource.data, uid, id)
+        && habitMutationAllowed(
+          uid,
+          request.resource.data.habitId
+        )
+        && habitRevisionHasMatchingParent(
+          uid,
+          request.resource.data
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ========================================
+    // HABIT RECORD VALIDATION
+    // ========================================
+
+    function habitRecordFields() {
+      return [
+        'id',
+        'userId',
+        'habitId',
+        'habitRevisionId',
+        'dateKey',
+        'timezone',
+        'value',
+        'notes',
+        'source',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function habitValidRecord(data, uid, id) {
+      return data.keys().hasAll(habitRecordFields())
+        && data.keys().hasOnly(habitRecordFields())
+        && scheduleValidOwnership(data, uid, id)
+        && scheduleValidId(data.habitId)
+        && scheduleValidId(data.habitRevisionId)
+        && scheduleValidDate(data.dateKey)
+        && id == data.habitId + '_' + data.dateKey
+        && habitValidText(data.timezone, 1, 100)
+        && habitValidNumber(data.value)
+        && habitValidText(data.notes, 0, 2000)
+        && data.source in ['manual', 'schedule']
+        && habitValidVersion(data.version)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function habitRecordHasValidReferences(uid, data) {
+      let parentPath = habitPath(uid, data.habitId);
+      let revisionPath = habitRevisionPath(uid, data.habitRevisionId);
+      let parent = getAfter(parentPath).data;
+      let revision = getAfter(revisionPath).data;
+
+      return existsAfter(parentPath)
+        && existsAfter(revisionPath)
+        && parent.userId == uid
+        && parent.id == data.habitId
+        && revision.userId == uid
+        && revision.id == data.habitRevisionId
+        && revision.habitId == data.habitId
+        && revision.revisionNumber <= parent.version
+        && revision.timezone == data.timezone
+        && revision.status == 'active'
+        && data.dateKey >= revision.effectiveFrom
+        && data.dateKey >= revision.startDate
+        && (
+          revision.endDate == null
+          || data.dateKey <= revision.endDate
+        )
+        && (
+          revision.tracking.type != 'boolean'
+          || data.value in [0, 1]
+        );
+    }
+
+    function habitRecordIdentityUnchanged(previous, next) {
+      return next.diff(previous).affectedKeys().hasOnly([
+        'value',
+        'notes',
+        'source',
+        'version',
+        'updatedAt'
+      ]);
+    }
+
+    // ========================================
+    // HABIT RECORD PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/habitRecords/{id} {
+
+      allow get: if isOwner(uid);
+
+      allow list: if isOwner(uid)
+        && request.query.limit <= 101;
+
+      allow create: if isOwner(uid)
+        && habitValidRecord(request.resource.data, uid, id)
+        && request.resource.data.version == 1
+        && request.resource.data.createdAt == request.time
+        && habitMutationAllowed(uid, request.resource.data.habitId)
+        && habitRecordHasValidReferences(uid, request.resource.data);
+
+      allow update: if isOwner(uid)
+        && habitValidRecord(request.resource.data, uid, id)
+        && habitRecordIdentityUnchanged(
+          resource.data,
+          request.resource.data
+        )
+        && request.resource.data.version == resource.data.version + 1
+        && habitMutationAllowed(uid, resource.data.habitId)
+        && habitRecordHasValidReferences(uid, request.resource.data);
+
+      allow delete: if isOwner(uid)
+        && resource.data.userId == uid
+        && resource.data.id == id
+        && exists(habitPath(uid, resource.data.habitId))
+        && habitMutationAllowed(uid, resource.data.habitId);
+    }
+
+    // ========================================
+    // HABIT DELETION LOCK PERMISSIONS
+    //
+    // Only the trusted server may create,
+    // advance, or remove deletion locks.
+    // ========================================
+
+    match /users/{uid}/habitDeletionLocks/{id} {
+
+      allow get: if isOwner(uid);
+
+      // Owners may retrieve their existing deletion locks
+      // in bulk without checking every habit individually.
+      allow list: if isOwner(uid);
+
+      allow create, update, delete: if false;
+    }
+
+    // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
 

@@ -10,3 +10,5 @@ export * from "./scheduleState";
 export * from "./scheduleMutation";
 export * from "./scheduleReconciliation";
 export * from "./journal";
+export * from "./habits";
+export * from "./habitDeletion";
