@@ -120,7 +120,7 @@ export default function ScheduleWorkspace() {
   ======================================================= */
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 pb-8 sm:space-y-8">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-4 pb-4 sm:space-y-6">
 
       {/* Workspace header */}
 

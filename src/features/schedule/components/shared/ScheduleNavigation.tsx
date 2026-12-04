@@ -78,7 +78,7 @@ export default function ScheduleNavigation({
         bg-surface
         p-2
         shadow-sm
-        sm:p-3
+        sm:p-2
       "
     >
       <div
@@ -107,12 +107,12 @@ export default function ScheduleNavigation({
               }}
               className={`
                 group relative isolate
-                flex min-h-20 min-w-0
+                flex min-h-16 min-w-0
                 flex-col items-center
                 justify-center gap-2
                 overflow-hidden
                 rounded-xl border
-                px-1 py-3
+                px-1 py-2
                 text-center
                 transition-colors duration-200
 
@@ -122,14 +122,14 @@ export default function ScheduleNavigation({
 
                 motion-reduce:transition-none
 
-                sm:min-h-24
+                sm:min-h-18
                 sm:px-3
 
-                lg:min-h-20
+                lg:min-h-16
                 lg:flex-row
                 lg:justify-start
                 lg:gap-3
-                lg:px-4
+                lg:px-3
                 lg:text-left
 
                 ${

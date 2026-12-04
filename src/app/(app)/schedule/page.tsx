@@ -9,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function SchedulePage() {
-  return <ScheduleWorkspace />;
+  return (
+    <div className="min-w-0 px-4 py-4 sm:px-6 sm:py-6 xl:px-8">
+      <ScheduleWorkspace />
+    </div>
+  );
 }
