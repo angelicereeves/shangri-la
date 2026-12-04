@@ -41,11 +41,11 @@ import type {
 
 import HabitsHeader from "./HabitsHeader";
 import HabitsNavigation from "./HabitsNavigation";
-import HabitsEmptyState from "./HabitsEmptyState";
 import HabitCreateForm from "./HabitCreateForm";
 import HabitsToday from "./HabitsToday";
 import HabitsManage from "./HabitsManage";
 import HabitsHistory from "./HabitsHistory";
+import HabitsStatistics from "./HabitsStatistics";
 import HabitLifecycleDialog from "./HabitLifecycleDialog";
 
 import {
@@ -865,9 +865,10 @@ function AuthenticatedHabitsWorkspace({
           {/* Statistics */}
 
           {activeView === "statistics" && (
-            <HabitsEmptyState
-              title="Progress worth celebrating"
-              description="Your streaks, completion rates, personal bests, and long-term progress will appear here."
+            <HabitsStatistics
+              onCreate={
+                dateKey ? handleCreate : undefined
+              }
             />
           )}
         </>
