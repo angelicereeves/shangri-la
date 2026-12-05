@@ -574,3 +574,76 @@ describe("Habit statistics selection equality", () => {
     ).toBe(false);
   });
 });
+
+/* =========================================================
+   Inclusive reporting range boundaries
+========================================================= */
+
+describe("Inclusive statistics reporting range boundaries", () => {
+  it.each([
+    ["single day", "2026-12-04", "2026-12-04", 1],
+    ["365 days", "2025-12-05", "2026-12-04", 365],
+    ["366 days", "2025-12-04", "2026-12-04", 366],
+    ["complete leap year", "2024-01-01", "2024-12-31", 366],
+    ["complete non-leap year", "2025-01-01", "2025-12-31", 365],
+    ["calendar year boundary", "2025-12-28", "2026-01-03", 7],
+    ["leap day boundary", "2024-02-28", "2024-03-01", 3],
+    ["spring DST transition", "2026-03-28", "2026-03-30", 3],
+    ["autumn DST transition", "2026-10-24", "2026-10-26", 3],
+  ] as const)(
+    "validates %s: %s through %s (%i days)",
+    (_description, startDate, endDate, expectedDays) => {
+      const range = {
+        startDate,
+        endDate,
+      };
+
+      expect(
+        validateHabitStatisticsDateRange(
+          range,
+          TEST_TODAY
+        )
+      ).toEqual(range);
+
+      expect(
+        getHabitStatisticsPeriodLength(
+          range,
+          TEST_TODAY
+        )
+      ).toBe(expectedDays);
+    }
+  );
+
+  it.each([
+    ["367 days", "2025-12-03", "2026-12-04"],
+    ["368 days", "2025-12-02", "2026-12-04"],
+    ["multiple years", "2020-01-01", "2026-12-04"],
+    ["leap year plus one day", "2023-12-31", "2024-12-31"],
+  ] as const)(
+    "rejects %s",
+    (_description, startDate, endDate) => {
+      const range = {
+        startDate,
+        endDate,
+      };
+
+      expect(() =>
+        validateHabitStatisticsDateRange(
+          range,
+          TEST_TODAY
+        )
+      ).toThrow(
+        "The statistics reporting period cannot exceed 366 days."
+      );
+
+      expect(() =>
+        getHabitStatisticsPeriodLength(
+          range,
+          TEST_TODAY
+        )
+      ).toThrow(
+        "The statistics reporting period cannot exceed 366 days."
+      );
+    }
+  );
+});

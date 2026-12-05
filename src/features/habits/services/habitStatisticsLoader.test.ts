@@ -1082,3 +1082,237 @@ describe("Statistics revision batching", () => {
     expect(activeRequests).toBe(0);
   });
 });
+
+/* =========================================================
+   Independent reporting range protection
+========================================================= */
+
+describe("Independent statistics reporting range protection", () => {
+  function expectNoServiceCalls(): void {
+    expect(
+      mocks.listHabits
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.listHabitDeletionLocks
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.listHabitRecordsForDateRange
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.getValidatedHabitRevisionHistory
+    ).not.toHaveBeenCalled();
+
+    expect(
+      mocks.assertCompleteHabitRevisionHistory
+    ).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ["single day", "2026-12-04", "2026-12-04"],
+    ["365 days", "2025-12-05", "2026-12-04"],
+    ["366 days", "2025-12-04", "2026-12-04"],
+    ["complete leap year", "2024-01-01", "2024-12-31"],
+    ["complete non-leap year", "2025-01-01", "2025-12-31"],
+    ["calendar year boundary", "2025-12-28", "2026-01-03"],
+    ["spring DST transition", "2026-03-28", "2026-03-30"],
+    ["autumn DST transition", "2026-10-24", "2026-10-26"],
+    ["historical range", "2026-06-01", "2026-06-30"],
+  ] as const)(
+    "accepts %s",
+    async (_description, startDate, endDate) => {
+      const signal = createSignal();
+
+      mocks.listHabitRecordsForDateRange.mockResolvedValue(
+        []
+      );
+
+      const result = await loadHabitStatistics(
+        TEST_USER_ID,
+        createFilters({
+          startDate,
+          endDate,
+        }),
+        signal
+      );
+
+      expect(result.habits).toEqual([
+        createTestHabit(),
+      ]);
+
+      expect(result.revisions).toEqual([
+        createTestHabitRevision(),
+      ]);
+
+      expect(result.records).toEqual([]);
+
+      expect(
+        mocks.listHabits
+      ).toHaveBeenCalledTimes(1);
+
+      expect(
+        mocks.listHabitRecordsForDateRange
+      ).toHaveBeenCalledTimes(1);
+
+      expect(
+        mocks.listHabitRecordsForDateRange
+      ).toHaveBeenCalledWith(
+        TEST_USER_ID,
+        startDate,
+        endDate,
+        { signal }
+      );
+    }
+  );
+
+  it.each([
+    ["367 days", "2025-12-03", "2026-12-04"],
+    ["368 days", "2025-12-02", "2026-12-04"],
+    ["multiple years", "2020-01-01", "2026-12-04"],
+    ["leap year plus one day", "2023-12-31", "2024-12-31"],
+  ] as const)(
+    "rejects %s before calling any services",
+    async (_description, startDate, endDate) => {
+      await expect(
+        loadHabitStatistics(
+          TEST_USER_ID,
+          createFilters({
+            startDate,
+            endDate,
+          }),
+          createSignal()
+        )
+      ).rejects.toThrow(
+        "The statistics reporting period cannot exceed 366 days."
+      );
+
+      expectNoServiceCalls();
+    }
+  );
+
+  const invalidRanges: Array<{
+    description: string;
+    overrides: Partial<HabitStatisticsFilters>;
+  }> = [
+    {
+      description: "reversed boundaries",
+      overrides: {
+        startDate: "2026-12-04",
+        endDate: "2026-12-01",
+      },
+    },
+    {
+      description: "invalid starting date",
+      overrides: {
+        startDate: "2026-02-30",
+      },
+    },
+    {
+      description: "invalid ending date",
+      overrides: {
+        endDate: "2026-11-31",
+      },
+    },
+    {
+      description: "invalid current date",
+      overrides: {
+        today: "invalid-date",
+      },
+    },
+    {
+      description: "non-leap-year February 29",
+      overrides: {
+        startDate: "2026-02-29",
+      },
+    },
+    {
+      description: "future ending date",
+      overrides: {
+        endDate: "2026-12-05",
+      },
+    },
+    {
+      description: "entirely future range",
+      overrides: {
+        startDate: "2026-12-05",
+        endDate: "2026-12-10",
+      },
+    },
+  ];
+
+  it.each(invalidRanges)(
+    "rejects $description before calling any services",
+    async ({ overrides }) => {
+      await expect(
+        loadHabitStatistics(
+          TEST_USER_ID,
+          createFilters(overrides),
+          createSignal()
+        )
+      ).rejects.toThrow();
+
+      expectNoServiceCalls();
+    }
+  );
+
+  it.each([
+    "",
+    "   ",
+    "\t\n",
+  ])(
+    "rejects an invalid user ID before calling any services",
+    async (userId) => {
+      await expect(
+        loadHabitStatistics(
+          userId,
+          createFilters(),
+          createSignal()
+        )
+      ).rejects.toThrow(
+        "A valid user ID is required."
+      );
+
+      expectNoServiceCalls();
+    }
+  );
+
+  it("rejects cancellation before calling any services", async () => {
+    const controller = new AbortController();
+
+    controller.abort();
+
+    await expect(
+      loadHabitStatistics(
+        TEST_USER_ID,
+        createFilters(),
+        controller.signal
+      )
+    ).rejects.toBeInstanceOf(
+      RequestCancelledError
+    );
+
+    expectNoServiceCalls();
+  });
+
+  it("preserves cancellation precedence for invalid ranges", async () => {
+    const controller = new AbortController();
+
+    controller.abort();
+
+    await expect(
+      loadHabitStatistics(
+        TEST_USER_ID,
+        createFilters({
+          startDate: "2020-01-01",
+        }),
+        controller.signal
+      )
+    ).rejects.toBeInstanceOf(
+      RequestCancelledError
+    );
+
+    expectNoServiceCalls();
+  });
+});

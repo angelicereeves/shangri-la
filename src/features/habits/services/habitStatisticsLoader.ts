@@ -7,9 +7,8 @@ import type {
 } from "@/types/habits";
 
 import {
-  habitDateKeySchema,
-  habitDateRangeSchema,
-} from "@/lib/validation/habits";
+  validateHabitStatisticsDateRange,
+} from "../utils/statisticsFilters";
 
 import {
   throwIfRequestCancelled,
@@ -87,18 +86,13 @@ export async function loadHabitStatistics(
     );
   }
 
-  habitDateRangeSchema.parse({
-    startDate: filters.startDate,
-    endDate: filters.endDate,
-  });
-
-  habitDateKeySchema.parse(filters.today);
-
-  if (filters.endDate > filters.today) {
-    throw new Error(
-      "The statistics reporting period cannot extend into the future."
-    );
-  }
+  validateHabitStatisticsDateRange(
+    {
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+    },
+    filters.today
+  );
 
   /* -------------------------------------------------------
      Retrieve habits
