@@ -40,6 +40,8 @@ export const COLLECTIONS = {
 
   HABIT_DELETION_LOCKS: "habitDeletionLocks",
 
+  HABIT_METADATA: "habitMetadata",
+
   GOALS: "goals",
 
   MILESTONES: "milestones",
@@ -84,4 +86,6 @@ export const DOCUMENTS = {
   CURRENT_ONBOARDING: "current",
 
   GENERAL_PERSONALIZATION: "general",
+
+  HABIT_CONSISTENCY: "consistency",
 } as const;
