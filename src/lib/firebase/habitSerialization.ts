@@ -12,12 +12,21 @@ import {
 
 import { toISOString } from "./timestamps";
 
-import { getHabitRecordId } from "./habitReferences";
+import {
+  createHabitRecordId,
+} from "@/lib/utils/habitIdentifiers";
+
+import {
+  parseHabitRecord,
+} from "@/lib/validation/parseHabitRecord";
+
+import {
+  HabitRecordIntegrityError,
+} from "@/lib/errors/habitRecordErrors";
 
 import {
   habitSchema,
   habitRevisionSchema,
-  habitRecordSchema,
   habitEntityIdSchema,
 } from "@/lib/validation/habits";
 
@@ -111,13 +120,13 @@ function assertDocumentIdentity(
 export function assertHabitRecordIdentity(
   record: HabitRecord
 ): void {
-  const expectedId = getHabitRecordId(
+  const expectedId = createHabitRecordId(
     record.habitId,
     record.dateKey
   );
 
   if (record.id !== expectedId) {
-    throw new Error(
+    throw new HabitRecordIntegrityError(
       "The habit record identifier does not match " +
         "its habit and calendar date."
     );
@@ -206,7 +215,7 @@ export function deserializeHabitRecord(
     "habit record"
   );
 
-  const record = habitRecordSchema.parse({
+  const record = parseHabitRecord({
     ...data,
 
     createdAt: deserializeTimestamp(
@@ -220,12 +229,17 @@ export function deserializeHabitRecord(
     ),
   });
 
-  assertDocumentIdentity(
-    record,
-    snapshot,
-    uid,
-    "habit record"
-  );
+  const validatedUid =
+    habitEntityIdSchema.parse(uid);
+
+  if (
+    record.id !== snapshot.id ||
+    record.userId !== validatedUid
+  ) {
+    throw new HabitRecordIntegrityError(
+      "The habit record ownership or identity is invalid."
+    );
+  }
 
   assertHabitRecordIdentity(record);
 
@@ -335,7 +349,7 @@ export function serializeNewHabitRecord(
   record: HabitRecord
 ) {
   const validatedRecord =
-    habitRecordSchema.parse(record);
+    parseHabitRecord(record);
 
   assertHabitRecordIdentity(
     validatedRecord
@@ -367,7 +381,7 @@ export function serializeUpdatedHabitRecord(
   originalCreatedAt: unknown
 ) {
   const validatedRecord =
-    habitRecordSchema.parse(record);
+    parseHabitRecord(record);
 
   assertHabitRecordIdentity(
     validatedRecord

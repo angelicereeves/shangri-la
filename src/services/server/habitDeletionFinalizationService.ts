@@ -4,7 +4,12 @@ import { Timestamp } from "firebase-admin/firestore";
 
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 
-import { COLLECTIONS } from "@/config/database";
+import { COLLECTIONS, DOCUMENTS } from "@/config/database";
+
+import {
+  advanceHabitConsistencyMetadata,
+  resolveHabitConsistencyMetadata,
+} from "@/lib/utils/habitConsistency";
 
 import {
   habitSchema,
@@ -95,6 +100,10 @@ export async function finalizeHabitDeletion(
   const userReference = db
     .collection(COLLECTIONS.USERS)
     .doc(userId);
+
+  const consistencyReference = userReference
+    .collection(COLLECTIONS.HABIT_METADATA)
+    .doc(DOCUMENTS.HABIT_CONSISTENCY);
 
   const habitReference = userReference
     .collection(COLLECTIONS.HABITS)
@@ -277,6 +286,19 @@ export async function finalizeHabitDeletion(
          No associated documents may remain when
          these writes are staged.
       ------------------------------------------------- */
+
+      const consistencySnapshot =
+        await transaction.get(consistencyReference);
+
+      const consistencyMetadata = resolveHabitConsistencyMetadata(
+        consistencySnapshot.exists,
+        consistencySnapshot.data()
+      );
+
+      transaction.set(
+        consistencyReference,
+        advanceHabitConsistencyMetadata(consistencyMetadata)
+      );
 
       transaction.delete(habitReference);
 

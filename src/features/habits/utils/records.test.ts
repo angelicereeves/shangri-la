@@ -197,15 +197,21 @@ describe("buildHabitRecordId", () => {
     ).toBe(`habit_one_${TEST_TODAY}`);
   });
 
-  it("accepts the maximum compatible habit identifier length", () => {
-    expect(
-      buildHabitRecordId("a".repeat(139), TEST_TODAY)
-    ).toHaveLength(150);
+  it("accepts the maximum supported habit identifier length", () => {
+    const habitId = "a".repeat(150);
+
+    const recordId = buildHabitRecordId(
+      habitId,
+      TEST_TODAY
+    );
+
+    expect(recordId).toBe(`${habitId}_${TEST_TODAY}`);
+    expect(recordId).toHaveLength(161);
   });
 
-  it("rejects identifiers exceeding the combined length limit", () => {
+  it("rejects identifiers exceeding the habit identifier limit", () => {
     expect(() =>
-      buildHabitRecordId("a".repeat(140), TEST_TODAY)
+      buildHabitRecordId("a".repeat(151), TEST_TODAY)
     ).toThrow();
   });
 
@@ -651,7 +657,7 @@ describe("assertHabitRecordOwnership", () => {
     {
       field: "identifier",
       overrides: {
-        id: "incorrect-record-id",
+        id: `another-habit_${TEST_START_DATE}`,
       },
     },
     {
@@ -677,7 +683,10 @@ describe("assertHabitRecordOwnership", () => {
   ])("rejects an incorrect $field", ({ overrides }) => {
     expect(() =>
       assertHabitRecordOwnership(
-        createTestHabitRecord(overrides),
+        {
+          ...createTestHabitRecord(),
+          ...overrides,
+        },
         habit,
         TEST_START_DATE
       )

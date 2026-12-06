@@ -1,3 +1,5 @@
+import { withStableHabitDeletionGeneration } from "./withStableHabitDeletionGeneration";
+
 import type { DateKey } from "@/types/common";
 
 import type {
@@ -7,9 +9,8 @@ import type {
 } from "@/types/habits";
 
 import {
-  habitDateKeySchema,
-  habitDateRangeSchema,
-} from "@/lib/validation/habits";
+  validateHabitStatisticsDateRange,
+} from "../utils/statisticsFilters";
 
 import {
   throwIfRequestCancelled,
@@ -87,23 +88,28 @@ export async function loadHabitStatistics(
     );
   }
 
-  habitDateRangeSchema.parse({
-    startDate: filters.startDate,
-    endDate: filters.endDate,
-  });
-
-  habitDateKeySchema.parse(filters.today);
-
-  if (filters.endDate > filters.today) {
-    throw new Error(
-      "The statistics reporting period cannot extend into the future."
-    );
-  }
+  validateHabitStatisticsDateRange(
+    {
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+    },
+    filters.today
+  );
 
   /* -------------------------------------------------------
      Retrieve habits
   ------------------------------------------------------- */
 
+  return withStableHabitDeletionGeneration(userId, signal, () =>
+    loadHabitStatisticsAttempt(userId, filters, signal)
+  );
+}
+
+async function loadHabitStatisticsAttempt(
+  userId: string,
+  filters: HabitStatisticsFilters,
+  signal: AbortSignal
+): Promise<HabitStatisticsDataset> {
   const allHabits = await listHabits(userId);
 
   throwIfRequestCancelled(signal);

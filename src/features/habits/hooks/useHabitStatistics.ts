@@ -309,15 +309,23 @@ export function useHabitStatistics(
         ----------------------------------------------- */
 
         const summary =
-          calculateHabitModuleStatistics({
-            habits: dataset.habits,
-            revisions: dataset.revisions,
-            records: dataset.records,
+          calculateHabitModuleStatistics(
+            {
+              habits: dataset.habits,
+              revisions: dataset.revisions,
+              records: dataset.records,
 
-            startDate: filters.startDate,
-            endDate: filters.endDate,
-            today: filters.today,
-          });
+              startDate: filters.startDate,
+              endDate: filters.endDate,
+              today: filters.today,
+            },
+            new Map(
+              items.map(({ habit, statistics }) => [
+                habit.id,
+                statistics,
+              ])
+            )
+          );
 
         throwIfRequestCancelled(signal);
 

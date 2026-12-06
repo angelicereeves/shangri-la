@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   assertCompleteHabitRevisionHistory: vi.fn(),
 }));
 
+vi.mock("@/services/habitConsistencyService", () => ({
+  getHabitDeletionGeneration: async () => 0,
+}));
+
 vi.mock("@/services/habitService", () => ({
   listHabits: mocks.listHabits,
 }));

@@ -9,7 +9,12 @@ import {
   getFirebaseAdminFirestore,
 } from "@/lib/firebase/admin";
 
-import { COLLECTIONS } from "@/config/database";
+import { COLLECTIONS, DOCUMENTS } from "@/config/database";
+
+import {
+  advanceHabitConsistencyMetadata,
+  resolveHabitConsistencyMetadata,
+} from "@/lib/utils/habitConsistency";
 
 import {
   habitEntityIdSchema,
@@ -83,6 +88,10 @@ export async function beginServerHabitDeletion(
   const userReference = db
     .collection(COLLECTIONS.USERS)
     .doc(userId);
+
+  const consistencyReference = userReference
+    .collection(COLLECTIONS.HABIT_METADATA)
+    .doc(DOCUMENTS.HABIT_CONSISTENCY);
 
   const habitReference = userReference
     .collection(COLLECTIONS.HABITS)
@@ -173,6 +182,19 @@ export async function beginServerHabitDeletion(
        * Server timestamps establish the persisted
        * creation and update times of the lock.
        */
+
+      const consistencySnapshot =
+        await transaction.get(consistencyReference);
+
+      const consistencyMetadata = resolveHabitConsistencyMetadata(
+        consistencySnapshot.exists,
+        consistencySnapshot.data()
+      );
+
+      transaction.set(
+        consistencyReference,
+        advanceHabitConsistencyMetadata(consistencyMetadata)
+      );
 
       transaction.create(lockReference, {
         ...lock,

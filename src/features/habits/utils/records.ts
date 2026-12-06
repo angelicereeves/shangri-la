@@ -3,7 +3,6 @@ import {
   habitRevisionSchema,
   habitRecordSchema,
   habitDateKeySchema,
-  habitEntityIdSchema,
   habitExpectedVersionSchema,
   saveHabitRecordSchema,
   validateHabitRecordValue,
@@ -18,6 +17,10 @@ import {
 } from "./revisions";
 
 import { getHabitRevisionEligibility } from "./recurrence";
+
+import { HabitRecordIntegrityError } from "@/lib/errors/habitRecordErrors";
+import { parseHabitRecord } from "@/lib/validation/parseHabitRecord";
+import { createHabitRecordId } from "@/lib/utils/habitIdentifiers";
 
 import type { DateKey, EntityId } from "@/types/common";
 
@@ -47,13 +50,7 @@ export class HabitRecordEligibilityError extends Error {
   }
 }
 
-export class HabitRecordIntegrityError extends Error {
-  constructor(message: string) {
-    super(message);
-
-    this.name = "HabitRecordIntegrityError";
-  }
-}
+export { HabitRecordIntegrityError } from "@/lib/errors/habitRecordErrors";
 
 export class HabitRecordConflictError extends Error {
   constructor(
@@ -124,15 +121,7 @@ export function buildHabitRecordId(
   habitId: EntityId,
   dateKey: DateKey
 ): EntityId {
-  const validatedHabitId =
-    habitEntityIdSchema.parse(habitId);
-
-  const validatedDateKey =
-    habitDateKeySchema.parse(dateKey);
-
-  return habitEntityIdSchema.parse(
-    `${validatedHabitId}_${validatedDateKey}`
-  );
+  return createHabitRecordId(habitId, dateKey);
 }
 
 /* =========================================================
@@ -202,7 +191,7 @@ export function assertHabitRecordOwnership(
   dateKey: DateKey
 ): void {
   const validatedRecord =
-    habitRecordSchema.parse(record);
+    parseHabitRecord(record);
 
   const validatedHabit = habitSchema.parse(habit);
 
@@ -280,16 +269,19 @@ export function assertExistingHabitRecordCompatibility(
     );
   }
 
-  const originalRevision = getHabitRevisionById(
+  const originalRevisionCandidate = getHabitRevisionById(
     revisions,
     record.habitRevisionId
   );
 
-  if (!originalRevision) {
+  if (!originalRevisionCandidate) {
     throw new HabitRecordIntegrityError(
       "The original habit record revision is missing."
     );
   }
+
+  const originalRevision =
+    habitRevisionSchema.parse(originalRevisionCandidate);
 
   if (
     originalRevision.habitId !== habit.id ||
@@ -342,6 +334,25 @@ export function assertExistingHabitRecordCompatibility(
   ) {
     throw new HabitRecordIntegrityError(
       "The historical habit record recurrence is incompatible."
+    );
+  }
+
+  const applicableRevision = getHabitRevisionForDate(
+    revisions,
+    dateKey
+  );
+
+  if (!applicableRevision || applicableRevision.id !== validatedRevision.id) {
+    throw new HabitRecordIntegrityError(
+      "The effective revision does not match the revision history for the record date."
+    );
+  }
+
+  const historicalRevision = habitRevisionSchema.parse(applicableRevision);
+
+  if (JSON.stringify(historicalRevision) !== JSON.stringify(validatedRevision)) {
+    throw new HabitRecordIntegrityError(
+      "The effective revision snapshot does not match the revision history."
     );
   }
 

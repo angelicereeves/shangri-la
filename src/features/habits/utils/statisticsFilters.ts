@@ -7,6 +7,7 @@ import {
 
 import {
   enumerateHabitDates,
+  getHabitDateDifference,
   shiftHabitDate,
 } from "./calendar";
 
@@ -113,12 +114,13 @@ export function validateHabitStatisticsDateRange(
    * This avoids creating unnecessarily large date arrays.
    */
 
-  const earliestAllowedDate = shiftHabitDate(
-    range.endDate,
-    -(HABIT_STATISTICS_MAX_DAYS - 1)
-  );
+  const numberOfDays =
+    getHabitDateDifference(
+      range.startDate,
+      range.endDate
+    ) + 1;
 
-  if (range.startDate < earliestAllowedDate) {
+  if (numberOfDays > HABIT_STATISTICS_MAX_DAYS) {
     throw new Error(
       `The statistics reporting period cannot exceed ${HABIT_STATISTICS_MAX_DAYS} days.`
     );

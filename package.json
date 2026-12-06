@@ -9,9 +9,12 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "validate": "npm run typecheck && npm run lint && npm run build",
-    "emulators": "firebase emulators:start --only auth,firestore --project demo-shangri-la",
-    "emulators:save": "firebase emulators:start --only auth,firestore --project demo-shangri-la --export-on-exit=./.firebase-emulator-data",
-    "emulators:restore": "firebase emulators:start --only auth,firestore --project demo-shangri-la --import=./.firebase-emulator-data --export-on-exit=./.firebase-emulator-data"
+    "emulators": "node scripts/emulators/start.mjs",
+    "emulators:save": "node scripts/emulators/backup.mjs",
+    "emulators:restore": "node scripts/emulators/start.mjs",
+    "emulators:backup": "node scripts/emulators/backup.mjs",
+    "emulators:status": "node scripts/emulators/status.mjs",
+    "emulators:fresh": "node scripts/emulators/start.mjs --fresh"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
@@ -26,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",

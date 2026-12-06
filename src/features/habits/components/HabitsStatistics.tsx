@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  useCallback,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import {
@@ -16,6 +18,7 @@ import {
   Trophy,
 } from "lucide-react";
 
+import { useAuth } from "@/hooks/useAuth";
 import { useRegionalClock } from "@/hooks/useRegionalClock";
 
 import {
@@ -40,6 +43,15 @@ import CollapsibleSection from "@/components/shared/CollapsibleSection";
    Component properties
 ========================================================= */
 
+function subscribeToSavedPeriod(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function getServerSavedPeriod() {
+  return null;
+}
+
 interface HabitsStatisticsProps {
   onCreate?: () => void;
 }
@@ -56,10 +68,43 @@ export default function HabitsStatistics({
     locale,
   } = useRegionalClock();
 
-  const [selectedPeriod, setSelectedPeriod] =
-    useState<HabitStatisticsSelection | null>(
-      null
-    );
+  const { user } = useAuth();
+  const storageKey = user
+    ? "shangri-la:habits:statistics-period:" + user.uid
+    : null;
+
+  const [localSelection, setLocalSelection] = useState<{
+    storageKey: string | null;
+    selection: HabitStatisticsSelection;
+  } | null>(null);
+
+  const getSavedPeriod = useCallback(() => {
+    if (!storageKey) return null;
+
+    try {
+      return window.localStorage.getItem(storageKey);
+    } catch {
+      return null;
+    }
+  }, [storageKey]);
+
+  const savedPeriod = useSyncExternalStore(
+    subscribeToSavedPeriod,
+    getSavedPeriod,
+    getServerSavedPeriod
+  );
+
+  function changeSelectedPeriod(selection: HabitStatisticsSelection) {
+    setLocalSelection({ storageKey, selection });
+
+    if (!storageKey) return;
+
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(selection));
+    } catch {
+      // Keep the selection usable when browser storage is unavailable.
+    }
+  }
 
   /* -------------------------------------------------------
      Resolve the reporting selection
@@ -70,26 +115,23 @@ export default function HabitsStatistics({
       return null;
     }
 
-    if (!selectedPeriod) {
-      return createDefaultHabitStatisticsSelection(
-        dateKey
-      );
+    try {
+      const selectedPeriod =
+        localSelection?.storageKey === storageKey
+          ? localSelection.selection
+          : savedPeriod
+            ? (JSON.parse(savedPeriod) as HabitStatisticsSelection)
+            : null;
+
+      if (selectedPeriod) {
+        return resolveHabitStatisticsSelection(selectedPeriod, dateKey);
+      }
+    } catch {
+      // Use the default if the stored selection is invalid.
     }
 
-    try {
-      return resolveHabitStatisticsSelection(
-        selectedPeriod,
-        dateKey
-      );
-    } catch {
-      return createDefaultHabitStatisticsSelection(
-        dateKey
-      );
-    }
-  }, [
-    selectedPeriod,
-    dateKey,
-  ]);
+    return createDefaultHabitStatisticsSelection(dateKey);
+  }, [dateKey, localSelection, savedPeriod, storageKey]);
 
   /* -------------------------------------------------------
      Statistics report
@@ -172,7 +214,7 @@ export default function HabitsStatistics({
           selection={selection}
           today={dateKey}
           locale={locale}
-          onChange={setSelectedPeriod}
+          onChange={changeSelectedPeriod}
         />
       )}
 

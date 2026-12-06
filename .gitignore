@@ -25,6 +25,8 @@
 
 # Firebase emulator data
 /.firebase-emulator-data/
+/.firebase-emulator-backups/
+/.firebase-emulator-staging/
 /.firebase/
 
 # Firebase credentials

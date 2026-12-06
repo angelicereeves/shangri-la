@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function validProbeRequest() {
+      return request.auth != null
+        && request.auth.uid == 'identifier-probe-user'
+        && request.resource.data.keys().hasOnly([
+          'value',
+          'expectedLength'
+        ])
+        && request.resource.data.keys().hasAll([
+          'value',
+          'expectedLength'
+        ])
+        && request.resource.data.value is string
+        && request.resource.data.expectedLength is int;
+    }
+
+    match /lengthProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value.size()
+          == request.resource.data.expectedLength;
+    }
+
+    match /maximumLengthProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value.size() >= 1
+        && request.resource.data.value.size() <= 150;
+    }
+
+    match /existingRegexProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value.matches('^[^/]+$');
+    }
+
+    match /whitespaceProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value.matches(
+          '(?s).*[^\\s].*'
+        );
+    }
+
+    match /unicodeWhitespaceProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value.matches(
+          '(?s).*[^\\s\\p{Z}\\x{0085}\\x{FEFF}].*'
+        );
+    }
+
+    match /controlCharacterProbes/{id} {
+      allow create: if validProbeRequest()
+        && !request.resource.data.value.matches(
+          '(?s).*[\\x{0000}-\\x{001F}\\x{007F}-\\x{009F}].*'
+        );
+    }
+
+    match /reservedIdentifierProbes/{id} {
+      allow create: if validProbeRequest()
+        && request.resource.data.value != '.'
+        && request.resource.data.value != '..'
+        && !request.resource.data.value.matches(
+          '(?s)^__.*__$'
+        );
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
