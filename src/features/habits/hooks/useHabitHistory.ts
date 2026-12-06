@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -234,14 +235,15 @@ export function useHabitHistory(
   const habits =
     currentSnapshot?.habits ?? [];
 
-  const items =
-    currentSnapshot?.items ?? [];
+  const { items, days, summary } = useMemo(() => {
+    const items = currentSnapshot?.items ?? [];
 
-  const days =
-    groupHabitHistoryByDate(items);
-
-  const summary =
-    calculateHabitHistorySummary(items);
+    return {
+      items,
+      days: groupHabitHistoryByDate(items),
+      summary: calculateHabitHistorySummary(items),
+    };
+  }, [currentSnapshot]);
 
   const loading =
     requestKey !== null &&
