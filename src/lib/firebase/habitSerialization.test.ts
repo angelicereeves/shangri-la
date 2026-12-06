@@ -533,9 +533,10 @@ describe("Deterministic habit record identity", () => {
   });
 
   it("rejects arbitrary record identifiers", () => {
-    const record = createTestHabitRecord({
+    const record = {
+      ...createTestHabitRecord(),
       id: "arbitrary-record",
-    });
+    };
 
     expect(() =>
       assertHabitRecordIdentity(record)
@@ -543,9 +544,10 @@ describe("Deterministic habit record identity", () => {
   });
 
   it("rejects identifiers belonging to another habit", () => {
-    const record = createTestHabitRecord({
+    const record = {
+      ...createTestHabitRecord(),
       id: "different-habit_2026-11-30",
-    });
+    };
 
     expect(() =>
       assertHabitRecordIdentity(record)
@@ -553,9 +555,10 @@ describe("Deterministic habit record identity", () => {
   });
 
   it("rejects identifiers belonging to another date", () => {
-    const record = createTestHabitRecord({
+    const record = {
+      ...createTestHabitRecord(),
       id: "test-habit-001_2026-12-01",
-    });
+    };
 
     expect(() =>
       assertHabitRecordIdentity(record)
@@ -1080,9 +1083,10 @@ describe("New habit record serialization", () => {
   it("rejects nondeterministic record identifiers", () => {
     expect(() =>
       serializeNewHabitRecord(
-        createTestHabitRecord({
+        {
+          ...createTestHabitRecord(),
           id: "invalid-record",
-        })
+        }
       )
     ).toThrow(/identifier/i);
   });
@@ -1210,10 +1214,10 @@ describe("Updated habit record serialization", () => {
   it("rejects nondeterministic record identifiers", () => {
     expect(() =>
       serializeUpdatedHabitRecord(
-        createTestHabitRecord({
-          version: 2,
+        {
+          ...createTestHabitRecord({ version: 2 }),
           id: "invalid-record",
-        }),
+        },
         CREATED_AT
       )
     ).toThrow(/identifier/i);

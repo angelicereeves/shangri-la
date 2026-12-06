@@ -513,7 +513,6 @@ describe("Habit record resolution", () => {
     });
 
     const second = createTestHabitRecord({
-      id: "duplicate-record",
       dateKey: TEST_TODAY,
     });
 

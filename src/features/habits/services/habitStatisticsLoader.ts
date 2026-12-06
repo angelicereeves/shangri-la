@@ -1,3 +1,5 @@
+import { withStableHabitDeletionGeneration } from "./withStableHabitDeletionGeneration";
+
 import type { DateKey } from "@/types/common";
 
 import type {
@@ -98,6 +100,16 @@ export async function loadHabitStatistics(
      Retrieve habits
   ------------------------------------------------------- */
 
+  return withStableHabitDeletionGeneration(userId, signal, () =>
+    loadHabitStatisticsAttempt(userId, filters, signal)
+  );
+}
+
+async function loadHabitStatisticsAttempt(
+  userId: string,
+  filters: HabitStatisticsFilters,
+  signal: AbortSignal
+): Promise<HabitStatisticsDataset> {
   const allHabits = await listHabits(userId);
 
   throwIfRequestCancelled(signal);

@@ -1,3 +1,5 @@
+import { withStableHabitDeletionGeneration } from "./withStableHabitDeletionGeneration";
+
 import {
   throwIfRequestCancelled,
 } from "@/lib/utils/requestCancellation";
@@ -53,6 +55,16 @@ export async function loadHabitHistory(
 }> {
   throwIfRequestCancelled(signal);
 
+  return withStableHabitDeletionGeneration(userId, signal, () =>
+    loadHabitHistoryAttempt(userId, filters, signal)
+  );
+}
+
+async function loadHabitHistoryAttempt(
+  userId: string,
+  filters: HabitHistoryFilters,
+  signal: AbortSignal
+): Promise<{ habits: Habit[]; items: HabitHistoryItem[] }> {
   const allHabits = await listHabits(userId);
 
   throwIfRequestCancelled(signal);

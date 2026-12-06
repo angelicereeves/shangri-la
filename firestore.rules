@@ -2533,6 +2533,11 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /users/{uid}/habitMetadata/{metadataId} {
+      allow get: if isOwner(uid) && metadataId == "consistency";
+      allow list, create, update, delete: if false;
+    }
+
     // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================

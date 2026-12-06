@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  matchesHabitRecordIdentity,
+} from "@/lib/utils/habitRecordIdentity";
+
+import {
   HABIT_CATEGORIES,
   HABIT_STATUSES,
   HABIT_RECORD_SOURCES,
@@ -20,14 +24,103 @@ import type {
    Shared validation
 ========================================================= */
 
-export const habitEntityIdSchema = z
-  .string()
-  .min(1)
-  .max(HABIT_LIMITS.ENTITY_ID_LENGTH)
-  .regex(/^[^/]+$/)
-  .refine(
-    (value) => value !== "." && value !== "..",
-    "Invalid identifier."
+/* =========================================================
+   Identifier validation foundation
+
+   Identifiers are opaque values. Validation must never
+   trim, normalize, truncate, or otherwise modify them.
+========================================================= */
+
+function hasControlCharacters(value: string): boolean {
+  for (const character of value) {
+    const codePoint = character.codePointAt(0)!;
+
+    if (
+      codePoint <= 0x1f ||
+      (codePoint >= 0x7f && codePoint <= 0x9f)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function hasWellFormedUnicode(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        return false;
+      }
+
+      index += 1;
+      continue;
+    }
+
+    if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function createHabitIdentifierSchema(maximumLength: number) {
+  return z
+    .string()
+    // Explicit UTF-16 length checks preserve identifier
+    // compatibility independently of library counting semantics.
+    .refine(
+      (value) => value.length >= 1,
+      "Identifier cannot be empty."
+    )
+    .refine(
+      (value) => value.length <= maximumLength,
+      `Identifier cannot exceed ${maximumLength} UTF-16 code units.`
+    )
+    .refine(
+      (value) => !value.includes("/"),
+      "Identifier cannot contain a path separator."
+    )
+    .refine(
+      (value) => value.trim().length > 0,
+      "Identifier cannot contain only whitespace."
+    )
+    .refine(
+      (value) => value !== "." && value !== "..",
+      "Invalid identifier."
+    )
+    .refine(
+      (value) => !/^__[\s\S]*__$/.test(value),
+      "Identifier uses a reserved pattern."
+    )
+    .refine(
+      (value) => !hasControlCharacters(value),
+      "Identifier cannot contain control characters."
+    )
+    .refine(
+      hasWellFormedUnicode,
+      "Identifier contains malformed Unicode."
+    );
+}
+
+export const habitUserIdSchema =
+  createHabitIdentifierSchema(
+    HABIT_LIMITS.USER_ID_LENGTH
+  );
+
+export const habitEntityIdSchema =
+  createHabitIdentifierSchema(
+    HABIT_LIMITS.ENTITY_ID_LENGTH
+  );
+
+export const habitRecordPathIdSchema =
+  createHabitIdentifierSchema(
+    HABIT_LIMITS.RECORD_ID_LENGTH
   );
 
 export const habitDateKeySchema = z
@@ -44,6 +137,43 @@ export const habitDateKeySchema = z
       date.toISOString().slice(0, 10) === value
     );
   }, "Invalid calendar date.");
+
+/* =========================================================
+   Deterministic record identifier validation
+========================================================= */
+
+export const habitRecordIdSchema =
+  habitRecordPathIdSchema.refine(
+    (value) => {
+      const dateStart =
+        value.length - HABIT_LIMITS.DATE_KEY_LENGTH;
+
+      const separatorStart =
+        dateStart - HABIT_LIMITS.RECORD_ID_SEPARATOR_LENGTH;
+
+      if (separatorStart < 1) {
+        return false;
+      }
+
+      const separator = value.slice(
+        separatorStart,
+        dateStart
+      );
+
+      if (separator !== "_") {
+        return false;
+      }
+
+      const habitId = value.slice(0, separatorStart);
+      const dateKey = value.slice(dateStart);
+
+      return (
+        habitEntityIdSchema.safeParse(habitId).success &&
+        habitDateKeySchema.safeParse(dateKey).success
+      );
+    },
+    "Invalid deterministic habit record identifier."
+  );
 
 export const habitTimezoneSchema = z
   .string()
@@ -451,9 +581,12 @@ export const saveHabitRecordSchema = z
    Complete habit records
 ========================================================= */
 
+export const HABIT_RECORD_IDENTITY_MISMATCH =
+  "habit-record-identity-mismatch" as const;
+
 export const habitRecordSchema = z
   .object({
-    id: habitEntityIdSchema,
+    id: habitRecordIdSchema,
 
     userId: habitEntityIdSchema,
 
@@ -477,7 +610,27 @@ export const habitRecordSchema = z
 
     updatedAt: z.iso.datetime(),
   })
-  .strict();
+  .strict()
+  .superRefine((record, context) => {
+    if (
+      !matchesHabitRecordIdentity(
+        record.id,
+        record.habitId,
+        record.dateKey
+      )
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["id"],
+        params: {
+          reason: HABIT_RECORD_IDENTITY_MISMATCH,
+        },
+        message:
+          "The habit record identifier does not match " +
+          "its habit and calendar date.",
+      });
+    }
+  });
 
 /* =========================================================
    Tracking-specific record validation

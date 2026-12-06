@@ -2025,9 +2025,10 @@ describe("saveHabitRecord document integrity", () => {
 
   it("rejects an invalid deterministic record ID", async () => {
     const context = configureSave({
-      existingRecord: createCurrentRecord({
+      existingRecord: {
+        ...createCurrentRecord(),
         id: "incorrect-record-id",
-      }),
+      },
     });
 
     await expect(

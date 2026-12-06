@@ -939,9 +939,10 @@ describe("deleteHabitRecord: document integrity", () => {
 
   it("rejects an invalid deterministic record ID", async () => {
     const context = configureDeletion({
-      record: createCurrentRecord({
+      record: {
+        ...createCurrentRecord(),
         id: "incorrect-record-id",
-      }),
+      },
     });
 
     await expect(

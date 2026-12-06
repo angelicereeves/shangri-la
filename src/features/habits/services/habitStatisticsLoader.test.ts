@@ -37,6 +37,10 @@ const mocks = vi.hoisted(() => ({
   assertCompleteHabitRevisionHistory: vi.fn(),
 }));
 
+vi.mock("@/services/habitConsistencyService", () => ({
+  getHabitDeletionGeneration: async () => 0,
+}));
+
 vi.mock("@/services/habitService", () => ({
   listHabits: mocks.listHabits,
 }));
@@ -260,15 +264,12 @@ describe("Habit statistics dataset retrieval", () => {
   it("sorts records chronologically", async () => {
     mocks.listHabitRecordsForDateRange.mockResolvedValue([
       createTestHabitRecord({
-        id: "record-3",
         dateKey: TEST_TODAY,
       }),
       createTestHabitRecord({
-        id: "record-1",
         dateKey: TEST_START_DATE,
       }),
       createTestHabitRecord({
-        id: "record-2",
         dateKey: "2026-12-02",
       }),
     ]);
@@ -280,11 +281,11 @@ describe("Habit statistics dataset retrieval", () => {
     );
 
     expect(
-      result.records.map((record) => record.id)
+      result.records.map((record) => record.dateKey)
     ).toEqual([
-      "record-1",
-      "record-2",
-      "record-3",
+      TEST_START_DATE,
+      "2026-12-02",
+      TEST_TODAY,
     ]);
   });
 });
@@ -501,7 +502,6 @@ describe("Statistics deletion protection", () => {
     mocks.listHabitRecordsForDateRange.mockResolvedValue([
       createTestHabitRecord(),
       createTestHabitRecord({
-        id: "locked-record",
         habitId: locked.habit.id,
         habitRevisionId: locked.revision.id,
       }),
@@ -590,12 +590,8 @@ describe("Statistics account isolation", () => {
 describe("Statistics historical integrity", () => {
   it("rejects duplicate records for the same habit and date", async () => {
     mocks.listHabitRecordsForDateRange.mockResolvedValue([
-      createTestHabitRecord({
-        id: "duplicate-1",
-      }),
-      createTestHabitRecord({
-        id: "duplicate-2",
-      }),
+      createTestHabitRecord(),
+      createTestHabitRecord(),
     ]);
 
     await expect(
