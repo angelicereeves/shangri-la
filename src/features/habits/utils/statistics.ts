@@ -583,7 +583,11 @@ export interface CalculateHabitModuleStatisticsInput {
 ========================================================= */
 
 export function calculateHabitModuleStatistics(
-  input: CalculateHabitModuleStatisticsInput
+  input: CalculateHabitModuleStatisticsInput,
+  statisticsByHabitId?: ReadonlyMap<
+    string,
+    ReturnType<typeof calculateHabitStatistics>
+  >
 ): HabitModuleStatistics {
   habitDateRangeSchema.parse({
     startDate: input.startDate,
@@ -609,11 +613,6 @@ export function calculateHabitModuleStatistics(
     const revisions = input.revisions.filter(
       (revision) =>
         revision.habitId === habit.id
-    );
-
-    const records = input.records.filter(
-      (record) =>
-        record.habitId === habit.id
     );
 
     const currentRevision =
@@ -644,12 +643,16 @@ export function calculateHabitModuleStatistics(
     }
 
     const statistics =
+      statisticsByHabitId?.get(habit.id) ??
       calculateHabitStatistics({
         habitId: habit.id,
 
         revisions,
 
-        records,
+        records: input.records.filter(
+          (record) =>
+            record.habitId === habit.id
+        ),
 
         startDate: input.startDate,
 
