@@ -91,19 +91,19 @@ const boundedPlanningFields = {
    Individual planning schemas
    ========================================================= */
 
-export const openEndedGoalPlanningSchema =
+const openEndedGoalPlanningSchema =
   z.strictObject({
     ...sharedPlanningFields,
     type: z.literal("open_ended"),
   });
 
-export const dailyGoalPlanningSchema =
+const dailyGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("daily"),
   });
 
-export const weeklyGoalPlanningSchema =
+const weeklyGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("weekly"),
@@ -111,31 +111,31 @@ export const weeklyGoalPlanningSchema =
     weekStartsOn: goalDayOfWeekSchema,
   });
 
-export const monthlyGoalPlanningSchema =
+const monthlyGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("monthly"),
   });
 
-export const quarterlyGoalPlanningSchema =
+const quarterlyGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("quarterly"),
   });
 
-export const annualGoalPlanningSchema =
+const annualGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("annual"),
   });
 
-export const multiYearGoalPlanningSchema =
+const multiYearGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("multi_year"),
   });
 
-export const customGoalPlanningSchema =
+const customGoalPlanningSchema =
   z.strictObject({
     ...boundedPlanningFields,
     type: z.literal("custom"),
