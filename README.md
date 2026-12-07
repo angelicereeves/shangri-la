@@ -39,6 +39,10 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 Shangri-La uses local Firebase Authentication and Firestore emulators for development.
 
+Use Node.js 24 LTS for the local toolchain. Set `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` in `.env.local`. Local API routes that use Firebase Admin also require `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085`. Development fails if its Firebase emulator configuration is missing.
+
+For isolated local verification, set `SHANGRI_LA_ISOLATED_DEV=1` to use separate Next.js build output. The optional `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_PORT` and `NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT` values select loopback emulator ports. Match them to the server-side emulator host settings.
+
 ### Available commands
 
 | Command | Purpose |

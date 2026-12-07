@@ -4,7 +4,6 @@ import {
   signOut,
   sendPasswordResetEmail,
   sendEmailVerification,
-  updateProfile,
   reload,
   setPersistence,
   browserLocalPersistence,
@@ -23,11 +22,6 @@ import {
   loginSchema,
   resetPasswordSchema,
 } from "@/lib/validation/auth";
-
-import {
-  initializeUser,
-  recordUserLogin,
-} from "@/services/userService";
 
 import type {
   RegisterCredentials,
@@ -55,18 +49,7 @@ export async function registerAccount(
       validated.password
     );
 
-  const user = result.user;
-
-  await updateProfile(user, {
-    displayName: validated.displayName,
-  });
-
-  await initializeUser(
-    user,
-    validated.displayName
-  );
-
-  return user;
+  return result.user;
 }
 
 /**
@@ -89,10 +72,6 @@ export async function loginAccount(
       validated.email,
       validated.password
     );
-
-  await initializeUser(result.user);
-
-  await recordUserLogin(result.user.uid);
 
   return result.user;
 }
@@ -167,5 +146,5 @@ export async function refreshAuthenticatedUser():
 
   await user.getIdToken(true);
 
-  return auth.currentUser;
+  return auth.currentUser === user ? user : null;
 }

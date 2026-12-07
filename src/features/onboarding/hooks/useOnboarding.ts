@@ -28,6 +28,7 @@ import {
   initializeOnboarding,
   saveOnboardingProgress,
   finishOnboarding,
+  OnboardingConflictError,
   markOnboardingStepCompleted,
   getNextOnboardingStep,
   getPreviousOnboardingStep,
@@ -41,6 +42,12 @@ import type {
 import type {
   ThemeId,
 } from "@/config/themes";
+
+function onboardingErrorMessage(error: unknown): string {
+  return error instanceof OnboardingConflictError
+    ? error.message
+    : getAuthErrorMessage(error);
+}
 
 export function useOnboarding() {
   const {
@@ -299,6 +306,9 @@ export function useOnboarding() {
       return;
     }
 
+    const expected = lastSavedProgress.current;
+    if (!expected) return;
+
     const nextStep =
       getNextOnboardingStep(
         progress.currentStep
@@ -338,7 +348,8 @@ export function useOnboarding() {
 
       await saveOnboardingProgress(
         uid,
-        nextProgress
+        nextProgress,
+        expected
       );
 
       if (!isCurrentSession(session)) {
@@ -354,7 +365,7 @@ export function useOnboarding() {
     } catch (saveError) {
       if (isCurrentSession(session)) {
         setError(
-          getAuthErrorMessage(saveError)
+          onboardingErrorMessage(saveError)
         );
       }
     } finally {
@@ -382,6 +393,9 @@ export function useOnboarding() {
     ) {
       return;
     }
+
+    const expected = lastSavedProgress.current;
+    if (!expected) return;
 
     const previousStep =
       getPreviousOnboardingStep(
@@ -428,7 +442,8 @@ export function useOnboarding() {
 
       await saveOnboardingProgress(
         uid,
-        updatedProgress
+        updatedProgress,
+        expected
       );
 
       if (!isCurrentSession(session)) {
@@ -446,7 +461,7 @@ export function useOnboarding() {
     } catch (saveError) {
       if (isCurrentSession(session)) {
         setError(
-          getAuthErrorMessage(saveError)
+          onboardingErrorMessage(saveError)
         );
       }
     } finally {
@@ -507,9 +522,13 @@ export function useOnboarding() {
     setError(null);
 
     try {
+      const expected = lastSavedProgress.current;
+      if (!expected) return;
+
       await finishOnboarding(
         uid,
-        progress
+        progress,
+        expected
       );
 
       if (!isCurrentSession(session)) {
@@ -534,9 +553,7 @@ export function useOnboarding() {
     } catch (completionError) {
       if (isCurrentSession(session)) {
         setError(
-          getAuthErrorMessage(
-            completionError
-          )
+          onboardingErrorMessage(completionError)
         );
       }
     } finally {
@@ -594,12 +611,16 @@ export function useOnboarding() {
             return;
           }
         } else {
+          const expected = lastSavedProgress.current;
+          if (!expected) return;
+
           await saveOnboardingProgress(
             uid,
             {
               ...progress,
               data: validation.data,
-            }
+            },
+            expected
           );
         }
       }
@@ -614,7 +635,7 @@ export function useOnboarding() {
     } catch (exitError) {
       if (isCurrentSession(session)) {
         setError(
-          getAuthErrorMessage(exitError)
+          onboardingErrorMessage(exitError)
         );
       }
     } finally {

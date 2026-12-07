@@ -56,14 +56,6 @@ export const profileUpdateSchema = z
     firstName: firstNameSchema.optional(),
 
     photoURL: z.string().url().optional(),
-
-    onboardingStatus: z
-      .enum([
-        "not-started",
-        "in-progress",
-        "completed",
-      ])
-      .optional(),
   })
   .strict();
 

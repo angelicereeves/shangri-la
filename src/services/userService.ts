@@ -170,17 +170,6 @@ export async function recordUserLogin(
 }
 
 /**
- * Mark onboarding as complete.
- */
-export async function completeUserOnboarding(
-  uid: string
-): Promise<void> {
-  await updateUserProfile(uid, {
-    onboardingStatus: "completed",
-  });
-}
-
-/**
  * Update personal information from Settings.
  *
  * Account identity, permissions and onboarding
