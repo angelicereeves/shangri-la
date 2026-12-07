@@ -10,7 +10,7 @@ import {
 
 import type { ReactNode } from "react";
 
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, updateProfile } from "firebase/auth";
 
 import type { User } from "firebase/auth";
 
@@ -32,6 +32,7 @@ import {
 import {
   initializeUser,
   getUserProfile,
+  recordUserLogin,
 } from "@/services/userService";
 
 import {
@@ -93,6 +94,9 @@ export function AuthProvider({
   const sessionVersion = useRef(0);
 
   const activeOperation = useRef(false);
+  const profileRequest = useRef(0);
+  const preferencesRequest = useRef(0);
+  const reconcileSession = useRef<(currentUser: User | null) => Promise<void>>(null);
 
   // ========================================
   // LOAD USER DATA
@@ -100,6 +104,7 @@ export function AuthProvider({
 
   const loadUserData = useCallback(
     async (currentUser: User) => {
+      if (!reconcileSession.current) return;
       const version = ++sessionVersion.current;
 
       const [
@@ -109,6 +114,10 @@ export function AuthProvider({
         getUserProfile(currentUser.uid),
         getUserPreferences(currentUser.uid),
       ]);
+
+      if (version !== sessionVersion.current || auth.currentUser !== currentUser) {
+        return;
+      }
 
       let resolvedProfile = userProfile;
       let resolvedPreferences = userPreferences;
@@ -133,7 +142,7 @@ export function AuthProvider({
       // the current user's session.
       if (
         version !== sessionVersion.current ||
-        auth.currentUser?.uid !== currentUser.uid
+        auth.currentUser !== currentUser
       ) {
         return;
       }
@@ -178,52 +187,35 @@ export function AuthProvider({
   useEffect(() => {
     let mounted = true;
 
+    async function synchronize(currentUser: User | null) {
+      if (!mounted || auth.currentUser !== currentUser) return;
+
+      setLoading(true);
+      setError(null);
+      clearSession();
+      const work = currentUser ? loadUserData(currentUser) : Promise.resolve();
+      const version = sessionVersion.current;
+
+      try {
+        await work;
+      } catch (authError) {
+        if (mounted && version === sessionVersion.current) {
+          setError(getAuthErrorMessage(authError));
+        }
+      } finally {
+        if (mounted && version === sessionVersion.current) {
+          setLoading(false);
+          setInitializing(false);
+        }
+      }
+    }
+
+    reconcileSession.current = synchronize;
     const unsubscribe = onAuthStateChanged(
       auth,
-
-      async (currentUser) => {
-        if (!mounted) {
-          return;
-        }
-
-        // Registration and login manage their own
-        // initialization to avoid duplicate writes.
-        if (activeOperation.current) {
-          return;
-        }
-
-        setLoading(true);
-        setError(null);
-
-        clearSession();
-
-        try {
-          if (currentUser) {
-            await loadUserData(currentUser);
-          }
-        } catch (authError) {
-          if (
-            mounted &&
-            auth.currentUser?.uid ===
-              currentUser?.uid
-          ) {
-            setError(
-              getAuthErrorMessage(authError)
-            );
-          }
-        } finally {
-          if (
-            mounted &&
-            !activeOperation.current &&
-            auth.currentUser?.uid ===
-              currentUser?.uid
-          ) {
-            setLoading(false);
-            setInitializing(false);
-          }
-        }
+      (currentUser) => {
+        if (!activeOperation.current) void synchronize(currentUser);
       },
-
       (authError) => {
         if (mounted) {
           clearSession();
@@ -240,6 +232,7 @@ export function AuthProvider({
 
     return () => {
       mounted = false;
+      reconcileSession.current = null;
       sessionVersion.current += 1;
       unsubscribe();
     };
@@ -269,30 +262,34 @@ export function AuthProvider({
 
       clearSession();
 
+      let attemptUser: User | null = null;
       try {
-        const newUser =
-          await registerAccount(credentials);
-
-        await loadUserData(newUser);
+        attemptUser = await registerAccount(credentials);
+        if (!reconcileSession.current || auth.currentUser !== attemptUser) return;
+        await updateProfile(attemptUser, { displayName: credentials.displayName.trim() });
+        if (auth.currentUser !== attemptUser) return;
+        await initializeUser(attemptUser, credentials.displayName);
+        if (auth.currentUser === attemptUser) {
+          await loadUserData(attemptUser);
+        }
       } catch (authError) {
-        // Firebase account creation and Firestore
-        // initialization are separate operations.
-        if (auth.currentUser) {
+        if (attemptUser && auth.currentUser === attemptUser && reconcileSession.current) {
           await logoutAccount().catch(() => {});
         }
 
-        clearSession();
-
-        setError(
-          getAuthErrorMessage(authError)
-        );
-
+        if (reconcileSession.current) setError(getAuthErrorMessage(authError));
         throw authError;
       } finally {
         activeOperation.current = false;
-
-        setLoading(false);
-        setInitializing(false);
+        if (reconcileSession.current) {
+          const currentUser = auth.currentUser;
+          if (currentUser && currentUser !== attemptUser) {
+            await reconcileSession.current(currentUser);
+          } else {
+            setLoading(false);
+            setInitializing(false);
+          }
+        }
       }
     },
     [
@@ -322,28 +319,34 @@ export function AuthProvider({
 
       clearSession();
 
+      let attemptUser: User | null = null;
       try {
-        const currentUser =
-          await loginAccount(credentials);
-
-        await loadUserData(currentUser);
+        attemptUser = await loginAccount(credentials);
+        if (!reconcileSession.current || auth.currentUser !== attemptUser) return;
+        await initializeUser(attemptUser);
+        if (auth.currentUser !== attemptUser) return;
+        await recordUserLogin(attemptUser.uid);
+        if (auth.currentUser === attemptUser) {
+          await loadUserData(attemptUser);
+        }
       } catch (authError) {
-        if (auth.currentUser) {
+        if (attemptUser && auth.currentUser === attemptUser && reconcileSession.current) {
           await logoutAccount().catch(() => {});
         }
 
-        clearSession();
-
-        setError(
-          getAuthErrorMessage(authError)
-        );
-
+        if (reconcileSession.current) setError(getAuthErrorMessage(authError));
         throw authError;
       } finally {
         activeOperation.current = false;
-
-        setLoading(false);
-        setInitializing(false);
+        if (reconcileSession.current) {
+          const currentUser = auth.currentUser;
+          if (currentUser && currentUser !== attemptUser) {
+            await reconcileSession.current(currentUser);
+          } else {
+            setLoading(false);
+            setInitializing(false);
+          }
+        }
       }
     },
     [
@@ -369,6 +372,7 @@ export function AuthProvider({
       setLoading(true);
       setError(null);
 
+      const previousUser = auth.currentUser;
       try {
         await logoutAccount();
 
@@ -382,8 +386,13 @@ export function AuthProvider({
       } finally {
         activeOperation.current = false;
 
-        setLoading(false);
-        setInitializing(false);
+        const currentUser = auth.currentUser;
+        if (currentUser && currentUser !== previousUser && reconcileSession.current) {
+          await reconcileSession.current(currentUser);
+        } else if (reconcileSession.current) {
+          setLoading(false);
+          setInitializing(false);
+        }
       }
     },
     [clearSession]
@@ -437,12 +446,14 @@ export function AuthProvider({
 
   const refreshUser = useCallback(
     async () => {
+      const version = sessionVersion.current;
       const currentUser =
         await refreshAuthenticatedUser();
 
       if (
         currentUser &&
-        auth.currentUser?.uid === currentUser.uid
+        version === sessionVersion.current &&
+        auth.currentUser === currentUser
       ) {
         setUser(currentUser);
 
@@ -468,12 +479,14 @@ export function AuthProvider({
 
       const version = sessionVersion.current;
 
+      const request = ++profileRequest.current;
       const updatedProfile =
         await getUserProfile(currentUser.uid);
 
       if (
         version === sessionVersion.current &&
-        auth.currentUser?.uid === currentUser.uid
+        request === profileRequest.current &&
+        auth.currentUser === currentUser
       ) {
         setProfile(updatedProfile);
       }
@@ -495,12 +508,14 @@ export function AuthProvider({
 
       const version = sessionVersion.current;
 
+      const request = ++preferencesRequest.current;
       const updatedPreferences =
         await getUserPreferences(currentUser.uid);
 
       if (
         version === sessionVersion.current &&
-        auth.currentUser?.uid === currentUser.uid
+        request === preferencesRequest.current &&
+        auth.currentUser === currentUser
       ) {
         setPreferences(updatedPreferences);
       }
@@ -532,9 +547,8 @@ export function AuthProvider({
     isAuthenticated: Boolean(user),
 
     isOnboarded:
-  profile?.onboardingStatus === "completed" &&
-  profile?.onboardingVersion ===
-    CURRENT_ONBOARDING_VERSION,
+      profile?.onboardingStatus === "completed" &&
+      profile?.onboardingVersion === CURRENT_ONBOARDING_VERSION,
 
     isEmailVerified,
 

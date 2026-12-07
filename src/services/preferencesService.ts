@@ -14,7 +14,6 @@ import {
 
 import {
   userPreferencesSchema,
-  appearancePreferencesSchema,
   regionalPreferencesSchema,
   wellnessPreferencesSchema,
   dashboardPreferencesSchema,
@@ -25,7 +24,6 @@ import {
 
 import type {
   UserPreferences,
-  AppearancePreferences,
   RegionalPreferences,
   WellnessPreferences,
   DashboardPreferences,
@@ -86,16 +84,15 @@ async function updatePreferenceFields(
 /**
  * Update appearance preferences.
  */
-export async function updateAppearancePreferences(
+export async function updateReducedMotionPreference(
   uid: string,
-  appearance: AppearancePreferences
+  enabled: boolean
 ): Promise<void> {
-  const validated =
-    appearancePreferencesSchema.parse(appearance);
+  if (typeof enabled !== "boolean") {
+    throw new Error("Invalid reduced-motion preference.");
+  }
 
-  await updatePreferenceFields(uid, {
-    appearance: validated,
-  });
+  await updatePreferenceFields(uid, { "appearance.reducedMotion": enabled });
 }
 
 /**

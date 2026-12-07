@@ -1,5 +1,6 @@
 import {
   getDoc,
+  getDocFromServer,
   runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
@@ -176,13 +177,37 @@ export async function initializeOnboarding(
   return progress;
 }
 
+export class OnboardingConflictError extends Error {
+  constructor() {
+    super("Onboarding changed in another tab. Reload your saved progress before continuing.");
+    this.name = "OnboardingConflictError";
+  }
+}
+
+export function assertOnboardingUnchanged(
+  stored: OnboardingProgress,
+  expected: OnboardingProgress
+): void {
+  // Compare validated content, independent of server timestamp resolution.
+  const comparable = (progress: OnboardingProgress) => {
+    const { version, startedAt, currentStep, completedSteps, data } =
+      onboardingProgressSchema.parse(progress);
+    return JSON.stringify([version, startedAt, currentStep, completedSteps, data]);
+  };
+
+  if (stored.completedAt || comparable(stored) !== comparable(expected)) {
+    throw new OnboardingConflictError();
+  }
+}
+
 // ========================================
 // SAVE ONBOARDING PROGRESS
 // ========================================
 
 export async function saveOnboardingProgress(
   uid: string,
-  progress: OnboardingProgress
+  progress: OnboardingProgress,
+  expected: OnboardingProgress
 ): Promise<void> {
   const validated =
     onboardingProgressSchema.parse(progress);
@@ -213,14 +238,7 @@ export async function saveOnboardingProgress(
 
       const existing = snapshot.data();
 
-      if (
-        existing.version !== validated.version ||
-        existing.completedAt
-      ) {
-        throw new Error(
-          "This onboarding session is no longer editable."
-        );
-      }
+      assertOnboardingUnchanged(deserializeOnboarding(existing), expected);
 
       transaction.update(onboardingRef, {
         currentStep: validated.currentStep,
@@ -295,7 +313,8 @@ export function getPreviousOnboardingStep(
 
 export async function finishOnboarding(
   uid: string,
-  progress: OnboardingProgress
+  progress: OnboardingProgress,
+  expected: OnboardingProgress
 ): Promise<void> {
   const validated =
     onboardingCompletionSchema.parse(progress);
@@ -352,6 +371,8 @@ export async function finishOnboarding(
       if (existing.completedAt) {
         return;
       }
+
+      assertOnboardingUnchanged(deserializeOnboarding(existing), expected);
 
       const completedSteps = Array.from(
         new Set([
@@ -417,5 +438,22 @@ export async function finishOnboarding(
         updatedAt: serverTimestamp(),
       });
     }
-  );
+  ).catch(async (error: unknown) => {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "permission-denied") {
+      throw error;
+    }
+
+    // Rules can reject the losing concurrent transaction before the SDK retries it.
+    const completedByAnotherRequest = await Promise.all([
+      getDocFromServer(profileRef),
+      getDocFromServer(onboardingRef),
+    ]).then(([profile, onboarding]) => (
+      profile.data()?.onboardingStatus === "completed" &&
+      profile.data()?.onboardingVersion === CURRENT_ONBOARDING_VERSION &&
+      onboarding.data()?.version === CURRENT_ONBOARDING_VERSION &&
+      Boolean(onboarding.data()?.completedAt)
+    ), () => false);
+
+    if (!completedByAnotherRequest) throw error;
+  });
 }

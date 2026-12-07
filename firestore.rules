@@ -286,7 +286,42 @@ service cloud.firestore {
     // PREFERENCES VALIDATION
     // ========================================
 
-    function validPreferences(data) {
+    function validDashboard(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'showSchedule', 'showHydration', 'showMoodCheckIn', 'showPriorities',
+          'showHabits', 'showGoals', 'showDailyReflection'
+        ])
+        && data.showSchedule is bool
+        && data.showHydration is bool
+        && data.showMoodCheckIn is bool
+        && data.showPriorities is bool
+        && data.showHabits is bool
+        && data.showGoals is bool
+        && data.showDailyReflection is bool;
+    }
+
+    function validNotifications(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'enabled', 'scheduleReminders', 'habitReminders', 'hydrationReminders',
+          'journalReminders', 'weeklyReviewReminders'
+        ])
+        && data.enabled is bool
+        && data.scheduleReminders is bool
+        && data.habitReminders is bool
+        && data.hydrationReminders is bool
+        && data.journalReminders is bool
+        && data.weeklyReviewReminders is bool;
+    }
+
+    function validPrivacy(data) {
+      return data is map
+        && data.keys().hasOnly(['allowConnectionRequests'])
+        && data.allowConnectionRequests is bool;
+    }
+
+    function validPreferences(data, changed) {
       return data.keys().hasAll([
         'appearance',
         'regional',
@@ -337,11 +372,11 @@ service cloud.firestore {
 
       && validWellness(data.wellness)
 
-      && data.dashboard is map
+      && (!changed.hasAny(['dashboard']) || validDashboard(data.dashboard))
 
-      && data.notifications is map
+      && (!changed.hasAny(['notifications']) || validNotifications(data.notifications))
 
-      && data.privacy is map
+      && (!changed.hasAny(['privacy']) || validPrivacy(data.privacy))
 
       && validFeatures(data.features)
 
@@ -428,6 +463,32 @@ service cloud.firestore {
         );
     }
 
+    function onboardingStepReached(step, completed) {
+      return step == 'welcome'
+        || (step == 'theme' && completed.hasAll(['welcome']))
+        || (step == 'intentions' && completed.hasAll(['welcome', 'theme']))
+        || (step == 'features' && completed.hasAll(['welcome', 'theme', 'intentions']))
+        || (step == 'preferences' && completed.hasAll(['welcome', 'theme', 'intentions', 'features']))
+        || (step == 'completion' && completed.hasAll(['welcome', 'theme', 'intentions', 'features', 'preferences']));
+    }
+
+    function validProfileOnboardingChange(userId, previous, next) {
+      let changed = next.diff(previous).affectedKeys();
+      return !changed.hasAny(['onboardingStatus', 'onboardingVersion'])
+        || (
+          previous.onboardingStatus == 'not-started'
+          && next.onboardingStatus == 'in-progress'
+          && !changed.hasAny(['onboardingVersion'])
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/onboarding/current)
+        )
+        || (
+          previous.onboardingStatus != 'completed'
+          && next.onboardingStatus == 'completed'
+          && next.onboardingVersion == 1
+          && getAfter(/databases/$(database)/documents/users/$(userId)/onboarding/current).data.completedAt == request.time
+        );
+    }
+
     function validOnboarding(data) {
       return data.keys().hasAll([
         'version',
@@ -457,6 +518,8 @@ service cloud.firestore {
       && validCompletedSteps(
         data.completedSteps
       )
+
+      && onboardingStepReached(data.currentStep, data.completedSteps)
 
       && validOnboardingData(data.data)
 
@@ -562,6 +625,8 @@ service cloud.firestore {
             'lastLoginAt'
           ])
 
+        && validProfileOnboardingChange(userId, resource.data, request.resource.data)
+
         && request.resource.data.updatedAt
           == request.time;
 
@@ -578,13 +643,15 @@ service cloud.firestore {
 
         allow list: if false;
 
-        allow create, update:
-          if isOwner(userId)
-
+        allow create: if isOwner(userId)
           && preferenceId == 'general'
+          && validPreferences(request.resource.data, request.resource.data.keys());
 
+        allow update: if isOwner(userId)
+          && preferenceId == 'general'
           && validPreferences(
-            request.resource.data
+            request.resource.data,
+            request.resource.data.diff(resource.data).affectedKeys()
           );
 
         allow delete: if false;
@@ -613,7 +680,9 @@ service cloud.firestore {
             == request.time
 
           && !('completedAt'
-            in request.resource.data);
+            in request.resource.data)
+          && request.resource.data.currentStep == 'welcome'
+          && request.resource.data.completedSteps.size() == 0;
 
         allow update: if isOwner(userId)
 
@@ -629,7 +698,23 @@ service cloud.firestore {
             == resource.data.version
 
           && request.resource.data.startedAt
-            == resource.data.startedAt;
+            == resource.data.startedAt
+
+          && request.resource.data.completedSteps.hasAll(
+            resource.data.completedSteps.removeAll(['schedule'])
+          )
+
+          && request.resource.data.completedSteps.toSet()
+            .difference(resource.data.completedSteps.toSet())
+            .hasOnly([resource.data.currentStep])
+
+          && (
+            !('completedAt' in request.resource.data)
+            || (
+              getAfter(/databases/$(database)/documents/users/$(userId)).data.onboardingStatus == 'completed'
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.onboardingVersion == 1
+            )
+          );
 
         allow delete: if false;
       }

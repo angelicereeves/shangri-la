@@ -25,7 +25,7 @@ import { auth } from "@/lib/firebase/client";
 
 import {
   updateUserTheme,
-  updateAppearancePreferences,
+  updateReducedMotionPreference,
 } from "@/services/preferencesService";
 
 import type {
@@ -249,16 +249,7 @@ export function ThemeProvider({
       setSaving(true);
 
       try {
-        await updateAppearancePreferences(
-          uid,
-          {
-            ...preferences.appearance,
-            theme: normalizeTheme(
-              preferences.appearance.theme
-            ),
-            reducedMotion: enabled,
-          }
-        );
+        await updateReducedMotionPreference(uid, enabled);
 
         if (auth.currentUser?.uid === uid) {
           await refreshPreferences();

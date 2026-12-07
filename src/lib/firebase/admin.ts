@@ -41,6 +41,10 @@ function initializeFirebaseAdmin() {
     });
   }
 
+  if (process.env.NODE_ENV === "development") {
+    throw new Error("Development requires both Firebase emulators for server operations.");
+  }
+
   const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
 
   if (!projectId) {

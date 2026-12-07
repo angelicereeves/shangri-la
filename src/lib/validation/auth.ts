@@ -5,6 +5,8 @@ import {
   emailSchema,
 } from "./user";
 
+const authEmailSchema = emailSchema.toLowerCase();
+
 export const passwordSchema = z
   .string()
   .min(
@@ -18,7 +20,7 @@ export const passwordSchema = z
 
 export const registerSchema = z.object({
   displayName: displayNameSchema,
-  email: emailSchema,
+  email: authEmailSchema,
   password: passwordSchema,
 });
 
@@ -36,15 +38,16 @@ export const registerFormSchema = registerSchema
   );
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  email: authEmailSchema,
 
   password: z
     .string()
-    .min(1, "Please enter your password."),
+    .min(1, "Please enter your password.")
+    .max(4096, "Your password is too long."),
 });
 
 export const resetPasswordSchema = z.object({
-  email: emailSchema,
+  email: authEmailSchema,
 });
 
 export type RegisterFormValues = z.infer<
