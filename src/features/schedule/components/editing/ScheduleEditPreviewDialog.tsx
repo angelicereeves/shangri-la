@@ -904,7 +904,9 @@ export default function ScheduleEditPreviewDialog({
               {workflow.error && (
                 <PreviewErrorState
                   message={
-                    workflow.error
+                    [workflow.error, workflow.synchronizationWarning?.message]
+                      .filter(Boolean)
+                      .join("\n")
                   }
                   requiresNewPreview={
                     workflow.requiresNewPreview

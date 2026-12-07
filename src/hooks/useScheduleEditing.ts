@@ -697,6 +697,21 @@ export function useScheduleEditing():
             preview: null,
             error: normalizeScheduleError(error),
           }));
+
+          try {
+            await refreshEditedDate(dateKey);
+          } catch (refreshError) {
+            if (canCommit()) {
+              setState((previous) => ({
+                ...previous,
+                synchronizationWarning: {
+                  ...normalizeScheduleError(refreshError),
+                  message:
+                    "The change was rejected and the schedule could not be refreshed. Use Refresh schedule to try again.",
+                },
+              }));
+            }
+          }
         }
 
         throw error;

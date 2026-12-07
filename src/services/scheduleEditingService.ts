@@ -43,6 +43,7 @@ import {
 import {
   assertScheduleEditVersionsMatch,
   assertScheduleEditPreviewFresh,
+  rethrowScheduleEditCommitError,
   throwScheduleEditConflict,
 } from "@/features/schedule/utils/scheduleEditConflicts";
 
@@ -739,5 +740,9 @@ export async function applyDateSpecificScheduleEdit(
         changed: true,
       };
     }
+  ).catch((error: unknown) =>
+    rethrowScheduleEditCommitError(error, () =>
+      verifyDateSpecificScheduleEditPreview(validatedUid, stableInput)
+    )
   );
 }

@@ -1410,6 +1410,37 @@ service cloud.firestore {
     // increment the structural revision.
     // ========================================
 
+    function scheduleActivityPrefixMatches(previous, next, length) {
+      return length <= previous.size()
+        && previous[0:length] == next[0:length];
+    }
+
+    // Each progress write updates one occurrence. Find the first differing
+    // row in at most six prefix checks (daily records have at most 50 rows).
+    // Require a progress-only difference there and an unchanged suffix.
+    function scheduleSingleActivityProgressChanged(previous, next) {
+      let p32 = scheduleActivityPrefixMatches(previous, next, 32) ? 32 : 0;
+      let p16 = scheduleActivityPrefixMatches(previous, next, p32 + 16) ? p32 + 16 : p32;
+      let p8 = scheduleActivityPrefixMatches(previous, next, p16 + 8) ? p16 + 8 : p16;
+      let p4 = scheduleActivityPrefixMatches(previous, next, p8 + 4) ? p8 + 4 : p8;
+      let p2 = scheduleActivityPrefixMatches(previous, next, p4 + 2) ? p4 + 2 : p4;
+      let i = scheduleActivityPrefixMatches(previous, next, p2 + 1) ? p2 + 1 : p2;
+      let size = previous.size();
+
+      return i < size
+        && next[i].diff(previous[i]).affectedKeys().hasOnly(['progress'])
+        && next[i].progress.occurrenceId == previous[i].progress.occurrenceId
+        && (i + 1 == size || previous[i + 1:size] == next[i + 1:size]);
+    }
+
+    function scheduleProgressActivitiesUnchanged(previous, next) {
+      return previous == next
+        || (
+          previous.size() == next.size()
+          && scheduleSingleActivityProgressChanged(previous, next)
+        );
+    }
+
     function scheduleValidProgressUpdate(
       previous,
       next
@@ -1423,8 +1454,10 @@ service cloud.firestore {
           'finalizedAt'
         ])
 
-        && next.activities.size()
-          == previous.activities.size();
+        && scheduleProgressActivitiesUnchanged(
+          previous.activities,
+          next.activities
+        );
     }
 
     // ========================================
