@@ -68,6 +68,7 @@ import {
 import {
   assertScheduleEditVersionsMatch,
   assertScheduleEditPreviewFresh,
+  rethrowScheduleEditCommitError,
   assertScheduleEditConfirmations,
   throwScheduleEditConflict,
 } from "@/features/schedule/utils/scheduleEditConflicts";
@@ -1292,5 +1293,9 @@ export async function applyRecurringScheduleEdit(
         changed: true,
       };
     }
+  ).catch((error: unknown) =>
+    rethrowScheduleEditCommitError(error, () =>
+      verifyRecurringScheduleEditPreview(validatedUid, stableInput)
+    )
   );
 }

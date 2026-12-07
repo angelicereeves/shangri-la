@@ -57,6 +57,31 @@ export function isScheduleEditConflictError(
   );
 }
 
+// A competing commit can be rejected by rules before Firestore retries the
+// transaction. Recheck the preview once to distinguish a conflict from a
+// genuine permissions failure.
+export async function rethrowScheduleEditCommitError(
+  error: unknown,
+  recheckPreview: () => Promise<unknown>
+): Promise<never> {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error.code === "permission-denied" || error.code === "firestore/permission-denied")
+  ) {
+    try {
+      await recheckPreview();
+    } catch (recheckError) {
+      if (isScheduleEditConflictError(recheckError)) {
+        throw recheckError;
+      }
+    }
+  }
+
+  throw error;
+}
+
 /* =========================================================
    Create a conflict
 ========================================================= */
