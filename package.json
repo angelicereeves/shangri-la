@@ -45,6 +45,7 @@
     "vitest": "^3.2.4"
   },
   "overrides": {
-    "@grpc/grpc-js": "1.14.7"
+    "@grpc/grpc-js": "1.14.7",
+    "websocket-driver": "0.8.3"
   }
 }
