@@ -249,7 +249,7 @@ export function validateGoalProgressRecordRevisionIdentity(
  * Object identity and property insertion order do not
  * affect equality.
  */
-function areGoalProgressOperationsEqual(
+export function areGoalProgressOperationsEqual(
   first: Readonly<GoalProgressOperation>,
   second: Readonly<GoalProgressOperation>,
 ): boolean {
