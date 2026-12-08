@@ -19,10 +19,12 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-  createUnavailableGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createInvalidExactGoalProgress,
+  createUnavailableExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
    Constants
@@ -52,10 +54,10 @@ const TOTAL_MILESTONE_WEIGHT = 10_000;
  *
  * Neither configuration nor measurement state is mutated.
  */
-export function calculateGoalMilestoneProgress(
+export function calculateGoalMilestoneExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
+): GoalExactProgressResult {
   /* -------------------------------------------------------
      Configuration validation
      ------------------------------------------------------- */
@@ -66,7 +68,7 @@ export function calculateGoalMilestoneProgress(
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
@@ -81,7 +83,7 @@ export function calculateGoalMilestoneProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
@@ -100,7 +102,7 @@ export function calculateGoalMilestoneProgress(
     );
 
   if (!compatibility.compatible) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "incompatible_measurement",
     );
   }
@@ -116,7 +118,7 @@ export function calculateGoalMilestoneProgress(
      ------------------------------------------------------- */
 
   if (applicableMilestoneCount === 0) {
-    return createUnavailableGoalProgress(
+    return createUnavailableExactGoalProgress(
       "no_applicable_milestones",
     );
   }
@@ -153,7 +155,7 @@ export function calculateGoalMilestoneProgress(
        * non-null assertion.
        */
       if (completedWeight === null) {
-        return createInvalidGoalProgress(
+        return createInvalidExactGoalProgress(
           "integrity_error",
         );
       }
@@ -172,7 +174,7 @@ export function calculateGoalMilestoneProgress(
     );
 
   if (ratioResult.status === "error") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       ratioResult.errorCode === "arithmetic_overflow"
         ? "arithmetic_overflow"
         : "integrity_error",
@@ -183,9 +185,29 @@ export function calculateGoalMilestoneProgress(
      Standardized progress result
      ------------------------------------------------------- */
 
-  return createGoalProgressFromExactRatio({
-    ratio: ratioResult.value,
+  return createAvailableExactGoalProgress(
+    ratioResult.value,
     targetReached,
-    targetExceeded: false,
-  });
+    false,
+  );
+}
+
+/* =========================================================
+   Public progress calculation
+   ========================================================= */
+
+/**
+ * Converts exact measurement progress into the
+ * standardized public result.
+ */
+export function calculateGoalMilestoneProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalMilestoneExactProgress(
+      configurationInput,
+      stateInput,
+    ),
+  );
 }

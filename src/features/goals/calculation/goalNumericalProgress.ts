@@ -24,9 +24,11 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createInvalidExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
    Internal numerical calculation
@@ -35,7 +37,7 @@ import {
 function calculateValidatedNumericalProgress(
   configuration: DirectionalNumericalMeasurementConfig,
   state: DirectionalNumericalMeasurementState,
-): GoalProgressResult {
+): GoalExactProgressResult {
   const current = BigInt(state.currentValue);
   const target = BigInt(configuration.target);
 
@@ -87,18 +89,18 @@ function calculateValidatedNumericalProgress(
   );
 
   if (ratio.status === "error") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       ratio.errorCode === "arithmetic_overflow"
         ? "arithmetic_overflow"
         : "integrity_error",
     );
   }
 
-  return createGoalProgressFromExactRatio({
-    ratio: ratio.value,
+  return createAvailableExactGoalProgress(
+    ratio.value,
     targetReached,
     targetExceeded,
-  });
+  );
 }
 
 /* =========================================================
@@ -122,17 +124,17 @@ function calculateValidatedNumericalProgress(
  * Maintain-range measurements require a separate
  * observation-based assessment calculation.
  */
-export function calculateGoalNumericalProgress(
+export function calculateGoalNumericalExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
+): GoalExactProgressResult {
   const configurationResult =
     directionalNumericalMeasurementConfigSchema.safeParse(
       configurationInput,
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
@@ -143,7 +145,7 @@ export function calculateGoalNumericalProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
@@ -161,7 +163,7 @@ export function calculateGoalNumericalProgress(
     );
 
   if (!compatibility.compatible) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "incompatible_measurement",
     );
   }
@@ -169,5 +171,25 @@ export function calculateGoalNumericalProgress(
   return calculateValidatedNumericalProgress(
     configuration,
     state,
+  );
+}
+
+/* =========================================================
+   Public progress calculation
+   ========================================================= */
+
+/**
+ * Converts exact measurement progress into the
+ * standardized public result.
+ */
+export function calculateGoalNumericalProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalNumericalExactProgress(
+      configurationInput,
+      stateInput,
+    ),
   );
 }

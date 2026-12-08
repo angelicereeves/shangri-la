@@ -15,9 +15,11 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createInvalidExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
    Percentage measurement constants
@@ -49,17 +51,17 @@ const COMPLETE_BASIS_POINTS = 10_000;
  * - No mutation of caller-supplied objects.
  * - No persistence or lifecycle changes.
  */
-export function calculateGoalPercentageProgress(
+export function calculateGoalPercentageExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
+): GoalExactProgressResult {
   const configurationResult =
     percentageMeasurementConfigSchema.safeParse(
       configurationInput,
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
@@ -70,7 +72,7 @@ export function calculateGoalPercentageProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
@@ -83,19 +85,36 @@ export function calculateGoalPercentageProgress(
   );
 
   if (ratio.status === "error") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       ratio.errorCode === "arithmetic_overflow"
         ? "arithmetic_overflow"
         : "integrity_error",
     );
   }
 
-  return createGoalProgressFromExactRatio({
-    ratio: ratio.value,
+  return createAvailableExactGoalProgress(
+    ratio.value,
+    currentPercentage === COMPLETE_BASIS_POINTS,
+    false,
+  );
+}
 
-    targetReached:
-      currentPercentage === COMPLETE_BASIS_POINTS,
+/* =========================================================
+   Public progress calculation
+   ========================================================= */
 
-    targetExceeded: false,
-  });
+/**
+ * Converts exact measurement progress into the
+ * standardized public result.
+ */
+export function calculateGoalPercentageProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalPercentageExactProgress(
+      configurationInput,
+      stateInput,
+    ),
+  );
 }
