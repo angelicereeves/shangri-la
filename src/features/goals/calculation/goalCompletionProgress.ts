@@ -16,37 +16,31 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createInvalidExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
-   Completion progress calculation
+   Exact completion progress
    ========================================================= */
 
 /**
- * Calculates progress for a binary completion measurement.
- *
- * Guarantees:
- *
- * - Runtime validation of configuration and state.
- * - Exact zero or complete progress.
- * - Achievement derived directly from completion state.
- * - No overachievement.
- * - No mutation of caller-supplied objects.
- * - No persistence or lifecycle changes.
+ * Calculates exact binary completion progress without
+ * modifying measurement state or goal lifecycle.
  */
-export function calculateGoalCompletionProgress(
+export function calculateGoalCompletionExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
+): GoalExactProgressResult {
   const configurationResult =
     completionMeasurementConfigSchema.safeParse(
       configurationInput,
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
@@ -57,20 +51,36 @@ export function calculateGoalCompletionProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
 
   const { isComplete } = stateResult.data;
 
-  return createGoalProgressFromExactRatio({
-    ratio: isComplete
+  return createAvailableExactGoalProgress(
+    isComplete
       ? GOAL_ONE_RATIO
       : GOAL_ZERO_RATIO,
 
-    targetReached: isComplete,
+    isComplete,
 
-    targetExceeded: false,
-  });
+    false,
+  );
+}
+
+/* =========================================================
+   Public completion progress
+   ========================================================= */
+
+export function calculateGoalCompletionProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalCompletionExactProgress(
+      configurationInput,
+      stateInput,
+    ),
+  );
 }

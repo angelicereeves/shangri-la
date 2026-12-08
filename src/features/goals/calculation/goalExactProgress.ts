@@ -34,6 +34,22 @@ export type GoalExactProgressResult =
       readonly errorCode: GoalProgressErrorCode;
     };
 
+/**
+ * Exact progress that may contain meaningful measurement
+ * information without a directional progress ratio.
+ *
+ * The original strict result remains available for
+ * calculators that guarantee a numerical ratio.
+ */
+export type GoalGeneralExactProgressResult =
+  | GoalExactProgressResult
+  | {
+      readonly status: "available";
+      readonly ratio: null;
+      readonly targetReached: boolean | null;
+      readonly targetExceeded: boolean | null;
+    };
+
 /* =========================================================
    Internal result construction
    ========================================================= */
@@ -46,6 +62,18 @@ export function createAvailableExactGoalProgress(
   return {
     status: "available",
     ratio,
+    targetReached,
+    targetExceeded,
+  };
+}
+
+export function createNonDirectionalExactGoalProgress(
+  targetReached: boolean | null,
+  targetExceeded: boolean | null,
+): GoalGeneralExactProgressResult {
+  return {
+    status: "available",
+    ratio: null,
     targetReached,
     targetExceeded,
   };
@@ -81,7 +109,7 @@ export function createInvalidExactGoalProgress(
  * boundary.
  */
 export function toPublicGoalProgress(
-  result: GoalExactProgressResult,
+  result: GoalGeneralExactProgressResult,
 ): GoalProgressResult {
   switch (result.status) {
     case "available":

@@ -34,10 +34,12 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-  createUnavailableGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createInvalidExactGoalProgress,
+  createUnavailableExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
    Constants
@@ -51,8 +53,8 @@ const TOTAL_COMPONENT_WEIGHT = 10_000;
 
 function arithmeticFailure(
   errorCode: string,
-): GoalProgressResult {
-  return createInvalidGoalProgress(
+): GoalExactProgressResult {
+  return createInvalidExactGoalProgress(
     errorCode === "arithmetic_overflow"
       ? "arithmetic_overflow"
       : "integrity_error",
@@ -80,10 +82,10 @@ function arithmeticFailure(
  * - No mutation of caller-supplied objects.
  * - No persistence or lifecycle changes.
  */
-export function calculateGoalHybridProgress(
+export function calculateGoalHybridExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
+): GoalExactProgressResult {
   /* -------------------------------------------------------
      Configuration validation
      ------------------------------------------------------- */
@@ -94,7 +96,7 @@ export function calculateGoalHybridProgress(
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
@@ -109,7 +111,7 @@ export function calculateGoalHybridProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
@@ -128,7 +130,7 @@ export function calculateGoalHybridProgress(
     );
 
   if (!compatibility.compatible) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "incompatible_measurement",
     );
   }
@@ -144,13 +146,13 @@ export function calculateGoalHybridProgress(
     );
 
   if (milestoneProgress.status === "invalid") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       milestoneProgress.errorCode,
     );
   }
 
   if (milestoneProgress.status === "unavailable") {
-    return createUnavailableGoalProgress(
+    return createUnavailableExactGoalProgress(
       "missing_component",
     );
   }
@@ -171,13 +173,13 @@ export function calculateGoalHybridProgress(
         );
 
   if (secondaryProgress.status === "invalid") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       secondaryProgress.errorCode,
     );
   }
 
   if (secondaryProgress.status === "unavailable") {
-    return createUnavailableGoalProgress(
+    return createUnavailableExactGoalProgress(
       "missing_component",
     );
   }
@@ -284,9 +286,25 @@ export function calculateGoalHybridProgress(
      Standardized public result
      ------------------------------------------------------- */
 
-  return createGoalProgressFromExactRatio({
-    ratio: combinedProgress.value,
+  return createAvailableExactGoalProgress(
+    combinedProgress.value,
     targetReached,
-    targetExceeded: false,
-  });
+    false,
+  );
+}
+
+/* =========================================================
+   Public hybrid progress
+   ========================================================= */
+
+export function calculateGoalHybridProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalHybridExactProgress(
+      configurationInput,
+      stateInput,
+    ),
+  );
 }

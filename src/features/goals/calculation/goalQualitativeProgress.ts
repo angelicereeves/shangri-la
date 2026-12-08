@@ -15,59 +15,39 @@ import {
 } from "./goalRatio";
 
 import {
-  createGoalProgressFromExactRatio,
-  createInvalidGoalProgress,
-  createUnavailableGoalProgress,
-} from "./goalProgressResult";
+  createAvailableExactGoalProgress,
+  createNonDirectionalExactGoalProgress,
+  createInvalidExactGoalProgress,
+  createUnavailableExactGoalProgress,
+  toPublicGoalProgress,
+  type GoalGeneralExactProgressResult,
+} from "./goalExactProgress";
 
 /* =========================================================
-   Qualitative progress calculation
+   Exact qualitative progress
    ========================================================= */
 
 /**
- * Calculates progress for a qualitative measurement.
+ * Calculates qualitative progress while preserving
+ * nondirectional assessment semantics.
  *
- * Supported semantics:
- *
- * - Increasing directional assessments.
- * - Decreasing directional assessments.
- * - Equal initial and target assessments.
- * - Target assessments without an initial assessment.
- * - Assessments without a target.
- * - Measurements without a current assessment.
- *
- * Guarantees:
- *
- * - Runtime validation of configuration and state.
- * - Exact directional ratio arithmetic.
- * - Achievement independent of percentage rounding.
- * - No fabricated direction or baseline.
- * - No fabricated assessment dates.
- * - No mutation of caller-supplied objects.
- * - No persistence or lifecycle changes.
+ * No baseline, direction, percentage, or achievement
+ * target is fabricated when information is absent.
  */
-export function calculateGoalQualitativeProgress(
+export function calculateGoalQualitativeExactProgress(
   configurationInput: unknown,
   stateInput: unknown,
-): GoalProgressResult {
-  /* -----------------------------------------------------
-     Configuration validation
-     ----------------------------------------------------- */
-
+): GoalGeneralExactProgressResult {
   const configurationResult =
     qualitativeMeasurementConfigSchema.safeParse(
       configurationInput,
     );
 
   if (!configurationResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_configuration",
     );
   }
-
-  /* -----------------------------------------------------
-     Measurement state validation
-     ----------------------------------------------------- */
 
   const stateResult =
     qualitativeMeasurementStateSchema.safeParse(
@@ -75,7 +55,7 @@ export function calculateGoalQualitativeProgress(
     );
 
   if (!stateResult.success) {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       "invalid_measurement_state",
     );
   }
@@ -89,51 +69,44 @@ export function calculateGoalQualitativeProgress(
     currentAssessment,
   } = stateResult.data;
 
-  /* -----------------------------------------------------
+  /* ---------------------------------------------------------
      Missing assessment
-     ----------------------------------------------------- */
+     --------------------------------------------------------- */
 
   if (currentAssessment === null) {
-    return createUnavailableGoalProgress(
+    return createUnavailableExactGoalProgress(
       "no_assessment",
     );
   }
 
-  /* -----------------------------------------------------
+  /* ---------------------------------------------------------
      Assessment without an achievement target
-     ----------------------------------------------------- */
+     --------------------------------------------------------- */
 
   if (targetAssessment === undefined) {
-    return createGoalProgressFromExactRatio({
-      ratio: null,
-
-      targetReached: null,
-
-      targetExceeded: null,
-    });
+    return createNonDirectionalExactGoalProgress(
+      null,
+      null,
+    );
   }
 
-  /* -----------------------------------------------------
+  /* ---------------------------------------------------------
      Nondirectional target matching
-     ----------------------------------------------------- */
+     --------------------------------------------------------- */
 
   if (
     initialAssessment === undefined ||
     initialAssessment === targetAssessment
   ) {
-    return createGoalProgressFromExactRatio({
-      ratio: null,
-
-      targetReached:
-        currentAssessment === targetAssessment,
-
-      targetExceeded: false,
-    });
+    return createNonDirectionalExactGoalProgress(
+      currentAssessment === targetAssessment,
+      false,
+    );
   }
 
-  /* -----------------------------------------------------
+  /* ---------------------------------------------------------
      Directional assessment calculation
-     ----------------------------------------------------- */
+     --------------------------------------------------------- */
 
   const isIncreasing =
     targetAssessment > initialAssessment;
@@ -154,32 +127,38 @@ export function calculateGoalQualitativeProgress(
     ? currentAssessment > targetAssessment
     : currentAssessment < targetAssessment;
 
-  /* -----------------------------------------------------
-     Exact ratio construction
-     ----------------------------------------------------- */
-
   const ratio = createGoalExactRatioFromIntegers(
     numerator,
     denominator,
   );
 
   if (ratio.status === "error") {
-    return createInvalidGoalProgress(
+    return createInvalidExactGoalProgress(
       ratio.errorCode === "arithmetic_overflow"
         ? "arithmetic_overflow"
         : "integrity_error",
     );
   }
 
-  /* -----------------------------------------------------
-     Public progress result
-     ----------------------------------------------------- */
-
-  return createGoalProgressFromExactRatio({
-    ratio: ratio.value,
-
+  return createAvailableExactGoalProgress(
+    ratio.value,
     targetReached,
-
     targetExceeded,
-  });
+  );
+}
+
+/* =========================================================
+   Public qualitative progress
+   ========================================================= */
+
+export function calculateGoalQualitativeProgress(
+  configurationInput: unknown,
+  stateInput: unknown,
+): GoalProgressResult {
+  return toPublicGoalProgress(
+    calculateGoalQualitativeExactProgress(
+      configurationInput,
+      stateInput,
+    ),
+  );
 }
