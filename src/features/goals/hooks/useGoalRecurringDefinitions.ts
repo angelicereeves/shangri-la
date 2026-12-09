@@ -42,7 +42,7 @@ export function useGoalRecurringDefinitions(
     [uid],
   );
 
-  const query = useGoalQuery(scopeKey, loader);
+  const query = useGoalQuery(scopeKey, loader, { keepDataOnRefresh: true });
 
   const mutation = useGoalMutation(
     scopeKey,

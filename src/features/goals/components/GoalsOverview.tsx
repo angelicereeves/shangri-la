@@ -18,6 +18,7 @@ import {
 interface GoalsOverviewProps {
   goals: Goal[];
   summary: GoalCollectionSummary;
+  categoryNames: ReadonlyMap<string, { name: string }>;
   onCreate?: () => void;
   onOpen?: (goal: Goal) => void;
   onFavorite: (goal: Goal) => void;
@@ -28,6 +29,7 @@ interface GoalsOverviewProps {
 export default function GoalsOverview({
   goals,
   summary,
+  categoryNames,
   onCreate,
   onOpen,
   onFavorite,
@@ -51,6 +53,7 @@ export default function GoalsOverview({
           <GoalCard
             key={goal.id}
             goal={goal}
+            categoryName={categoryNames.get(goal.associations.categoryId ?? "")?.name}
             onOpen={onOpen}
             onFavorite={onFavorite}
             onPin={onPin}

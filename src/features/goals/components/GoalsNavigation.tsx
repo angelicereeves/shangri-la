@@ -4,6 +4,7 @@ import {
   History,
   ChartNoAxesCombined,
   Layers,
+  Repeat,
 } from "lucide-react";
 
 export type GoalsView =
@@ -11,7 +12,8 @@ export type GoalsView =
   | "manage"
   | "history"
   | "statistics"
-  | "organization";
+  | "organization"
+  | "recurring";
 
 interface GoalsNavigationProps {
   activeView: GoalsView;
@@ -35,6 +37,11 @@ const navigation = [
     icon: Layers,
   },
   {
+    id: "recurring",
+    label: "Recurring",
+    icon: Repeat,
+  },
+  {
     id: "history",
     label: "History",
     icon: History,
@@ -53,7 +60,7 @@ export default function GoalsNavigation({
   return (
     <nav
       aria-label="Goals views"
-      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/10 bg-primary/5 p-2 lg:grid-cols-5"
+      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/10 bg-primary/5 p-2 sm:grid-cols-3 xl:grid-cols-6"
     >
       {navigation.map(({ id, label, icon: Icon }) => {
         const active = activeView === id;

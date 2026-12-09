@@ -1,4 +1,5 @@
 import type { Goal } from "@/types/goals";
+import GoalAssociationSummary from "./GoalAssociationSummary";
 
 import {
   Target,
@@ -197,6 +198,8 @@ export default function GoalDetailOverview({
               </div>
             ))}
           </dl>
+
+          <GoalAssociationSummary goal={goal} />
 
           {goal.associations.tags.length > 0 && (
             <div className="mt-4 border-t border-primary/10 pt-4">

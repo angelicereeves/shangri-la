@@ -12,11 +12,14 @@ import {
 import type { Goal } from "@/types/goals";
 
 import { useAuth } from "@/hooks/useAuth";
+import { useRegionalClock } from "@/hooks/useRegionalClock";
+import { useNavigationGuard } from "@/hooks/useNavigationGuard";
 
 import FeatureGate from "@/components/shared/FeatureGate";
 import LoadingScreen from "@/components/shared/LoadingScreen";
 
 import { useGoalsWorkspace } from "../hooks";
+import { useGoalCategories } from "../hooks/useGoalOrganization";
 
 import GoalsHeader from "./GoalsHeader";
 import GoalsNavigation, {
@@ -27,6 +30,7 @@ import GoalsHistory from "./GoalsHistory";
 import GoalsStatistics from "./GoalsStatistics";
 import GoalsManage from "./GoalsManage";
 import GoalOrganizationWorkspace from "./GoalOrganizationWorkspace";
+import GoalRecurringWorkspace from "./GoalRecurringWorkspace";
 import GoalCreateForm from "./GoalCreateForm";
 import GoalEditForm from "./GoalEditForm";
 import GoalLifecycleDialog from "./GoalLifecycleDialog";
@@ -48,9 +52,18 @@ interface LifecycleState {
 function AuthenticatedGoalsWorkspace() {
   const workspace = useGoalsWorkspace();
   const router = useRouter();
+  const { dateKey } = useRegionalClock();
+  const { requestNavigation } = useNavigationGuard();
+  const nextOrder = workspace.allGoals.reduce(
+    (maximum, goal) => Math.max(maximum, goal.order),
+    -1,
+  ) + 1;
 
   const [activeView, setActiveView] =
     useState<GoalsView>("overview");
+  const categories = useGoalCategories(
+    activeView === "overview" || activeView === "manage",
+  );
 
   const [form, setForm] =
     useState<GoalFormState>(null);
@@ -87,13 +100,7 @@ function AuthenticatedGoalsWorkspace() {
   }
 
   async function handleCreate(input: unknown) {
-    const order = workspace.allGoals.reduce(
-      (maximum, goal) =>
-        Math.max(maximum, goal.order),
-      -1,
-    ) + 1;
-
-    const result = await workspace.create(input, order);
+    const result = await workspace.create(input, nextOrder);
 
     if (result.status !== "success") {
       return false;
@@ -216,14 +223,21 @@ function AuthenticatedGoalsWorkspace() {
   return (
     <div className="min-w-0 space-y-6">
       <GoalsHeader
-        onCreate={createHandler}
-        onRefresh={workspace.refresh}
+        onCreate={createHandler && (() => void requestNavigation(createHandler))}
+        onRefresh={() => {
+          workspace.refresh();
+          categories.refresh();
+        }}
         busy={workspace.isBusy}
       />
 
       <GoalsNavigation
         activeView={activeView}
-        onChange={setActiveView}
+        onChange={(view) => {
+          if (view !== activeView) {
+            void requestNavigation(() => setActiveView(view));
+          }
+        }}
       />
 
       {workspace.mutationError && !lifecycle && (
@@ -247,6 +261,16 @@ function AuthenticatedGoalsWorkspace() {
 
       {activeView === "organization" ? (
         <GoalOrganizationWorkspace />
+      ) : activeView === "recurring" ? (
+        dateKey === null ? (
+          <p role="status" className="text-sm text-muted">Loading regional date…</p>
+        ) : (
+          <GoalRecurringWorkspace
+            today={dateKey}
+            nextOrder={workspace.isReady ? nextOrder : null}
+            onGoalGenerated={workspace.refresh}
+          />
+        )
       ) : workspace.loading ? (
         <div
           role="status"
@@ -286,6 +310,7 @@ function AuthenticatedGoalsWorkspace() {
             <GoalsOverview
               goals={workspace.goals}
               summary={workspace.summary}
+              categoryNames={categories.entitiesById}
               onOpen={openGoal}
               onCreate={createHandler}
               busy={workspace.isBusy}
@@ -297,6 +322,7 @@ function AuthenticatedGoalsWorkspace() {
           {activeView === "manage" && (
             <GoalsManage
               goals={workspace.allGoals}
+              categories={categories}
               busy={workspace.isBusy}
               onCreate={createHandler}
               onEdit={openEditForm}

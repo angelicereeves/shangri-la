@@ -64,12 +64,13 @@ export function useGoalPersonalWriting<
     [uid, goalId, kind],
   );
 
-  const query = useGoalQuery(scopeKey, loader);
+  const query = useGoalQuery(scopeKey, loader, { keepDataOnRefresh: true });
+  const refresh = query.refresh;
 
   const refreshAfterMutation = useCallback(() => {
-    query.refresh();
+    refresh();
     onParentChanged();
-  }, [query.refresh, onParentChanged]);
+  }, [refresh, onParentChanged]);
 
   const mutation = useGoalMutation(
     scopeKey,

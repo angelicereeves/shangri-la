@@ -20,7 +20,7 @@ import {
 import type { Goal } from "@/types/goals";
 
 import GoalCard from "./GoalCard";
-import { useGoalCategories } from "../hooks/useGoalOrganization";
+import type { useGoalCategories } from "../hooks/useGoalOrganization";
 
 import {
   goalInputClass,
@@ -48,6 +48,8 @@ import {
 
 interface GoalsManageProps {
   goals: Goal[];
+  categories: Pick<ReturnType<typeof useGoalCategories>,
+    "allEntities" | "entitiesById" | "loading" | "error" | "refresh">;
   busy: boolean;
   onCreate?: () => void;
   onOpen?: (goal: Goal) => void;
@@ -64,6 +66,7 @@ const PAGE_SIZE = 12;
 
 export default function GoalsManage({
   goals,
+  categories,
   busy,
   onCreate,
   onOpen,
@@ -72,8 +75,6 @@ export default function GoalsManage({
   onPin,
   onAction,
 }: GoalsManageProps) {
-  const categories = useGoalCategories();
-
   const [filters, setFilters] =
     useState<GoalFilters>(initialGoalFilters);
 
@@ -489,6 +490,9 @@ export default function GoalsManage({
           {visible.map((goal) => {
             const progress = getGoalDisplayProgress(goal);
             const archived = goal.archivedAt !== undefined;
+            const categoryName = categories.entitiesById.get(
+              goal.associations.categoryId ?? "",
+            )?.name;
 
             return (
               <div
@@ -498,6 +502,7 @@ export default function GoalsManage({
                 {layout === "grid" ? (
                   <GoalCard
                     goal={goal}
+                    categoryName={categoryName}
                     onOpen={onOpen}
                     onFavorite={onFavorite}
                     onPin={onPin}
@@ -521,6 +526,9 @@ export default function GoalsManage({
                         {" · "}
                         {goalMeasurementLabels[goal.measurement.type]}
                       </p>
+                      {categoryName && (
+                        <p className="mt-1 break-words text-xs text-muted">{categoryName}</p>
+                      )}
                     </div>
 
                     <span className="text-sm font-semibold tabular-nums text-primary">

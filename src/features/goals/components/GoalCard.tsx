@@ -20,6 +20,7 @@ import {
 
 interface GoalCardProps {
   goal: Goal;
+  categoryName?: string;
   onOpen?: (goal: Goal) => void;
   onFavorite?: (goal: Goal) => void;
   onPin?: (goal: Goal) => void;
@@ -28,6 +29,7 @@ interface GoalCardProps {
 
 export default function GoalCard({
   goal,
+  categoryName,
   onOpen,
   onFavorite,
   onPin,
@@ -104,6 +106,12 @@ export default function GoalCard({
         <span className="rounded-full border border-primary/15 px-2.5 py-1 text-xs text-muted">
           {goalMeasurementLabels[goal.measurement.type]}
         </span>
+
+        {categoryName && (
+          <span className="max-w-full break-words rounded-full border border-primary/15 px-2.5 py-1 text-xs text-muted">
+            {categoryName}
+          </span>
+        )}
 
         {goal.priority !== undefined && (
           <span className="rounded-full border border-primary/15 px-2.5 py-1 text-xs capitalize text-muted">
