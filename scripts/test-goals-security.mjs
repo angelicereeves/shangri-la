@@ -41,15 +41,16 @@ import {
 ========================================================= */
 
 const PROJECT_ID = "demo-shangri-la";
-const AUTH_URL = "http://127.0.0.1:9099";
 const FIRESTORE_HOST = "127.0.0.1";
-const FIRESTORE_PORT = 8085;
+const AUTH_PORT = Number(process.env.GOALS_TEST_AUTH_PORT ?? 9099);
+const FIRESTORE_PORT = Number(process.env.GOALS_TEST_FIRESTORE_PORT ?? 8085);
+const AUTH_URL = `http://${FIRESTORE_HOST}:${AUTH_PORT}`;
 
 process.env.FIRESTORE_EMULATOR_HOST =
   `${FIRESTORE_HOST}:${FIRESTORE_PORT}`;
 
 process.env.FIREBASE_AUTH_EMULATOR_HOST =
-  "127.0.0.1:9099";
+  `${FIRESTORE_HOST}:${AUTH_PORT}`;
 
 const runId = randomUUID();
 
@@ -212,12 +213,29 @@ async function atomicWrite(db, writes) {
 
 function makeGoal(uid, id, overrides = {}) {
   const timestamp = now();
+  const dateKey = timestamp.slice(0, 10);
 
   return {
     id,
     userId: uid,
     title: "Security test goal",
     status: "active",
+    lifecycleDates: {
+      firstActivatedAt: timestamp,
+      firstActivationDateKey: dateKey,
+      statusChangedAt: timestamp,
+      statusChangedDateKey: dateKey,
+      activeSince: timestamp,
+    },
+    associations: {
+      visionIds: [],
+      valueIds: [],
+      aspirationIds: [],
+      tags: [],
+    },
+    isFavorite: false,
+    isPinned: false,
+    order: 0,
 
     measurement: {
       type: "completion",
@@ -520,6 +538,38 @@ async function runTests() {
     );
   });
 
+  await test("Unknown goal fields are denied", async () => {
+    const id = randomUUID();
+    await expectDenied(() =>
+      setDoc(
+        goalRef(owner.db, uid, id),
+        makeGoal(uid, id, { unexpectedField: true }),
+      ),
+    );
+  });
+
+  await test("Malformed goal associations are denied", async () => {
+    const id = randomUUID();
+    const goal = makeGoal(uid, id);
+    await expectDenied(() =>
+      setDoc(goalRef(owner.db, uid, id), {
+        ...goal,
+        associations: { ...goal.associations, visionIds: {} },
+      }),
+    );
+  });
+
+  await test("A new category link must resolve in the owner's collection", async () => {
+    const id = randomUUID();
+    const goal = makeGoal(uid, id);
+    await expectDenied(() =>
+      setDoc(goalRef(owner.db, uid, id), {
+        ...goal,
+        associations: { ...goal.associations, categoryId: randomUUID() },
+      }),
+    );
+  });
+
   /* -----------------------------------------------------
      Root updates
   ----------------------------------------------------- */
@@ -531,6 +581,24 @@ async function runTests() {
       root,
       advanceGoal(goal, {
         title: "Updated goal",
+      }),
+    );
+  });
+
+  await test("A goal cannot transition back to not started", async () => {
+    const goal = await read(root);
+    const next = advanceGoal(goal, { status: "not_started" });
+    const lifecycleDates = { ...goal.lifecycleDates };
+    delete lifecycleDates.activeSince;
+    await expectDenied(() =>
+      setDoc(root, {
+        ...next,
+        historyVersion: goal.historyVersion + 1,
+        lifecycleDates: {
+          ...lifecycleDates,
+          statusChangedAt: next.updatedAt,
+          statusChangedDateKey: next.updatedAt.slice(0, 10),
+        },
       }),
     );
   });
@@ -1294,6 +1362,13 @@ async function runTests() {
           },
         ],
       ]),
+    );
+  });
+
+  await test("Archived goal content cannot be edited", async () => {
+    const goal = await read(root);
+    await expectDenied(() =>
+      setDoc(root, advanceGoal(goal, { title: "Changed while archived" })),
     );
   });
 

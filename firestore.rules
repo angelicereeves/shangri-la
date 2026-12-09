@@ -2629,8 +2629,83 @@ service cloud.firestore {
     // GOAL ROOT VALIDATION
     // ========================================
 
+    function goalValidAssociationShape(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'categoryId', 'visionIds', 'valueIds', 'aspirationIds', 'tags'
+        ])
+        && scheduleOptionalId(data, 'categoryId')
+        && data.visionIds is list && data.visionIds.size() <= 50
+        && data.valueIds is list && data.valueIds.size() <= 50
+        && data.aspirationIds is list && data.aspirationIds.size() <= 50
+        && data.tags is list && data.tags.size() <= 20;
+    }
+
+    function goalValidCategory(uid, categoryId) {
+      let category = getAfter(
+        /databases/$(database)/documents/users/$(uid)/goalCategories/$(categoryId)
+      ).data;
+
+      return category.id == categoryId
+        && category.userId == uid
+        && !('archivedAt' in category);
+    }
+
+    function goalValidCategoryChange(uid, previous, next) {
+      let categoryId = next.get('categoryId', null);
+
+      return categoryId == null
+        || categoryId == previous.get('categoryId', null)
+        || goalValidCategory(uid, categoryId);
+    }
+
+    function goalValidRootLifecycleUpdate(previous, next) {
+      return previous.status == next.status
+        ? previous.lifecycleDates == next.lifecycleDates
+        : !('archivedAt' in previous)
+          && !('archivedAt' in next)
+          && next.historyVersion == previous.historyVersion + 1
+          && next.lifecycleDates.statusChangedAt == next.updatedAt
+          && (
+            !('firstActivatedAt' in previous.lifecycleDates)
+            || (
+              next.lifecycleDates.firstActivatedAt ==
+                previous.lifecycleDates.firstActivatedAt
+              && next.lifecycleDates.firstActivationDateKey ==
+                previous.lifecycleDates.firstActivationDateKey
+            )
+          )
+          && (
+            (next.status == 'active' && previous.status in [
+              'not_started', 'paused', 'completed', 'abandoned'
+            ])
+            || (next.status == 'paused' && previous.status == 'active')
+            || (next.status in ['completed', 'abandoned']
+              && previous.status in ['not_started', 'active', 'paused'])
+          );
+    }
+
+    function goalValidRootArchivalUpdate(previous, next) {
+      return !('archivedAt' in previous) && !('archivedAt' in next)
+        || (
+          next.diff(previous).affectedKeys().hasOnly([
+            'archivedAt', 'updatedAt', 'version'
+          ])
+          && (!('archivedAt' in previous) || !('archivedAt' in next)
+            || next.archivedAt == previous.archivedAt)
+        );
+    }
+
     function goalValidRoot(data, uid, id) {
-      return goalValidIdentity(data, uid, id)
+      return data.keys().hasOnly([
+          'id', 'userId', 'version', 'createdAt', 'updatedAt', 'archivedAt',
+          'title', 'description', 'motivation', 'successCriteria', 'status',
+          'lifecycleDates', 'measurement', 'measurementProjection', 'planning',
+          'associations', 'priority', 'isFavorite', 'isPinned', 'order',
+          'configurationRevision', 'measurementRevision', 'planningRevision',
+          'structuralVersion', 'historyVersion'
+        ])
+        && goalValidIdentity(data, uid, id)
         && goalValidMutableDocument(data)
         && habitValidNonemptyText(data.title, 200)
         && data.status in [
@@ -2640,6 +2715,11 @@ service cloud.firestore {
           'completed',
           'abandoned'
         ]
+        && data.lifecycleDates is map
+        && (!('archivedAt' in data)
+          || (goalValidTimestamp(data.archivedAt)
+            && data.archivedAt >= data.createdAt
+            && data.archivedAt <= data.updatedAt))
         && data.measurement is map
         && data.planning is map
         && data.measurementProjection is map
@@ -2663,6 +2743,10 @@ service cloud.firestore {
 
     function goalValidRootUpdate(previous, next) {
       return goalValidMutableUpdate(previous, next)
+        && goalValidRootLifecycleUpdate(previous, next)
+        && goalValidRootArchivalUpdate(previous, next)
+        && (previous.associations == next.associations
+          || goalValidAssociationShape(next.associations))
         && goalValidCounterAdvance(
           previous.configurationRevision,
           next.configurationRevision
@@ -3603,14 +3687,20 @@ service cloud.firestore {
 
       allow create: if isOwner(uid)
         && goalValidRoot(request.resource.data, uid, goalId)
-        && goalValidRootCreation(request.resource.data);
+        && goalValidRootCreation(request.resource.data)
+        && goalValidAssociationShape(request.resource.data.associations)
+        && goalValidCategoryChange(uid, {}, request.resource.data.associations);
 
       allow update: if isOwner(uid)
         && goalValidRoot(request.resource.data, uid, goalId)
         && goalValidRootUpdate(
           resource.data,
           request.resource.data
-        );
+        )
+        && (resource.data.associations == request.resource.data.associations
+          || goalValidCategoryChange(
+            uid, resource.data.associations, request.resource.data.associations
+          ));
 
       allow delete: if false;
 
