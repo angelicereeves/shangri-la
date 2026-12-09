@@ -63,6 +63,13 @@ export interface GoalProgressRecalculationInput {
 
   readonly milestoneEvidence?: unknown;
 
+  /**
+   * Current structural version from the authoritative goal
+   * snapshot. Historical transitions retain their original
+   * structural version requirements.
+   */
+  readonly currentStructuralVersion?: number;
+
   readonly assessmentEvidence?: unknown;
 }
 
@@ -348,11 +355,27 @@ export function recalculateGoalProgress(
     const evidence =
       milestoneEvidence as GoalCurrentMilestoneEvidence;
 
+    const currentStructuralVersion =
+      input.currentStructuralVersion ??
+      measurementRevision.structuralVersion;
+
+    if (
+      !Number.isSafeInteger(currentStructuralVersion) ||
+      currentStructuralVersion <
+        measurementRevision.structuralVersion
+    ) {
+      return {
+        status: "error",
+        errorCode: "invalid_milestone_evidence",
+      };
+    }
+
     const structuralSource =
       validateGoalTransitionStructuralSource(
         measurementRevision,
-        measurementRevision.structuralVersion,
+        currentStructuralVersion,
         evidence.structuralRevision,
+        "current",
       );
 
     if (structuralSource.status === "error") {

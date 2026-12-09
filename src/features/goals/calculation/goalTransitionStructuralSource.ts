@@ -40,6 +40,10 @@ function structuralError(
  * Validates the structural snapshot referenced by a
  * derived measurement transition.
  *
+ * Historical mode requires the original structural version.
+ * Current mode permits a newer authoritative structural
+ * version while preserving exact allocation compatibility.
+ *
  * The caller remains responsible for establishing
  * historical authenticity and chronological consistency.
  */
@@ -47,6 +51,7 @@ export function validateGoalTransitionStructuralSource(
   destination: Readonly<GoalMeasurementRevision>,
   expectedStructuralVersion: number,
   structuralRevisionInput: unknown,
+  mode: "historical" | "current" = "historical",
 ): GoalTransitionStructuralSourceResult {
   if (structuralRevisionInput === undefined) {
     return structuralError(
@@ -82,8 +87,16 @@ export function validateGoalTransitionStructuralSource(
   if (
     source.structuralVersion !==
       expectedStructuralVersion ||
-    source.structuralVersion !==
-      destination.structuralVersion
+    (
+      mode === "historical" &&
+      source.structuralVersion !==
+        destination.structuralVersion
+    ) ||
+    (
+      mode === "current" &&
+      source.structuralVersion <
+        destination.structuralVersion
+    )
   ) {
     return structuralError(
       "structural_version_mismatch",
