@@ -6,7 +6,7 @@ The clean remote branch `feature/goals` and the starting point of `feature/goals
 
 - The default production build passed with demo Firebase public configuration. The default Vitest run passed 21,190 tests in 193 files, with 11 opt-in emulator cases skipped across two files.
 - TypeScript passed. ESLint reported one missing dependency warning in `useGoalPersonalWriting.ts`.
-- Firestore loaded the baseline rules. All 133 checks in the standalone security script and all seven opt-in Goals service integration tests passed. The baseline integration harness emitted a credential metadata warning when emulator variables were set only inside Vitest. Supplying the emulator addresses before starting Node eliminated it.
+- Firestore loaded the baseline rules. All 133 checks in the standalone security script and all seven opt-in Goals service integration tests passed. Some emulator runs emitted a credential metadata lookup warning from the Admin SDK. The emulator-backed assertions and cleanup completed.
 - npm emitted locked-dependency deprecation and install-script notices. The lockfile was used as supplied.
 
 ## Prioritized audit plan
@@ -27,6 +27,70 @@ The clean remote branch `feature/goals` and the starting point of `feature/goals
 Firestore now rejects unknown root keys, malformed association containers, new category links without an active category owned by the account, invalid lifecycle transitions, and content edits while archived. Existing category links can remain when the category is archived. The emulator's 1,000-expression ceiling ruled out adding full lifecycle-map validation to every root write. Shape checks on nested measurement and revision data and full reference validation for list associations still require review.
 
 Verified 138 standalone security checks and seven Goals integration tests, including the existing valid lifecycle, progress, revision and archival transactions.
+
+### Transaction and historical integrity
+
+- A weighting-mode change previously validated the candidate configuration against the old projection and failed before writing. The calculation now constructs the allocation from validated existing documents, then validates the updated configuration and projection together.
+- Cross-tab races can reach Firestore rules before the SDK reports a stale transaction. Goal edits, lifecycle changes, personal writing, weighting and recurring definition mutations now read the authoritative version after a transaction failure that could indicate a conflict. They report a conflict only when that read confirms a newer version.
+- Lifecycle transitions now require the matching immutable event in the same commit, using a version-derived event ID. Existing event IDs remain readable. The updated client and rules should be rolled out together because a client already open on the baseline writes lifecycle events under random IDs.
+- The rules reject new action references to missing, archived or unrelated milestone documents. A writing archive or restore cannot also edit the entry's content.
+- Emulator tests cover competing custom weights, a reflection racing with goal archival, optional-field clearing and archival round trips, and removal of an archived category link while the historical configuration still retains it.
+
+### Recurrence and organization
+
+- The Goals dashboard now mounts Recurring. Generation uses the regional date and the next Goals display order, and a goal-list refresh preserves the Recurring view.
+- Recurrence templates support measurement, description, associations and the initial status. New associations are validated during template mutations. Recurring definitions and existing occurrence goals retain independent histories.
+- Occurrence lookups now derive the ID from the validated period date. This repairs repeat generation, including the concurrent-generation recovery path. Firestore verifies calendar alignment, the generated goal's title, measurement and associations, bounded planning, and the atomic mapping. Integration tests exercise all five frequencies, definition revision races and deduplication.
+- Occurrence history reads ordered pages from Firestore. The maximum representable weekly period clips to December 31, 9999.
+- Overview and Manage share one category query for filtering and category labels. The detail screen retrieves only linked organization records.
+
+### Editor recovery
+
+Personal writing stays mounted when the same goal refreshes or a conflict triggers a reload. Refresh blocks writes until the current version is available, and successful writes preserve the selected writing tab, filters and page. The query regression tests cover a refresh failure, retry and account switching. The organization, personal writing and recurrence editors use the application's navigation guard for unsaved drafts.
+
+## Remaining work and merge decision
+
+The branch is a hardening increment. The following items still require verification or implementation and have no approved deferral.
+
+| Priority | Remaining issue | Register coverage |
+| --- | --- | --- |
+| High | Rules still accept shallow measurement and planning maps and do not require a matching immutable document for every root revision-counter advance. Several historical collections use random document IDs, so rules cannot look up each required revision by its counter. Broader write-shape validation must stay within Firestore's expression and document-access limits. | H03, H20, H26, H28, H32, H37 |
+| High | The API validates vision, value and aspiration links in transactions. Rules validate the association container and new category references, with no equivalent cross-document validation for every item in the three reference arrays. These arrays allow up to 50 references each and exceed the rules' document-access budget at full size. | H13, H20, H32, H37 |
+| High | Two competing weights and historical record loading are covered. Large weighting transactions, document and request size ceilings, repeated mode transitions and full replay after milestone lifecycle changes still need emulator coverage. | H01–H10 |
+| High | Organization reorder verifies the active collection before opening its transaction. A concurrent insertion can occur after that read. Concurrent creates can also choose the same order, with the current ID tie-breaker providing a stable display. Collection membership still needs an atomic concurrency mechanism. | H11–H14 |
+| Medium | Organization appearance inputs, keyboard workflows and large organization and association selectors need more UI coverage. Lists for organization, recurring definitions and personal writing still load whole collections. Occurrence history is paginated. | H15–H19, H22–H24, H29, H36 |
+| Medium | Check-ins still lack an editor workflow to link a measurement record. Writing recovery and field clearing are covered for reflections, with additional tests needed for check-ins, reviews and replay. | H25–H31 |
+| Medium | Add broader recurrence permission and provenance rejection cases, browser checks for pause, resume, archive and restore, and a decision on recurrence-specific activity events. | H32–H38 |
+
+The open high-priority items block merge readiness. The work is committed on the local hardening branch and attached to the chat. The Cloud workspace could read the repository, but GitHub rejected the push because the workspace has no usable credential. Both remote source branches remain at their original commits.
+
+## Verification results
+
+| Check | Result |
+| --- | --- |
+| TypeScript | Passed |
+| ESLint | Zero errors and zero warnings |
+| Full Vitest suite | 21,215 passed across 196 files, with both emulator suites enabled |
+| Goals service integration | 18 passed against the final rules |
+| Standalone Goals security checks | 176 passed |
+| Production build | Passed with demo public Firebase configuration |
+| Chromium smoke test | Passed recurring creation, duplicate generation, paginated history, the generated goal route, draft preservation through refresh and canceled navigation, and filter preservation after saving a reflection at mobile and desktop widths |
+
+The Chromium run used the same isolated emulators. The test registered a demo account and set its onboarding status in the emulator so that the smoke test focused on Goals. The dev server ran from a scratch copy with the two emulator port overrides.
+
+## Reproducing verification
+
+The repository's regular emulator scripts use Auth on 9099 and Firestore on 8085. With a fresh demo emulator running at those addresses, execute:
+
+```sh
+npm run typecheck
+npm run lint -- --max-warnings=0
+GOALS_EMULATOR_TESTS=1 SCHEDULE_EMULATOR_TESTS=1 npm test
+node scripts/test-goals-security.mjs
+npm run build
+```
+
+The build requires the public Firebase variables documented in `.env.example`. The emulator tests accept `GOALS_TEST_AUTH_PORT` and `GOALS_TEST_FIRESTORE_PORT` overrides. The Schedule emulator suite uses the corresponding `SCHEDULE_TEST_AUTH_PORT` and `SCHEDULE_TEST_FIRESTORE_PORT` variables.
 
 ## Baseline source inventory
 

@@ -1454,6 +1454,98 @@ async function runTests() {
   await test("Permanent goal deletion denied", async () => {
     await expectDenied(() => deleteDoc(root));
   });
+
+  const organizationExamples = {
+    goalCategories: { name: "Health" },
+    goalVisions: { title: "Future", statement: "Build a steady routine." },
+    goalValues: { name: "Care", meaning: "Make time for wellbeing." },
+    goalAspirations: { title: "Outdoor time" },
+  };
+
+  for (const [kind, fields] of Object.entries(organizationExamples)) {
+    const id = randomUUID();
+    const timestamp = now();
+    const organizationRef = (db) => track(doc(db, "users", uid, kind, id));
+    const item = {
+      ...fields, userId: uid, id, order: 0, version: 1,
+      createdAt: timestamp, updatedAt: timestamp,
+    };
+
+    await test(`${kind}: owner creation and read accepted`, async () => {
+      await setDoc(organizationRef(owner.db), item);
+      assert.equal((await read(organizationRef(owner.db))).id, id);
+    });
+
+    await test(`${kind}: anonymous and cross-account access denied`, async () => {
+      await expectDenied(() => getDocFromServer(organizationRef(anonymous.db)));
+      await expectDenied(() => getDocFromServer(organizationRef(outsider.db)));
+      await expectDenied(() => setDoc(organizationRef(outsider.db), {
+        ...item, version: 2, order: 1, updatedAt: now(),
+      }));
+    });
+
+    await test(`${kind}: invalid organization updates denied`, async () => {
+      await expectDenied(() => setDoc(organizationRef(owner.db), {
+        ...item, version: 3, updatedAt: now(),
+      }));
+      await expectDenied(() => setDoc(organizationRef(owner.db), {
+        ...item, version: 2, updatedAt: now(), unexpectedField: true,
+      }));
+      assert.equal((await read(organizationRef(owner.db))).version, 1);
+    });
+  }
+
+  const definitionId = randomUUID();
+  const definitionRef = (db) => track(doc(db, "users", uid, "goalRecurringDefinitions", definitionId));
+  const revisionRef = track(doc(definitionRef(owner.db), "revisions", "revision-1"));
+  const recordedAt = now();
+  const fixture = makeGoal(uid, goalId);
+  const recurringDefinition = {
+    id: definitionId,
+    userId: uid,
+    version: 1,
+    definitionRevision: 1,
+    createdAt: recordedAt,
+    updatedAt: recordedAt,
+    configuration: { frequency: "daily", startDateKey: dateKey(), enabled: true },
+    template: {
+      title: "Recurring activity",
+      measurement: fixture.measurement,
+      planning: fixture.planning,
+      associations: fixture.associations,
+      isFavorite: false,
+      isPinned: false,
+      startImmediately: false,
+    },
+  };
+
+  await test("Recurring definition and initial revision must be created together", async () => {
+    await expectDenied(() => setDoc(definitionRef(owner.db), recurringDefinition));
+    await atomicWrite(owner.db, [
+      [definitionRef(owner.db), recurringDefinition],
+      [revisionRef, {
+        id: "revision-1",
+        userId: uid,
+        definitionId,
+        definitionRevision: 1,
+        recordedAt,
+        configuration: recurringDefinition.configuration,
+        template: recurringDefinition.template,
+      }],
+    ]);
+    assert.equal((await read(definitionRef(owner.db))).definitionRevision, 1);
+  });
+
+  await test("Recurring definitions are isolated by account", async () => {
+    await expectDenied(() => getDocFromServer(definitionRef(anonymous.db)));
+    await expectDenied(() => getDocFromServer(definitionRef(outsider.db)));
+    await expectDenied(() => deleteDoc(definitionRef(outsider.db)));
+  });
+
+  await test("Recurring definition revisions are immutable", async () => {
+    await expectDenied(() => updateDoc(revisionRef, { recordedAt: now() }));
+    await expectDenied(() => deleteDoc(revisionRef));
+  });
 }
 
 /* =========================================================
