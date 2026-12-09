@@ -462,6 +462,10 @@ export const goalActivityEventSchema = z.object({
   milestoneId: goalEntityIdSchema.nullable().optional(),
   actionId: goalEntityIdSchema.optional(),
   recordId: goalEntityIdSchema.optional(),
+  reflectionId: goalEntityIdSchema.optional(),
+  checkInId: goalEntityIdSchema.optional(),
+  reviewId: goalEntityIdSchema.optional(),
+  progressRecordId: goalEntityIdSchema.optional(),
 });
 
 export type GoalActivityEvent = z.infer<

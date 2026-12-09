@@ -3,13 +3,15 @@ import {
   ListChecks,
   History,
   ChartNoAxesCombined,
+  Layers,
 } from "lucide-react";
 
 export type GoalsView =
   | "overview"
   | "manage"
   | "history"
-  | "statistics";
+  | "statistics"
+  | "organization";
 
 interface GoalsNavigationProps {
   activeView: GoalsView;
@@ -26,6 +28,11 @@ const navigation = [
     id: "manage",
     label: "My Goals",
     icon: ListChecks,
+  },
+  {
+    id: "organization",
+    label: "Organization",
+    icon: Layers,
   },
   {
     id: "history",
@@ -46,7 +53,7 @@ export default function GoalsNavigation({
   return (
     <nav
       aria-label="Goals views"
-      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/10 bg-primary/5 p-2 sm:grid-cols-4"
+      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/10 bg-primary/5 p-2 lg:grid-cols-5"
     >
       {navigation.map(({ id, label, icon: Icon }) => {
         const active = activeView === id;

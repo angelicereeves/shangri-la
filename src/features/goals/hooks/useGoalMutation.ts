@@ -13,6 +13,14 @@ import {
   GoalOperationError,
 } from "@/services/goalService";
 
+import {
+  GoalOrganizationNotFoundError,
+} from "@/services/goalOrganizationService";
+
+import {
+  GoalPersonalWritingNotFoundError,
+} from "@/services/goalPersonalWritingService";
+
 /* =========================================================
    Types
 ========================================================= */
@@ -49,7 +57,15 @@ export function getGoalMutationErrorMessage(
   error: unknown,
 ): string {
   if (error instanceof GoalConflictError) {
-    return "This goal has changed. Review the refreshed data before trying again.";
+    return "This item has changed. Review the refreshed data before trying again.";
+  }
+
+  if (error instanceof GoalOrganizationNotFoundError) {
+    return "This organization item is no longer available.";
+  }
+
+  if (error instanceof GoalPersonalWritingNotFoundError) {
+    return "This personal writing entry is no longer available.";
   }
 
   if (error instanceof GoalNotFoundError) {
@@ -157,7 +173,9 @@ export function useGoalMutation(
 
         if (
           error instanceof GoalConflictError ||
-          error instanceof GoalNotFoundError
+          error instanceof GoalNotFoundError ||
+          error instanceof GoalOrganizationNotFoundError ||
+          error instanceof GoalPersonalWritingNotFoundError
         ) {
           onRefresh();
         }

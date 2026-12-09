@@ -39,6 +39,7 @@ import GoalDetailOverview from "./GoalDetailOverview";
 import GoalChildrenWorkspace from "./GoalChildrenWorkspace";
 import GoalProgressForm from "./GoalProgressForm";
 import GoalProgressHistory from "./GoalProgressHistory";
+import GoalPersonalWritingWorkspace from "./GoalPersonalWritingWorkspace";
 
 import GoalDetailNavigation, {
   type GoalDetailView,
@@ -405,6 +406,14 @@ function AuthenticatedGoalDetailWorkspace({
               kind="action"
               goal={goal}
               workspace={workspace}
+            />
+          )}
+
+          {activeView === "writing" && dateKey !== null && (
+            <GoalPersonalWritingWorkspace
+              goal={goal}
+              today={dateKey}
+              onParentChanged={workspace.refresh}
             />
           )}
 

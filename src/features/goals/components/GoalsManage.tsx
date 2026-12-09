@@ -20,6 +20,7 @@ import {
 import type { Goal } from "@/types/goals";
 
 import GoalCard from "./GoalCard";
+import { useGoalCategories } from "../hooks/useGoalOrganization";
 
 import {
   goalInputClass,
@@ -71,6 +72,8 @@ export default function GoalsManage({
   onPin,
   onAction,
 }: GoalsManageProps) {
+  const categories = useGoalCategories();
+
   const [filters, setFilters] =
     useState<GoalFilters>(initialGoalFilters);
 
@@ -335,6 +338,61 @@ export default function GoalsManage({
                   ),
                 )}
               </select>
+            </label>
+
+            <label className="text-sm font-medium">
+              Category
+
+              <select
+                value={filters.category ?? "all"}
+                onChange={(event) =>
+                  updateFilter("category", event.target.value)
+                }
+                className={goalInputClass}
+              >
+                <option value="all">All categories</option>
+                <option value="none">Uncategorized</option>
+
+                {categories.allEntities.map((category) => (
+                  <option
+                    key={category.id}
+                    value={"id:" + category.id}
+                  >
+                    {category.name}
+                    {category.archivedAt !== undefined
+                      ? " (Archived)"
+                      : ""}
+                  </option>
+                ))}
+
+                {Array.from(
+                  new Set(
+                    goals
+                      .map((goal) => goal.associations.categoryId)
+                      .filter(
+                        (id): id is string =>
+                          id !== undefined &&
+                          !categories.entitiesById.has(id),
+                      ),
+                  ),
+                ).map((id) => (
+                  <option key={id} value={"id:" + id}>
+                    {categories.loading
+                      ? "Loading category..."
+                      : "Unavailable category (" + id + ")"}
+                  </option>
+                ))}
+              </select>
+
+              {categories.error && (
+                <button
+                  type="button"
+                  onClick={categories.refresh}
+                  className="mt-1 text-xs text-primary"
+                >
+                  Retry loading categories
+                </button>
+              )}
             </label>
 
             <label className="text-sm font-medium">

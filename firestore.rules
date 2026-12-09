@@ -2919,6 +2919,684 @@ service cloud.firestore {
     // GOALS PERMISSIONS
     // ========================================
 
+    // ========================================
+    // GOAL ORGANIZATION VALIDATION
+    // ========================================
+
+    function goalValidOrganizationBase(data, uid, id) {
+      return goalValidIdentity(data, uid, id)
+        && goalValidMutableDocument(data)
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 9007199254740991
+        && (
+          !('archivedAt' in data)
+          || (
+            goalValidTimestamp(data.archivedAt)
+            && data.archivedAt >= data.createdAt
+            && data.archivedAt <= data.updatedAt
+          )
+        );
+    }
+
+    function goalOrganizationOptionalText(data, field, limit) {
+      return !(field in data)
+        || habitValidNonemptyText(data[field], limit);
+    }
+
+    function goalOrganizationOptionalDate(data, field) {
+      return !(field in data)
+        || scheduleValidDate(data[field]);
+    }
+
+    function goalValidOrganizationAppearance(data) {
+      return goalOrganizationOptionalText(data, 'icon', 100)
+        && goalOrganizationOptionalText(data, 'color', 100)
+        && (
+          !('predefinedKey' in data)
+          || scheduleValidId(data.predefinedKey)
+        );
+    }
+
+    function goalValidOrganization(data, uid, id, kind) {
+      return goalValidOrganizationBase(data, uid, id)
+        && (
+          (
+            kind == 'goalCategories'
+            && data.keys().hasOnly([
+              'id', 'userId', 'version',
+              'createdAt', 'updatedAt', 'archivedAt',
+              'name', 'description', 'icon', 'color',
+              'predefinedKey', 'order'
+            ])
+            && habitValidNonemptyText(data.name, 100)
+            && goalOrganizationOptionalText(
+              data, 'description', 5000
+            )
+            && goalValidOrganizationAppearance(data)
+          )
+          || (
+            kind == 'goalVisions'
+            && data.keys().hasOnly([
+              'id', 'userId', 'version',
+              'createdAt', 'updatedAt', 'archivedAt',
+              'title', 'statement', 'motivation',
+              'futureDescription', 'reviewDate', 'order'
+            ])
+            && habitValidNonemptyText(data.title, 200)
+            && habitValidNonemptyText(data.statement, 5000)
+            && goalOrganizationOptionalText(
+              data, 'motivation', 5000
+            )
+            && goalOrganizationOptionalText(
+              data, 'futureDescription', 5000
+            )
+            && goalOrganizationOptionalDate(data, 'reviewDate')
+          )
+          || (
+            kind == 'goalValues'
+            && data.keys().hasOnly([
+              'id', 'userId', 'version',
+              'createdAt', 'updatedAt', 'archivedAt',
+              'name', 'meaning', 'importance',
+              'icon', 'color', 'predefinedKey', 'order'
+            ])
+            && habitValidNonemptyText(data.name, 100)
+            && habitValidNonemptyText(data.meaning, 5000)
+            && (
+              !('importance' in data)
+              || (
+                data.importance is int
+                && data.importance >= 1
+                && data.importance <= 5
+              )
+            )
+            && goalValidOrganizationAppearance(data)
+          )
+          || (
+            kind == 'goalAspirations'
+            && data.keys().hasOnly([
+              'id', 'userId', 'version',
+              'createdAt', 'updatedAt', 'archivedAt',
+              'title', 'description', 'motivation',
+              'reviewDate', 'order'
+            ])
+            && habitValidNonemptyText(data.title, 200)
+            && goalOrganizationOptionalText(
+              data, 'description', 5000
+            )
+            && goalOrganizationOptionalText(
+              data, 'motivation', 5000
+            )
+            && goalOrganizationOptionalDate(data, 'reviewDate')
+          )
+        );
+    }
+
+    function goalValidOrganizationCreation(data) {
+      return goalValidMutableCreation(data)
+        && !('archivedAt' in data)
+        && !('predefinedKey' in data);
+    }
+
+    function goalValidOrganizationUpdate(previous, next) {
+      return goalValidMutableUpdate(previous, next)
+        && previous.get('predefinedKey', null)
+          == next.get('predefinedKey', null)
+        && (
+          !('archivedAt' in next)
+          || (
+            !('archivedAt' in previous)
+            && next.archivedAt == next.updatedAt
+          )
+          || (
+            'archivedAt' in previous
+            && next.archivedAt == previous.archivedAt
+          )
+        );
+    }
+
+    // ========================================
+    // GOAL ORGANIZATION PERMISSIONS
+    // ========================================
+
+
+    match /users/{uid}/goalCategories/{id} {
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalCategories'
+        )
+        && goalValidOrganizationCreation(request.resource.data);
+
+      allow update: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalCategories'
+        )
+        && goalValidOrganizationUpdate(
+          resource.data, request.resource.data
+        );
+
+      allow delete: if false;
+    }
+
+
+    match /users/{uid}/goalVisions/{id} {
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalVisions'
+        )
+        && goalValidOrganizationCreation(request.resource.data);
+
+      allow update: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalVisions'
+        )
+        && goalValidOrganizationUpdate(
+          resource.data, request.resource.data
+        );
+
+      allow delete: if false;
+    }
+
+
+    match /users/{uid}/goalValues/{id} {
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalValues'
+        )
+        && goalValidOrganizationCreation(request.resource.data);
+
+      allow update: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalValues'
+        )
+        && goalValidOrganizationUpdate(
+          resource.data, request.resource.data
+        );
+
+      allow delete: if false;
+    }
+
+
+    match /users/{uid}/goalAspirations/{id} {
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalAspirations'
+        )
+        && goalValidOrganizationCreation(request.resource.data);
+
+      allow update: if isOwner(uid)
+        && goalValidOrganization(
+          request.resource.data, uid, id, 'goalAspirations'
+        )
+        && goalValidOrganizationUpdate(
+          resource.data, request.resource.data
+        );
+
+      allow delete: if false;
+    }
+
+    // ========================================
+    // GOAL PERSONAL WRITING VALIDATION
+    // ========================================
+
+    function goalWritingOptionalText(data, field) {
+      return !(field in data)
+        || habitValidNonemptyText(data[field], 10000);
+    }
+
+    function goalWritingRating(value) {
+      return value is int
+        && value >= 1
+        && value <= 5;
+    }
+
+    function goalValidWritingBase(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && goalValidMutableDocument(data)
+        && scheduleValidDate(data.dateKey)
+        && goalWritingOptionalText(data, 'nextSteps')
+        && (
+          !('archivedAt' in data)
+          || (
+            goalValidTimestamp(data.archivedAt)
+            && data.archivedAt >= data.createdAt
+            && data.archivedAt <= data.updatedAt
+          )
+        );
+    }
+
+    function goalValidReflection(data, uid, goalId, id) {
+      return goalValidWritingBase(data, uid, goalId, id)
+        && data.keys().hasOnly([
+          'id', 'userId', 'goalId', 'version',
+          'createdAt', 'updatedAt', 'archivedAt',
+          'dateKey', 'title', 'content',
+          'lessonsLearned', 'nextSteps'
+        ])
+        && habitValidNonemptyText(data.title, 200)
+        && habitValidNonemptyText(data.content, 10000)
+        && goalWritingOptionalText(data, 'lessonsLearned');
+    }
+
+    function goalValidCheckIn(data, uid, goalId, id) {
+      return goalValidWritingBase(data, uid, goalId, id)
+        && data.keys().hasOnly([
+          'id', 'userId', 'goalId', 'version',
+          'createdAt', 'updatedAt', 'archivedAt',
+          'dateKey', 'progressRating', 'confidenceRating',
+          'wins', 'challenges', 'nextSteps',
+          'progressRecordId'
+        ])
+        && goalWritingRating(data.progressRating)
+        && (
+          !('confidenceRating' in data)
+          || goalWritingRating(data.confidenceRating)
+        )
+        && goalWritingOptionalText(data, 'wins')
+        && goalWritingOptionalText(data, 'challenges')
+        && (
+          !('progressRecordId' in data)
+          || scheduleValidId(data.progressRecordId)
+        );
+    }
+
+    function goalValidReview(data, uid, goalId, id) {
+      return goalValidWritingBase(data, uid, goalId, id)
+        && data.keys().hasOnly([
+          'id', 'userId', 'goalId', 'version',
+          'createdAt', 'updatedAt', 'archivedAt',
+          'dateKey', 'title', 'period', 'overallRating',
+          'achievements', 'challenges',
+          'lessonsLearned', 'nextSteps'
+        ])
+        && habitValidNonemptyText(data.title, 200)
+        && data.period in [
+          'weekly', 'monthly', 'quarterly',
+          'annual', 'custom', 'final'
+        ]
+        && goalWritingRating(data.overallRating)
+        && goalWritingOptionalText(data, 'achievements')
+        && goalWritingOptionalText(data, 'challenges')
+        && goalWritingOptionalText(data, 'lessonsLearned');
+    }
+
+    function goalValidWritingCreation(data) {
+      return goalValidMutableCreation(data)
+        && !('archivedAt' in data)
+        && !('progressRecordId' in data);
+    }
+
+    function goalValidWritingUpdate(previous, next) {
+      return goalValidMutableUpdate(previous, next)
+        && previous.goalId == next.goalId
+        && previous.get('progressRecordId', null)
+          == next.get('progressRecordId', null)
+        && (
+          !('archivedAt' in next)
+          || (
+            !('archivedAt' in previous)
+            && next.archivedAt == next.updatedAt
+          )
+          || (
+            'archivedAt' in previous
+            && next.archivedAt == previous.archivedAt
+          )
+        );
+    }
+
+
+    // ========================================
+    // RECURRING GOAL DEFINITIONS
+    // ========================================
+
+    function goalValidRecurrenceConfiguration(data) {
+      return data is map
+        && data.keys().hasAll([
+          'frequency',
+          'startDateKey',
+          'enabled'
+        ])
+        && data.keys().hasOnly([
+          'frequency',
+          'startDateKey',
+          'endDateKey',
+          'enabled'
+        ])
+        && data.frequency in [
+          'daily',
+          'weekly',
+          'monthly',
+          'quarterly',
+          'yearly'
+        ]
+        && scheduleValidDate(data.startDateKey)
+        && data.enabled is bool
+        && (
+          !('endDateKey' in data)
+          || (
+            scheduleValidDate(data.endDateKey)
+            && data.endDateKey >= data.startDateKey
+          )
+        );
+    }
+
+    function goalValidRecurringTemplate(data) {
+      return data is map
+        && data.keys().hasAll([
+          'title',
+          'measurement',
+          'planning',
+          'associations',
+          'isFavorite',
+          'isPinned',
+          'startImmediately'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'description',
+          'motivation',
+          'successCriteria',
+          'measurement',
+          'planning',
+          'associations',
+          'priority',
+          'isFavorite',
+          'isPinned',
+          'startImmediately'
+        ])
+        && habitValidNonemptyText(data.title, 200)
+        && data.measurement is map
+        && data.planning is map
+        && data.associations is map
+        && data.isFavorite is bool
+        && data.isPinned is bool
+        && data.startImmediately is bool;
+    }
+
+    function goalValidRecurringDefinition(data, uid, id) {
+      return data.keys().hasOnly([
+          'id',
+          'userId',
+          'version',
+          'createdAt',
+          'updatedAt',
+          'archivedAt',
+          'configuration',
+          'template',
+          'definitionRevision'
+        ])
+        && goalValidIdentity(data, uid, id)
+        && goalValidMutableDocument(data)
+        && goalValidVersion(data.definitionRevision)
+        && data.definitionRevision <= data.version
+        && goalValidRecurrenceConfiguration(
+          data.configuration
+        )
+        && goalValidRecurringTemplate(data.template)
+        && (
+          !('archivedAt' in data)
+          || (
+            goalValidTimestamp(data.archivedAt)
+            && data.archivedAt >= data.createdAt
+            && data.archivedAt <= data.updatedAt
+          )
+        );
+    }
+
+    function goalRecurringDefinitionPath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/goalRecurringDefinitions/$(id);
+    }
+
+    function goalRecurringRevisionPath(uid, id, revision) {
+      let revisionId = 'revision-' + string(revision);
+      return /databases/$(database)/documents/users/$(uid)/goalRecurringDefinitions/$(id)/revisions/$(revisionId);
+    }
+
+    function goalRecurringRevisionMatchesDefinition(
+      uid,
+      definition
+    ) {
+      let revision = getAfter(
+        goalRecurringRevisionPath(
+          uid,
+          definition.id,
+          definition.definitionRevision
+        )
+      ).data;
+
+      return revision.userId == uid
+        && revision.definitionId == definition.id
+        && revision.definitionRevision ==
+          definition.definitionRevision
+        && revision.configuration ==
+          definition.configuration
+        && revision.template == definition.template
+        && revision.recordedAt == definition.updatedAt;
+    }
+
+    function goalValidRecurringDefinitionCreation(data, uid) {
+      return goalValidMutableCreation(data)
+        && data.definitionRevision == 1
+        && !('archivedAt' in data)
+        && goalRecurringRevisionMatchesDefinition(uid, data);
+    }
+
+    function goalValidRecurringDefinitionUpdate(
+      previous,
+      next,
+      uid
+    ) {
+      let configurationChanged =
+        previous.configuration != next.configuration
+        || previous.template != next.template;
+
+      return goalValidMutableUpdate(previous, next)
+        && previous.configuration.frequency ==
+          next.configuration.frequency
+        && previous.configuration.startDateKey ==
+          next.configuration.startDateKey
+        && previous.configuration.get('endDateKey', null) ==
+          next.configuration.get('endDateKey', null)
+        && (
+          configurationChanged
+          ? (
+            !('archivedAt' in previous)
+            && !('archivedAt' in next)
+            && next.definitionRevision ==
+              previous.definitionRevision + 1
+            && goalRecurringRevisionMatchesDefinition(
+              uid,
+              next
+            )
+          )
+          : (
+            next.definitionRevision ==
+              previous.definitionRevision
+            && (
+              !('archivedAt' in next)
+              || (
+                'archivedAt' in previous
+                ? next.archivedAt == previous.archivedAt
+                : next.archivedAt == next.updatedAt
+              )
+            )
+          )
+        );
+    }
+
+    function goalValidRecurringRevision(
+      data,
+      uid,
+      definitionId,
+      revisionId
+    ) {
+      let parent = getAfter(
+        goalRecurringDefinitionPath(uid, definitionId)
+      ).data;
+
+      return data.keys().hasOnly([
+          'id',
+          'userId',
+          'definitionId',
+          'definitionRevision',
+          'recordedAt',
+          'configuration',
+          'template'
+        ])
+        && goalValidIdentity(data, uid, revisionId)
+        && data.definitionId == definitionId
+        && goalValidVersion(data.definitionRevision)
+        && revisionId ==
+          'revision-' + string(data.definitionRevision)
+        && goalValidTimestamp(data.recordedAt)
+        && goalValidRecurrenceConfiguration(
+          data.configuration
+        )
+        && goalValidRecurringTemplate(data.template)
+        && parent.definitionRevision ==
+          data.definitionRevision
+        && parent.configuration == data.configuration
+        && parent.template == data.template
+        && parent.updatedAt == data.recordedAt
+        && !('archivedAt' in parent)
+        && (
+          !exists(
+            goalRecurringDefinitionPath(uid, definitionId)
+          )
+          || get(
+            goalRecurringDefinitionPath(uid, definitionId)
+          ).data.definitionRevision + 1 ==
+            data.definitionRevision
+        );
+    }
+
+    function goalValidOccurrenceProvenance(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'definitionId',
+          'definitionRevision',
+          'periodStartDateKey',
+          'periodEndDateKey'
+        ])
+        && scheduleValidId(data.definitionId)
+        && goalValidVersion(data.definitionRevision)
+        && scheduleValidDate(data.periodStartDateKey)
+        && scheduleValidDate(data.periodEndDateKey)
+        && data.periodEndDateKey >= data.periodStartDateKey;
+    }
+
+    function goalValidRecurringOccurrence(
+      data,
+      uid,
+      definitionId,
+      occurrenceId
+    ) {
+      let parent = getAfter(
+        goalRecurringDefinitionPath(uid, definitionId)
+      ).data;
+
+      let generatedGoalPath =
+        /databases/$(database)/documents/users/$(uid)/goals/$(data.goalId);
+
+      return data.keys().hasOnly([
+          'id',
+          'userId',
+          'goalId',
+          'provenance',
+          'generatedAt'
+        ])
+        && goalValidIdentity(data, uid, occurrenceId)
+        && scheduleValidId(data.goalId)
+        && goalValidTimestamp(data.generatedAt)
+        && goalValidOccurrenceProvenance(data.provenance)
+        && data.provenance.definitionId == definitionId
+        && occurrenceId ==
+          'occurrence-' + data.provenance.periodStartDateKey
+        && parent.definitionRevision ==
+          data.provenance.definitionRevision
+        && !('archivedAt' in parent)
+        && parent.configuration.enabled == true
+        && data.provenance.periodStartDateKey >=
+          parent.configuration.startDateKey
+        && (
+          !('endDateKey' in parent.configuration)
+          || data.provenance.periodEndDateKey <=
+            parent.configuration.endDateKey
+        )
+        && !exists(generatedGoalPath)
+        && existsAfter(generatedGoalPath)
+        && getAfter(generatedGoalPath).data.userId == uid
+        && getAfter(generatedGoalPath).data.id == data.goalId
+        && getAfter(generatedGoalPath).data.createdAt ==
+          data.generatedAt;
+    }
+
+    match /users/{uid}/goalRecurringDefinitions/{definitionId} {
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidRecurringDefinition(
+          request.resource.data,
+          uid,
+          definitionId
+        )
+        && goalValidRecurringDefinitionCreation(
+          request.resource.data,
+          uid
+        );
+
+      allow update: if isOwner(uid)
+        && goalValidRecurringDefinition(
+          request.resource.data,
+          uid,
+          definitionId
+        )
+        && goalValidRecurringDefinitionUpdate(
+          resource.data,
+          request.resource.data,
+          uid
+        );
+
+      allow delete: if false;
+
+      match /revisions/{revisionId} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidRecurringRevision(
+            request.resource.data,
+            uid,
+            definitionId,
+            revisionId
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /occurrences/{occurrenceId} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidRecurringOccurrence(
+            request.resource.data,
+            uid,
+            definitionId,
+            occurrenceId
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
     match /users/{uid}/goals/{goalId} {
 
       allow get, list: if isOwner(uid);
@@ -3064,6 +3742,69 @@ service cloud.firestore {
           );
 
         allow update, delete: if false;
+      }
+
+
+      match /reflections/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidReflection(request.resource.data, uid, goalId, id)
+          && goalValidWritingCreation(request.resource.data)
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update: if isOwner(uid)
+          && goalValidReflection(request.resource.data, uid, goalId, id)
+          && goalValidWritingUpdate(
+            resource.data, request.resource.data
+          )
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
+      }
+
+
+      match /checkIns/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidCheckIn(request.resource.data, uid, goalId, id)
+          && goalValidWritingCreation(request.resource.data)
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update: if isOwner(uid)
+          && goalValidCheckIn(request.resource.data, uid, goalId, id)
+          && goalValidWritingUpdate(
+            resource.data, request.resource.data
+          )
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
+      }
+
+
+      match /reviews/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidReview(request.resource.data, uid, goalId, id)
+          && goalValidWritingCreation(request.resource.data)
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update: if isOwner(uid)
+          && goalValidReview(request.resource.data, uid, goalId, id)
+          && goalValidWritingUpdate(
+            resource.data, request.resource.data
+          )
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
       }
 
       match /historyEvents/{id} {

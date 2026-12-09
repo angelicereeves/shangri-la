@@ -26,6 +26,7 @@ import GoalsOverview from "./GoalsOverview";
 import GoalsHistory from "./GoalsHistory";
 import GoalsStatistics from "./GoalsStatistics";
 import GoalsManage from "./GoalsManage";
+import GoalOrganizationWorkspace from "./GoalOrganizationWorkspace";
 import GoalCreateForm from "./GoalCreateForm";
 import GoalEditForm from "./GoalEditForm";
 import GoalLifecycleDialog from "./GoalLifecycleDialog";
@@ -244,7 +245,9 @@ function AuthenticatedGoalsWorkspace() {
         </div>
       )}
 
-      {workspace.loading ? (
+      {activeView === "organization" ? (
+        <GoalOrganizationWorkspace />
+      ) : workspace.loading ? (
         <div
           role="status"
           className="flex min-h-64 items-center justify-center gap-3 text-sm text-muted"

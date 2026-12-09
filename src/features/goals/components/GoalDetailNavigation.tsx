@@ -5,12 +5,14 @@ import {
   Flag,
   ListChecks,
   History,
+  BookOpen,
 } from "lucide-react";
 
 export type GoalDetailView =
   | "overview"
   | "milestones"
   | "actions"
+  | "writing"
   | "history";
 
 const views = [
@@ -28,6 +30,11 @@ const views = [
     id: "actions",
     label: "Actions",
     icon: ListChecks,
+  },
+  {
+    id: "writing",
+    label: "Personal writing",
+    icon: BookOpen,
   },
   {
     id: "history",
@@ -48,7 +55,7 @@ export default function GoalDetailNavigation({
   return (
     <nav
       aria-label="Goal workspace"
-      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/15 p-2 sm:grid-cols-4"
+      className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/15 p-2 lg:grid-cols-5"
     >
       {views.map(({ id, label, icon: Icon }) => {
         const active = activeView === id;

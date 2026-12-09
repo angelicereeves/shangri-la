@@ -1,5 +1,8 @@
 "use client";
 
+import type { GoalAssociations } from "@/types/goals";
+import GoalAssociationFields from "./GoalAssociationFields";
+
 import {
   useState,
   type FormEvent,
@@ -100,6 +103,14 @@ export default function GoalCreateForm({
   const [startImmediately, setStartImmediately] =
     useState(true);
 
+  const [associations, setAssociations] =
+    useState<GoalAssociations>(() => ({
+      visionIds: [],
+      valueIds: [],
+      aspirationIds: [],
+      tags: [],
+    }));
+
   const [validationError, setValidationError] =
     useState<string | null>(null);
 
@@ -141,6 +152,8 @@ export default function GoalCreateForm({
           buildGoalPlanning(planning),
 
         associations: {
+          ...associations,
+          categoryId: associations.categoryId,
           tags: [
             ...new Set(
               tags
@@ -212,6 +225,13 @@ export default function GoalCreateForm({
         onSubmit={handleSubmit}
         className="space-y-6"
       >
+
+        <GoalAssociationFields
+          value={associations}
+          onChange={setAssociations}
+          disabled={saving}
+        />
+
         <fieldset
           disabled={saving}
           className="min-w-0 space-y-6 disabled:opacity-70"

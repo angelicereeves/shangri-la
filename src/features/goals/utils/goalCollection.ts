@@ -15,6 +15,7 @@ export type GoalSort =
 
 export interface GoalFilters {
   search: string;
+  category?: string;
   status: string;
   measurement: string;
   priority: string;
@@ -25,6 +26,7 @@ export interface GoalFilters {
 
 export const initialGoalFilters: GoalFilters = {
   search: "",
+  category: "all",
   status: "all",
   measurement: "all",
   priority: "all",
@@ -48,6 +50,22 @@ export function filterAndSortGoals(
 
   const filtered = goals.filter((goal) => {
     const archived = goal.archivedAt !== undefined;
+
+    const category = filters.category ?? "all";
+
+    if (
+      category === "none" &&
+      goal.associations.categoryId !== undefined
+    ) {
+      return false;
+    }
+
+    if (
+      category.startsWith("id:") &&
+      goal.associations.categoryId !== category.slice(3)
+    ) {
+      return false;
+    }
 
     if (filters.archive === "current" && archived) {
       return false;

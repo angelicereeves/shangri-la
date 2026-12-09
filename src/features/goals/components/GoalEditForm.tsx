@@ -1,5 +1,8 @@
 "use client";
 
+import type { GoalAssociations } from "@/types/goals";
+import GoalAssociationFields from "./GoalAssociationFields";
+
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Save, LoaderCircle } from "lucide-react";
 
@@ -83,6 +86,15 @@ export default function GoalEditForm({
         : {}),
     }));
 
+  const [associations, setAssociations] =
+    useState<GoalAssociations>(() => ({
+      ...goal.associations,
+      visionIds: [...goal.associations.visionIds],
+      valueIds: [...goal.associations.valueIds],
+      aspirationIds: [...goal.associations.aspirationIds],
+      tags: [...goal.associations.tags],
+    }));
+
   const [validationError, setValidationError] =
     useState<string | null>(null);
 
@@ -108,6 +120,8 @@ export default function GoalEditForm({
         successCriteria: successCriteria.trim() || null,
         priority: priority || null,
         associations: {
+          ...associations,
+          categoryId: associations.categoryId,
           tags: [
             ...new Set(
               tags
@@ -155,6 +169,13 @@ export default function GoalEditForm({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+
+        <GoalAssociationFields
+          value={associations}
+          onChange={setAssociations}
+          disabled={saving}
+        />
+
         <fieldset
           disabled={saving}
           className="min-w-0 space-y-5 rounded-2xl border border-primary/15 bg-primary/5 p-5 sm:p-6"

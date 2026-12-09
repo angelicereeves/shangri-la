@@ -13,3 +13,15 @@ export type {
 export type {
   GoalMutationResult,
 } from "./useGoalMutation";
+
+export {
+  useGoalOrganization,
+  useGoalCategories,
+  useGoalVisions,
+  useGoalValues,
+  useGoalAspirations,
+} from "./useGoalOrganization";
+
+export {
+  useGoalPersonalWriting,
+} from "./useGoalPersonalWriting";

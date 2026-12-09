@@ -9,6 +9,10 @@ import {
 import { db } from "@/lib/firebase/client";
 
 import {
+  validateNewGoalAssociations,
+} from "./goalAssociationValidation";
+
+import {
   goalsCollection,
   goalDocument,
   newGoalDocument,
@@ -215,9 +219,22 @@ export async function listGoals(
    Create a goal atomically
 ========================================================= */
 
+export interface GoalCreationTransactionExtension {
+  prepare(
+    transaction: Transaction,
+    goal: Goal,
+  ): Promise<void>;
+
+  write(
+    transaction: Transaction,
+    goal: Goal,
+  ): void;
+}
+
 export async function createGoal(
   uid: string,
   parameters: GoalCreationParameters,
+  extension?: GoalCreationTransactionExtension,
 ): Promise<Goal> {
   const reference = newGoalDocument(uid);
   const goalId = reference.id;
@@ -272,6 +289,12 @@ export async function createGoal(
   }
 
   return runTransaction(db, async (transaction) => {
+    await validateNewGoalAssociations(
+      transaction,
+      uid,
+      result.goal.associations,
+    );
+
     await assertDocumentsAbsent(transaction, [
       reference,
       configurationReference,
@@ -280,6 +303,8 @@ export async function createGoal(
       structuralReference,
       eventReference,
     ]);
+
+    await extension?.prepare(transaction, result.goal);
 
     transaction.set(
       reference,
@@ -313,6 +338,8 @@ export async function createGoal(
       eventReference,
       serializeGoalData(result.historyEvent),
     );
+
+    extension?.write(transaction, result.goal);
 
     return result.goal;
   });
@@ -372,6 +399,13 @@ export async function updateGoal(
     if (!result.changed) {
       return result.goal;
     }
+
+    await validateNewGoalAssociations(
+      transaction,
+      uid,
+      result.goal.associations,
+      goal.associations,
+    );
 
     if (result.configurationRevision) {
       await assertDocumentsAbsent(transaction, [
