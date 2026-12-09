@@ -229,6 +229,8 @@ function WritingCollection({
           kind={kind}
           entry={editor.type === "edit" ? editor.entry : undefined}
           today={today}
+          userId={goal.userId}
+          goalId={goal.id}
           saving={busy}
           canSubmit={canManage}
           error={workspace.mutationError}

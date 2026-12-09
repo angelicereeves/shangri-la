@@ -1,5 +1,6 @@
 import {
   getDocsFromServer,
+  type Transaction,
 } from "firebase/firestore";
 
 import {
@@ -44,6 +45,7 @@ import type {
 } from "@/types/goalHistory";
 
 import type { Goal } from "@/types/goals";
+import { goalProgressRecordSchema } from "@/lib/validation/goalProgressRecord";
 
 import { GoalConflictError, runGoalVersionedTransaction } from "./goalService";
 
@@ -141,6 +143,27 @@ function advanceParent(
    Personal writing history events
    ========================================================= */
 
+async function validateCheckInProgressLink(
+  transaction: Transaction,
+  entry: GoalPersonalWritingEntity,
+  previous?: GoalPersonalWritingEntity,
+): Promise<void> {
+  const progressRecordId = "progressRecordId" in entry ? entry.progressRecordId : undefined;
+  if (!progressRecordId || (previous && "progressRecordId" in previous &&
+    previous.progressRecordId === progressRecordId)) {
+    return;
+  }
+
+  const snapshot = await transaction.get(
+    goalChildDocument(entry.userId, entry.goalId, "progressRecords", progressRecordId),
+  );
+  if (!snapshot.exists() || deserializeGoalDocument(
+    snapshot, goalProgressRecordSchema, entry.userId, entry.goalId,
+  ).status !== "effective") {
+    throw new Error("Choose an active progress record from this goal.");
+  }
+}
+
 function buildWritingEvent(
   kind: GoalPersonalWritingKind,
   goal: Goal,
@@ -177,6 +200,9 @@ function buildWritingEvent(
         type: "check_in_recorded",
         category: "check_in",
         checkInId: entry.id,
+        ...("progressRecordId" in entry && entry.progressRecordId
+          ? { progressRecordId: entry.progressRecordId }
+          : {}),
       };
 
     case "reviews":
@@ -314,6 +340,8 @@ export async function createGoalPersonalWriting<
       updatedAt: recordedAt,
     });
 
+    await validateCheckInProgressLink(transaction, entry);
+
     const event = buildWritingEvent(
       kind,
       nextGoal,
@@ -449,6 +477,8 @@ async function mutateGoalPersonalWriting<
           }
         : {}),
     });
+
+    await validateCheckInProgressLink(transaction, candidate, current);
 
     if (
       JSON.stringify(

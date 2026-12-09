@@ -243,6 +243,7 @@ function makeGoal(uid, id, overrides = {}) {
 
     planning: {
       type: "open_ended",
+      linearPacingEnabled: false,
     },
 
     measurementProjection: {
@@ -366,7 +367,7 @@ function makeHistoryEvent(goal, id) {
     effectiveDateKey: dateKey(),
     recordedAt: goal.updatedAt,
     type: "goal_created",
-    category: "lifecycle",
+    category: "creation",
     configurationRevision: goal.configurationRevision,
     measurementRevision: goal.measurementRevision,
     planningRevision: goal.planningRevision,
@@ -929,6 +930,26 @@ async function runTests() {
     ]);
   });
 
+  await test("Check-in links must point to a progress record from the same goal", async () => {
+    const goal = await read(root);
+    const next = advanceGoal(goal);
+    const id = randomUUID();
+    const reference = childRef(owner.db, uid, goalId, "checkIns", id);
+    const entry = {
+      id, userId: uid, goalId, version: 1, dateKey: dateKey(), progressRating: 4,
+      createdAt: next.updatedAt, updatedAt: next.updatedAt,
+    };
+    await expectDenied(() => atomicWrite(owner.db, [
+      [root, next],
+      [reference, { ...entry, progressRecordId: randomUUID() }],
+    ]));
+    await atomicWrite(owner.db, [
+      [root, next],
+      [reference, { ...entry, progressRecordId: recordId }],
+    ]);
+    assert.equal((await read(reference)).progressRecordId, recordId);
+  });
+
   await test("Independent progress correction denied", async () => {
     const record = await read(recordReference);
 
@@ -1130,6 +1151,54 @@ async function runTests() {
   await test("Root creation requires initial history", async () => {
     const id = randomUUID();
     await expectDenied(() => setDoc(goalRef(owner.db, uid, id), makeGoal(uid, id)));
+  });
+
+  await test("Malformed measurement and planning configurations are rejected", async () => {
+    const goal = await read(root);
+    for (const changes of [
+      {
+        measurement: { type: "percentage", startingPercentage: 10_001 },
+        measurementRevision: goal.measurementRevision + 1,
+      },
+      {
+        measurement: { type: "milestone", weightingMode: "unsupported" },
+        measurementRevision: goal.measurementRevision + 1,
+      },
+      {
+        planning: {
+          type: "daily", linearPacingEnabled: false,
+          periodStartDate: "2026-01-01", periodEndDate: "2026-01-02",
+        },
+        planningRevision: goal.planningRevision + 1,
+      },
+    ]) {
+      const next = advanceGoal(goal, {
+        ...changes, configurationRevision: goal.configurationRevision + 1,
+      });
+      const names = [
+        "configurationRevisions",
+        changes.measurement ? "measurementRevisions" : "planningRevisions",
+      ];
+      await expectDenied(() => atomicWrite(owner.db, [
+        [root, next],
+        ...names.map((name) => {
+          const revision = makeCommitRevision(next, name);
+          return [childRef(owner.db, uid, goalId, name, revision.id), revision];
+        }),
+      ]));
+    }
+    assert.equal((await read(root)).version, goal.version);
+  });
+
+  await test("History messages reject inconsistent event categories", async () => {
+    const goal = await read(root);
+    const next = advanceGoal(goal, { historyVersion: goal.historyVersion + 1 });
+    const [reference, event] = historyWrite(owner.db, next);
+    await expectDenied(() => atomicWrite(owner.db, [
+      [root, next],
+      [reference, { ...event, type: "progress_recorded", category: "reflection" }],
+    ]));
+    assert.equal((await read(root)).version, goal.version);
   });
 
   await test("History version advance without an event is denied", async () => {
@@ -1543,6 +1612,38 @@ async function runTests() {
       }],
     ]);
     assert.equal((await read(definitionRef(owner.db))).definitionRevision, 1);
+  });
+
+  await test("Recurring occurrence and goal planning must describe the same period", async () => {
+    const period = recurringDefinition.configuration.startDateKey;
+    const generationId = randomUUID();
+    const generated = makeGoal(uid, generationId, {
+      title: recurringDefinition.template.title,
+      planning: {
+        type: "custom", linearPacingEnabled: false,
+        periodStartDate: "2020-01-01", periodEndDate: "2020-01-01",
+        plannedStartDate: "2020-01-01", targetDate: "2020-01-01",
+      },
+    });
+    const target = goalRef(owner.db, uid, generationId);
+    const occurrenceId = `occurrence-${period}`;
+    const occurrence = track(doc(definitionRef(owner.db), "occurrences", occurrenceId));
+    await expectDenied(() => atomicWrite(owner.db, [
+      [target, generated],
+      ...Object.keys(revisionCollections).map((name) => {
+        const revision = makeCommitRevision(generated, name);
+        return [childRef(owner.db, uid, generationId, name, revision.id), revision];
+      }),
+      historyWrite(owner.db, generated),
+      [occurrence, {
+        id: occurrenceId, userId: uid, goalId: generationId, generatedAt: generated.createdAt,
+        provenance: {
+          definitionId, definitionRevision: 1,
+          periodStartDateKey: period, periodEndDateKey: period,
+        },
+      }],
+    ]));
+    assert.equal((await getDocFromServer(target)).exists(), false);
   });
 
   await test("Recurring definitions are isolated by account", async () => {

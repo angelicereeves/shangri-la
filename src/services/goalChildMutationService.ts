@@ -12,6 +12,11 @@ import {
 } from "@/lib/firebase/goalReferences";
 
 import {
+  estimateDocumentSize,
+  SAFE_DOCUMENT_SIZE_BYTES,
+} from "@/lib/firebase/serialization";
+
+import {
   serializeGoalData,
   serializeGoalDocument,
 } from "@/lib/firebase/goalSerialization";
@@ -1360,45 +1365,40 @@ export async function updateGoalMilestoneWeighting(
       });
     }
 
-    // Keep the entire revision and milestone update in a single Firestore transaction.
-    if (1 + milestoneWrites.length + immutableWrites.length > 500) {
+    const writes = [
+      { reference: parentReference, data: serializeGoalDocument(update.goal, goalDocumentSchema) },
+      ...milestoneWrites.map(({ reference, data }) => ({
+        reference,
+        data: serializeGoalDocument(data, goalMilestoneDocumentSchema),
+      })),
+      ...immutableWrites.map(({ reference, data }) => ({ reference, data: serializeGoalData(data) })),
+    ];
+
+    if (writes.length > 500) {
       throw new GoalOperationError("milestone_weighting_transaction_limit_exceeded");
+    }
+
+    // Serialized data size excludes Firestore's encoding and index overhead.
+    // Keep headroom beneath the 1 MiB document and 10 MiB request limits.
+    let transactionBytes = 0;
+    for (const { reference, data } of writes) {
+      const bytes = estimateDocumentSize(data) + new TextEncoder().encode(reference.path).byteLength;
+      if (bytes > SAFE_DOCUMENT_SIZE_BYTES) {
+        throw new GoalOperationError("milestone_weighting_document_size_exceeded");
+      }
+      transactionBytes += bytes;
+    }
+    if (transactionBytes > 5 * 1024 * 1024) {
+      throw new GoalOperationError("milestone_weighting_request_size_exceeded");
     }
 
     await assertDocumentsAbsent(
       transaction,
-      immutableWrites.map(
-        (write) => write.reference,
-      ),
+      immutableWrites.map(({ reference }) => reference),
     );
 
-    /* -----------------------------------------------------
-       Commit all documents atomically
-    ----------------------------------------------------- */
-
-    transaction.set(
-      parentReference,
-      serializeGoalDocument(
-        update.goal,
-        goalDocumentSchema,
-      ),
-    );
-
-    for (const write of milestoneWrites) {
-      transaction.set(
-        write.reference,
-        serializeGoalDocument(
-          write.data,
-          goalMilestoneDocumentSchema,
-        ),
-      );
-    }
-
-    for (const write of immutableWrites) {
-      transaction.set(
-        write.reference,
-        serializeGoalData(write.data),
-      );
+    for (const { reference, data } of writes) {
+      transaction.set(reference, data);
     }
 
     return update.goal;

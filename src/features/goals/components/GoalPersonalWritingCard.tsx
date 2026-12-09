@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   CalendarDays,
+  Link2,
   Pencil,
   Archive,
   ArchiveRestore,
@@ -82,6 +83,12 @@ export default function GoalPersonalWritingCard({
           <CalendarDays className="h-4 w-4" />
           {formatGoalDate(entry.dateKey)}
         </p>
+        {"progressRecordId" in entry && entry.progressRecordId && (
+          <p className="flex items-center gap-2 text-xs text-muted">
+            <Link2 aria-hidden="true" className="h-4 w-4" />
+            Progress record linked
+          </p>
+        )}
       </header>
 
       <div className="space-y-4">

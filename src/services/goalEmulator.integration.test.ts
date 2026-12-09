@@ -85,6 +85,8 @@ import {
   GoalOccurrenceUnavailableError,
 } from "./goalRecurringOccurrenceService";
 
+import { rebuildPersistedGoalProjection } from "./goalProjectionService";
+
 import {
   loadGoalChildren,
 } from "./goalChildService";
@@ -813,6 +815,64 @@ describe.skipIf(!emulator.enabled)(
       expect(await listGoalPersonalWriting(uid, goal.id, "reflections")).toEqual([restored]);
     }, 30_000);
 
+    it("links check-ins to active records from the same goal and allows clearing the link", async () => {
+      const initial = await makeGoal({
+        measurement: createHybridIncreaseConfiguration().secondaryComponent,
+        startImmediately: true,
+      });
+      const { record, goal } = await recordGoalProgress(uid, initial.id, {
+        expectedGoalVersion: initial.version,
+        asOfDateKey: today,
+        input: {
+          goalId: initial.id,
+          operationId: randomUUID(),
+          effectiveDateKey: today,
+          expectation: progressExpectation(initial),
+          operation: { type: "set_value", value: 100 },
+        },
+      });
+      const input = {
+        dateKey: today, progressRating: 4, wins: "Finished the session", progressRecordId: record.id,
+      };
+      const other = await makeGoal();
+      await expect(createGoalPersonalWriting(uid, other.id, "checkIns", input, other.version))
+        .rejects.toThrow("Choose an active progress record from this goal.");
+      expect(await requireGoal(uid, other.id)).toEqual(other);
+
+      const checkIn = await createGoalPersonalWriting(uid, goal.id, "checkIns", input, goal.version);
+      expect(checkIn.progressRecordId).toBe(record.id);
+      const eventSnapshot = await getDocsFromServer(goalHistoryEventsCollection(uid, goal.id));
+      expect(eventSnapshot.docs.map((document) => document.data())).toContainEqual(
+        expect.objectContaining({ type: "check_in_recorded", checkInId: checkIn.id, progressRecordId: record.id }),
+      );
+
+      const updated = await updateGoalPersonalWriting(
+        uid, goal.id, "checkIns", checkIn.id, goal.version + 1, checkIn.version,
+        { progressRecordId: undefined, wins: undefined },
+      );
+      expect(await listGoalPersonalWriting(uid, goal.id, "checkIns")).toEqual([updated]);
+      expect(updated.progressRecordId).toBeUndefined();
+      expect(updated.wins).toBeUndefined();
+    }, 30_000);
+
+    it("preserves review history while optional review fields are cleared", async () => {
+      const goal = await makeGoal();
+      const review = await createGoalPersonalWriting(uid, goal.id, "reviews", {
+        dateKey: today, title: "Weekly review", period: "weekly",
+        overallRating: 4, achievements: "Completed the plan",
+      }, goal.version);
+      const edited = await updateGoalPersonalWriting(
+        uid, goal.id, "reviews", review.id, goal.version + 1, review.version,
+        { achievements: undefined },
+      );
+      expect(edited.achievements).toBeUndefined();
+      expect(await listGoalPersonalWriting(uid, goal.id, "reviews")).toEqual([edited]);
+      const eventSnapshot = await getDocsFromServer(goalHistoryEventsCollection(uid, goal.id));
+      expect(eventSnapshot.docs.map((document) => document.data())).toContainEqual(
+        expect.objectContaining({ type: "review_recorded", reviewId: review.id }),
+      );
+    }, 30_000);
+
     it("preserves historical category links when a category is archived and removed", async () => {
       const category = await createGoalOrganizationEntity(uid, "goalCategories", {
         input: { name: "Health" },
@@ -936,6 +996,116 @@ describe.skipIf(!emulator.enabled)(
 
       expect(await requireGoal(uid, goal.id)).toEqual(goal);
       expect(await loadGoalChildren(uid, goal.id)).toEqual(before);
+    }, 30_000);
+
+    it.each(["document", "request"] as const)(
+      "rejects an oversized weighting %s without writing any changes",
+      async (kind) => {
+        const original = await makeGoal({ measurement: createEqualMilestoneConfiguration() });
+        const { entity, goal } = await createGoalMilestone(
+          uid, original.id,
+          childCreation(original, { goalId: original.id, title: "Seed milestone" }),
+        );
+        const collection = adminDb.collection(`users/${uid}/goals/${goal.id}/milestones`);
+        const count = kind === "document" ? 140 : 200;
+        const dependencyIds = Array.from({ length: 50 }, (_, index) =>
+          `dependency-${index}`.padEnd(150, "a"),
+        );
+        // Seed representative data in small batches to keep setup below request limits.
+        for (let start = 1; start < count; start += 25) {
+          const batch = adminDb.batch();
+          for (let order = start; order < Math.min(start + 25, count); order += 1) {
+            const reference = kind === "document" && order <= dependencyIds.length
+              ? collection.doc(dependencyIds[order - 1])
+              : collection.doc();
+            batch.set(reference, {
+              ...entity, id: reference.id, order,
+              ...(kind === "document"
+                ? { dependencyIds: order <= dependencyIds.length ? [] : dependencyIds }
+                : {
+                    description: "界".repeat(5000),
+                    successCriteria: "界".repeat(5000),
+                    notes: "界".repeat(10000),
+                  }),
+            });
+          }
+          await batch.commit();
+        }
+
+        const before = await loadGoalChildren(uid, goal.id);
+        const baseWeight = Math.floor(10000 / count);
+        const remainder = 10000 % count;
+        await expect(updateGoalMilestoneWeighting(uid, goal.id, {
+          expectedGoalVersion: goal.version,
+          effectiveDateKey: today,
+          weightingMode: "custom",
+          weights: before.milestones.map(({ id }, index) => ({
+            milestoneId: id, weight: baseWeight + (index < remainder ? 1 : 0),
+          })),
+        })).rejects.toMatchObject({ errorCode: `milestone_weighting_${kind}_size_exceeded` });
+
+        expect(await requireGoal(uid, goal.id)).toEqual(goal);
+        expect(await loadGoalChildren(uid, goal.id)).toEqual(before);
+      }, 120_000,
+    );
+
+    it("rebuilds the saved projection after weighting and milestone archival changes", async () => {
+      const initial = await makeGoal({
+        measurement: createEqualMilestoneConfiguration(),
+        startImmediately: true,
+      });
+      const first = await createGoalMilestone(uid, initial.id, childCreation(initial, {
+        goalId: initial.id, title: "Completed milestone",
+      }));
+      const second = await createGoalMilestone(uid, initial.id, childCreation(first.goal, {
+        goalId: initial.id, title: "Archived and restored milestone",
+      }));
+      let goal = (await mutateGoalMilestone(uid, initial.id, childMutation(
+        second.goal, first.entity, { operation: "complete" },
+      ))).goal;
+      const weight = (custom: boolean, firstWeight = 0) => updateGoalMilestoneWeighting(
+        uid, goal.id, {
+          expectedGoalVersion: goal.version,
+          effectiveDateKey: today,
+          weightingMode: custom ? "custom" : "equal",
+          weights: custom ? [
+            { milestoneId: first.entity.id, weight: firstWeight },
+            { milestoneId: second.entity.id, weight: 10000 - firstWeight },
+          ] : [],
+        },
+      );
+      async function expectReplay() {
+        const history = await loadGoalProgressHistory(uid, goal.id);
+        const { milestones } = await loadGoalChildren(uid, goal.id);
+        const rebuilt = rebuildPersistedGoalProjection({
+          goal, history, milestones,
+          records: history.records,
+          revisions: history.revisions,
+          timestamp: goal.updatedAt,
+        });
+        expect(rebuilt.measurementProjection).toEqual({
+          ...goal.measurementProjection,
+          historyVersion: goal.historyVersion + 1,
+          calculatedAt: goal.updatedAt,
+        });
+      }
+
+      goal = await weight(true, 7500);
+      await expectReplay();
+      goal = await weight(false);
+      const current = (await loadGoalChildren(uid, goal.id)).milestones.find(
+        ({ id }) => id === second.entity.id,
+      )!;
+      const archived = await mutateGoalMilestone(uid, goal.id, childMutation(
+        goal, current, { operation: "archive" },
+      ));
+      goal = archived.goal;
+      await expectReplay();
+      goal = (await mutateGoalMilestone(uid, goal.id, childMutation(
+        goal, archived.entity, { operation: "restore" },
+      ))).goal;
+      goal = await weight(true, 2500);
+      await expectReplay();
     }, 30_000);
 
     it("applies only one concurrent custom weighting and keeps history readable", async () => {
