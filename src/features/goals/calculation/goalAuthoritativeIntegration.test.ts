@@ -2432,3 +2432,141 @@ describe("End-to-end authoritative failure propagation", () => {
     });
   });
 });
+
+/* =========================================================
+   Authoritative history version boundary integration
+   ========================================================= */
+
+describe("Authoritative history version boundary integration", () => {
+  it.each([
+    [11, 2],
+    [2, 11],
+    [11, 12],
+    [100, 2],
+  ])(
+    "rejects revision history versions %s and %s",
+    (firstVersion, secondVersion) => {
+      const history =
+        createConvertedHistory();
+
+      const invalid: AuthoritativeHistory = {
+        ...history,
+
+        measurementRevisions:
+          history.measurementRevisions.map(
+            (revision) => ({
+              ...revision,
+
+              historyVersion:
+                revision.revision === 1
+                  ? firstVersion
+                  : secondVersion,
+            }),
+          ),
+      };
+
+      const snapshot =
+        structuredClone(invalid);
+
+      deepFreeze(invalid);
+
+      const mutation =
+        executeGoalProgressMutation(
+          createMutationInput(
+            invalid,
+            "correct",
+            1,
+          ),
+        );
+
+      expect(mutation).toMatchObject({
+        status: "error",
+        errorCode: "history_version_conflict",
+      });
+
+      expect(mutation)
+        .not.toHaveProperty("record");
+
+      expect(mutation)
+        .not.toHaveProperty("revision");
+
+      const rebuilding =
+        rebuildGoalProjection({
+          calculatedAt: CALCULATED_AT,
+
+          recalculation:
+            createRecalculationInput(invalid),
+        });
+
+      expect(rebuilding).toMatchObject({
+        status: "error",
+        errorCode: "recalculation_failure",
+
+        cause: {
+          errorCode: "reconstruction_failure",
+
+          cause: {
+            errorCode: "history_version_conflict",
+          },
+        },
+      });
+
+      expect(rebuilding)
+        .not.toHaveProperty("projection");
+
+      expect(invalid).toEqual(snapshot);
+    },
+  );
+
+  it("accepts a measurement revision at the authoritative boundary", () => {
+    const history =
+      createConvertedHistory();
+
+    const valid: AuthoritativeHistory = {
+      ...history,
+
+      measurementRevisions:
+        history.measurementRevisions.map(
+          (revision) => ({
+            ...revision,
+
+            historyVersion:
+              revision.revision === 2
+                ? history.context.historyVersion
+                : revision.historyVersion,
+          }),
+        ),
+    };
+
+    const before =
+      requireVerifiedProjection(valid);
+
+    expect(before.projection)
+      .toMatchObject({
+        historyVersion: 10,
+
+        state: {
+          currentValue: 100,
+        },
+      });
+
+    const corrected =
+      applyAuthoritativeMutation(
+        valid,
+        "correct",
+        1,
+        75,
+      );
+
+    expect(
+      requireVerifiedProjection(corrected.history)
+        .projection,
+    ).toMatchObject({
+      historyVersion: 11,
+
+      state: {
+        currentValue: 150,
+      },
+    });
+  });
+});

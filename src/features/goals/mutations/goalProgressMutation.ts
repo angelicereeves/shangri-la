@@ -387,14 +387,23 @@ export function executeGoalProgressMutation(
     };
   }
 
-  if (
-    latestMeasurementRevision.historyVersion >
-    context.historyVersion
-  ) {
-    return {
-      status: "error",
-      errorCode: "history_version_conflict",
-    };
+  /*
+   * Every historical measurement revision must remain
+   * within the authoritative history version boundary.
+   *
+   * Measurement revision ordering alone does not establish
+   * history version consistency.
+   */
+  for (const revision of history.measurementRevisions) {
+    if (
+      revision.historyVersion >
+      context.historyVersion
+    ) {
+      return {
+        status: "error",
+        errorCode: "history_version_conflict",
+      };
+    }
   }
 
   /* -----------------------------------------------------
