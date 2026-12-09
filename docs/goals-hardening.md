@@ -48,21 +48,28 @@ Verified 138 standalone security checks and seven Goals integration tests, inclu
 
 Personal writing stays mounted when the same goal refreshes or a conflict triggers a reload. Refresh blocks writes until the current version is available, and successful writes preserve the selected writing tab, filters and page. The query regression tests cover a refresh failure, retry and account switching. The organization, personal writing and recurrence editors use the application's navigation guard for unsaved drafts.
 
+## Follow-up audit fixes
+
+- Goal creation and every advance of the configuration, measurement, planning, and structural counters now require matching immutable revision documents in the same commit. A history counter advance requires a matching event. New revision IDs are derived from the goal document version. Existing revision IDs continue to work when reading history.
+- Organization creation, reorder, archive, and restore share a versioned order document for each account and collection. Reorder checks membership after reading that document inside the transaction. Concurrent creates serialize their order allocation, and stale reorders fail without partially moving entries. Existing collections initialize their order document on their first ordering write. Restore keeps the previous position when it is available and appends the item when that position is occupied.
+- Emulator coverage exercises a 100-milestone custom weighting commit and its return to equal weighting. The service counts the goal, changed milestones, and immutable history documents against Firestore's 500-write ceiling before committing.
+
+Deploy the updated client and Firestore rules together. The rules require deterministic IDs and the organization order document for new writes. Older clients need to reload before making those changes.
+
 ## Remaining work and merge decision
 
 The branch is a hardening increment. The following items still require verification or implementation and have no approved deferral.
 
 | Priority | Remaining issue | Register coverage |
 | --- | --- | --- |
-| High | Rules still accept shallow measurement and planning maps and do not require a matching immutable document for every root revision-counter advance. Several historical collections use random document IDs, so rules cannot look up each required revision by its counter. Broader write-shape validation must stay within Firestore's expression and document-access limits. | H03, H20, H26, H28, H32, H37 |
+| High | Measurement and planning rules match each new revision to the goal snapshot. Deeper schema validation for measurement, planning and historical payloads remains subject to Firestore's expression and document-access limits. | H03, H20, H26, H28, H32, H37 |
 | High | The API validates vision, value and aspiration links in transactions. Rules validate the association container and new category references, with no equivalent cross-document validation for every item in the three reference arrays. These arrays allow up to 50 references each and exceed the rules' document-access budget at full size. | H13, H20, H32, H37 |
-| High | Two competing weights and historical record loading are covered. Large weighting transactions, document and request size ceilings, repeated mode transitions and full replay after milestone lifecycle changes still need emulator coverage. | H01–H10 |
-| High | Organization reorder verifies the active collection before opening its transaction. A concurrent insertion can occur after that read. Concurrent creates can also choose the same order, with the current ID tie-breaker providing a stable display. Collection membership still needs an atomic concurrency mechanism. | H11–H14 |
+| High | Tests cover competing weights, a 100-milestone round trip and the write-count ceiling. Independent coverage for document and request byte ceilings and full replay after milestone lifecycle changes remains open. | H01–H10 |
 | Medium | Organization appearance inputs, keyboard workflows and large organization and association selectors need more UI coverage. Lists for organization, recurring definitions and personal writing still load whole collections. Occurrence history is paginated. | H15–H19, H22–H24, H29, H36 |
 | Medium | Check-ins still lack an editor workflow to link a measurement record. Writing recovery and field clearing are covered for reflections, with additional tests needed for check-ins, reviews and replay. | H25–H31 |
 | Medium | Add broader recurrence permission and provenance rejection cases, browser checks for pause, resume, archive and restore, and a decision on recurrence-specific activity events. | H32–H38 |
 
-The open high-priority items block merge readiness. The work is committed on the local hardening branch and attached to the chat. The Cloud workspace could read the repository, but GitHub rejected the push because the workspace has no usable credential. Both remote source branches remain at their original commits.
+The hardening work is tracked in draft PR #5. The remaining items and merge destination require review before that draft is merged.
 
 ## Verification results
 
@@ -70,9 +77,9 @@ The open high-priority items block merge readiness. The work is committed on the
 | --- | --- |
 | TypeScript | Passed |
 | ESLint | Zero errors and zero warnings |
-| Full Vitest suite | 21,215 passed across 196 files, with both emulator suites enabled |
-| Goals service integration | 18 passed against the final rules |
-| Standalone Goals security checks | 176 passed |
+| Full Vitest suite | 21,219 passed across 196 files, with both emulator suites enabled |
+| Goals service integration | 22 passed against the final rules |
+| Standalone Goals security checks | 179 passed |
 | Production build | Passed with demo public Firebase configuration |
 | Chromium smoke test | Passed recurring creation, duplicate generation, paginated history, the generated goal route, draft preservation through refresh and canceled navigation, and filter preservation after saving a reflection at mobile and desktop widths |
 
