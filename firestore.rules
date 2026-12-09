@@ -2572,6 +2572,541 @@ service cloud.firestore {
     }
 
     // ========================================
+    // GOALS SHARED VALIDATION
+    // ========================================
+
+    function goalPath(uid, goalId) {
+      return /databases/$(database)/documents/users/$(uid)/goals/$(goalId);
+    }
+
+    function goalValidIdentity(data, uid, id) {
+      return scheduleValidOwnership(data, uid, id);
+    }
+
+    function goalValidChildIdentity(data, uid, goalId, id) {
+      return goalValidIdentity(data, uid, id)
+        && data.goalId == goalId
+        && scheduleValidId(goalId);
+    }
+
+    function goalValidVersion(value) {
+      return habitValidVersion(value);
+    }
+
+    function goalValidTimestamp(value) {
+      return scheduleValidISOString(value);
+    }
+
+    function goalValidMutableDocument(data) {
+      return goalValidVersion(data.version)
+        && goalValidTimestamp(data.createdAt)
+        && goalValidTimestamp(data.updatedAt)
+        && data.updatedAt >= data.createdAt;
+    }
+
+    function goalValidMutableCreation(data) {
+      return goalValidMutableDocument(data)
+        && data.version == 1
+        && data.createdAt == data.updatedAt;
+    }
+
+    function goalValidMutableUpdate(previous, next) {
+      return goalValidMutableDocument(next)
+        && next.id == previous.id
+        && next.userId == previous.userId
+        && next.createdAt == previous.createdAt
+        && next.version == previous.version + 1
+        && next.updatedAt >= previous.updatedAt;
+    }
+
+    function goalValidCounterAdvance(previous, next) {
+      return goalValidVersion(next)
+        && next >= previous
+        && next <= previous + 1;
+    }
+
+    // ========================================
+    // GOAL ROOT VALIDATION
+    // ========================================
+
+    function goalValidRoot(data, uid, id) {
+      return goalValidIdentity(data, uid, id)
+        && goalValidMutableDocument(data)
+        && habitValidNonemptyText(data.title, 200)
+        && data.status in [
+          'not_started',
+          'active',
+          'paused',
+          'completed',
+          'abandoned'
+        ]
+        && data.measurement is map
+        && data.planning is map
+        && data.measurementProjection is map
+        && goalValidVersion(data.configurationRevision)
+        && goalValidVersion(data.measurementRevision)
+        && goalValidVersion(data.planningRevision)
+        && goalValidVersion(data.structuralVersion)
+        && goalValidVersion(data.historyVersion);
+    }
+
+    function goalValidRootCreation(data) {
+      return goalValidMutableCreation(data)
+        && data.status in ['not_started', 'active']
+        && data.configurationRevision == 1
+        && data.measurementRevision == 1
+        && data.planningRevision == 1
+        && data.structuralVersion == 1
+        && data.historyVersion == 1
+        && !('archivedAt' in data);
+    }
+
+    function goalValidRootUpdate(previous, next) {
+      return goalValidMutableUpdate(previous, next)
+        && goalValidCounterAdvance(
+          previous.configurationRevision,
+          next.configurationRevision
+        )
+        && goalValidCounterAdvance(
+          previous.measurementRevision,
+          next.measurementRevision
+        )
+        && goalValidCounterAdvance(
+          previous.planningRevision,
+          next.planningRevision
+        )
+        && goalValidCounterAdvance(
+          previous.structuralVersion,
+          next.structuralVersion
+        )
+        && goalValidCounterAdvance(
+          previous.historyVersion,
+          next.historyVersion
+        );
+    }
+
+    // ========================================
+    // ATOMIC PARENT VALIDATION
+    // ========================================
+
+    function goalParentAdvanced(uid, goalId) {
+      let path = goalPath(uid, goalId);
+      let parent = getAfter(path).data;
+
+      return existsAfter(path)
+        && parent.id == goalId
+        && parent.userId == uid
+        && (
+          (
+            !exists(path)
+            && parent.version == 1
+          )
+          || (
+            exists(path)
+            && parent.version == get(path).data.version + 1
+          )
+        );
+    }
+
+    function goalParentHistoryAdvanced(uid, goalId) {
+      let path = goalPath(uid, goalId);
+
+      return goalParentAdvanced(uid, goalId)
+        && exists(path)
+        && getAfter(path).data.historyVersion
+          == get(path).data.historyVersion + 1;
+    }
+
+    function goalParentEditable(uid, goalId) {
+      let path = goalPath(uid, goalId);
+
+      return exists(path)
+        && !('archivedAt' in get(path).data)
+        && !('archivedAt' in getAfter(path).data);
+    }
+
+    // ========================================
+    // CHILD DOCUMENT VALIDATION
+    // ========================================
+
+    function goalValidMilestone(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && goalValidMutableDocument(data)
+        && habitValidNonemptyText(data.title, 200)
+        && data.status in [
+          'not_started',
+          'in_progress',
+          'completed',
+          'skipped',
+          'cancelled'
+        ]
+        && data.dependencyIds is list;
+    }
+
+    function goalValidAction(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && goalValidMutableDocument(data)
+        && habitValidNonemptyText(data.title, 200)
+        && data.status in [
+          'pending',
+          'in_progress',
+          'completed',
+          'skipped',
+          'cancelled'
+        ]
+        && data.isRequired is bool;
+    }
+
+    function goalValidProgressRecord(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && goalValidMutableDocument(data)
+        && scheduleValidId(data.operationId)
+        && goalValidVersion(data.sequence)
+        && goalValidVersion(data.measurementRevision)
+        && goalValidVersion(data.currentRevision)
+        && data.currentRevision <= data.version
+        && scheduleValidDate(data.effectiveDateKey)
+        && goalValidTimestamp(data.recordedAt)
+        && data.recordedAt == data.createdAt
+        && data.operation is map
+        && data.status in ['effective', 'voided']
+        && (
+          (
+            data.status == 'effective'
+            && !('voidedAt' in data)
+          )
+          || (
+            data.status == 'voided'
+            && goalValidTimestamp(data.voidedAt)
+            && data.currentRevision >= 2
+          )
+        );
+    }
+
+    function goalValidProgressRecordUpdate(previous, next) {
+      return goalValidMutableUpdate(previous, next)
+        && next.goalId == previous.goalId
+        && next.operationId == previous.operationId
+        && next.sequence == previous.sequence
+        && next.measurementRevision == previous.measurementRevision
+        && next.recordedAt == previous.recordedAt
+        && next.currentRevision == previous.currentRevision + 1;
+    }
+
+    // ========================================
+    // IMMUTABLE HISTORY VALIDATION
+    // ========================================
+
+    function goalRevisionMatchesParent(uid, goalId, data, field) {
+      let path = goalPath(uid, goalId);
+      let parent = getAfter(path).data;
+
+      return goalValidVersion(data.revision)
+        && data.revision == parent[field]
+        && goalParentAdvanced(uid, goalId)
+        && (
+          !exists(path)
+          || parent[field] == get(path).data[field] + 1
+        );
+    }
+
+    function goalValidProgressRevision(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && scheduleValidId(data.recordId)
+        && scheduleValidId(data.operationId)
+        && goalValidVersion(data.revision)
+        && goalValidVersion(data.measurementRevision)
+        && scheduleValidDate(data.effectiveDateKey)
+        && goalValidTimestamp(data.createdAt)
+        && data.operation is map
+        && data.revisionType in [
+          'original', 'correction', 'void', 'restore'
+        ]
+        && data.status in ['effective', 'voided']
+        && (
+          (
+            data.revisionType == 'original'
+            && data.revision == 1
+            && data.status == 'effective'
+          )
+          || (
+            data.revisionType == 'correction'
+            && data.revision >= 2
+            && data.status == 'effective'
+          )
+          || (
+            data.revisionType == 'void'
+            && data.revision >= 2
+            && data.status == 'voided'
+          )
+          || (
+            data.revisionType == 'restore'
+            && data.revision >= 3
+            && data.status == 'effective'
+          )
+        );
+    }
+
+    function goalProgressRevisionMatchesRecord(uid, goalId, data) {
+      let path = /databases/$(database)/documents/users/$(uid)/goals/$(goalId)/progressRecords/$(data.recordId);
+      let record = getAfter(path).data;
+
+      return existsAfter(path)
+        && record.userId == uid
+        && record.goalId == goalId
+        && record.id == data.recordId
+        && record.currentRevision == data.revision
+        && record.measurementRevision == data.measurementRevision
+        && record.effectiveDateKey == data.effectiveDateKey
+        && record.operation == data.operation
+        && record.status == data.status
+        && record.updatedAt == data.createdAt
+        && (
+          (
+            !exists(path)
+            && data.revision == 1
+          )
+          || (
+            exists(path)
+            && record.currentRevision
+              == get(path).data.currentRevision + 1
+          )
+        );
+    }
+
+    function goalValidHistoryEvent(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && scheduleValidId(data.operationId)
+        && goalValidVersion(data.sequence)
+        && scheduleValidDate(data.effectiveDateKey)
+        && goalValidTimestamp(data.recordedAt)
+        && data.type is string
+        && data.category is string
+        && goalValidVersion(data.configurationRevision)
+        && goalValidVersion(data.measurementRevision)
+        && goalValidVersion(data.planningRevision)
+        && goalValidVersion(data.structuralVersion)
+        && goalValidVersion(data.historyVersion);
+    }
+
+    function goalHistoryEventMatchesParent(uid, goalId, data) {
+      let parent = getAfter(goalPath(uid, goalId)).data;
+
+      return goalParentAdvanced(uid, goalId)
+        && data.sequence == parent.version
+        && data.configurationRevision == parent.configurationRevision
+        && data.measurementRevision == parent.measurementRevision
+        && data.planningRevision == parent.planningRevision
+        && data.structuralVersion == parent.structuralVersion
+        && data.historyVersion == parent.historyVersion
+        && data.recordedAt == parent.updatedAt;
+    }
+
+    function goalValidProgressText(data, uid, goalId, id) {
+      return goalValidChildIdentity(data, uid, goalId, id)
+        && data.keys().hasOnly([
+          'id', 'userId', 'goalId', 'recordId',
+          'operationId', 'type', 'text', 'createdAt'
+        ])
+        && scheduleValidId(data.recordId)
+        && scheduleValidId(data.operationId)
+        && data.type in ['notes', 'reason']
+        && habitValidNonemptyText(data.text, 10000)
+        && goalValidTimestamp(data.createdAt);
+    }
+
+    // ========================================
+    // GOALS PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/goals/{goalId} {
+
+      allow get, list: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && goalValidRoot(request.resource.data, uid, goalId)
+        && goalValidRootCreation(request.resource.data);
+
+      allow update: if isOwner(uid)
+        && goalValidRoot(request.resource.data, uid, goalId)
+        && goalValidRootUpdate(
+          resource.data,
+          request.resource.data
+        );
+
+      allow delete: if false;
+
+      match /milestones/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidMilestone(request.resource.data, uid, goalId, id)
+          && goalValidMutableCreation(request.resource.data)
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update: if isOwner(uid)
+          && goalValidMilestone(request.resource.data, uid, goalId, id)
+          && goalValidMutableUpdate(resource.data, request.resource.data)
+          && request.resource.data.goalId == resource.data.goalId
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
+      }
+
+      match /actions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidAction(request.resource.data, uid, goalId, id)
+          && goalValidMutableCreation(request.resource.data)
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update: if isOwner(uid)
+          && goalValidAction(request.resource.data, uid, goalId, id)
+          && goalValidMutableUpdate(resource.data, request.resource.data)
+          && request.resource.data.goalId == resource.data.goalId
+          && goalParentAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
+      }
+
+      match /progressRecords/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidProgressRecord(request.resource.data, uid, goalId, id)
+          && goalValidMutableCreation(request.resource.data)
+          && request.resource.data.currentRevision == 1
+          && request.resource.data.status == 'effective'
+          && goalParentHistoryAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId)
+          && get(goalPath(uid, goalId)).data.status == 'active'
+          && request.resource.data.measurementRevision
+            == getAfter(goalPath(uid, goalId)).data.measurementRevision;
+
+        allow update: if isOwner(uid)
+          && goalValidProgressRecord(request.resource.data, uid, goalId, id)
+          && goalValidProgressRecordUpdate(
+            resource.data,
+            request.resource.data
+          )
+          && goalParentHistoryAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow delete: if false;
+      }
+
+      match /configurationRevisions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidChildIdentity(request.resource.data, uid, goalId, id)
+          && goalRevisionMatchesParent(
+            uid, goalId, request.resource.data,
+            'configurationRevision'
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /measurementRevisions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidChildIdentity(request.resource.data, uid, goalId, id)
+          && goalRevisionMatchesParent(
+            uid, goalId, request.resource.data,
+            'measurementRevision'
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /planningRevisions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidChildIdentity(request.resource.data, uid, goalId, id)
+          && goalRevisionMatchesParent(
+            uid, goalId, request.resource.data,
+            'planningRevision'
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /structuralRevisions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidChildIdentity(request.resource.data, uid, goalId, id)
+          && goalRevisionMatchesParent(
+            uid, goalId, request.resource.data,
+            'structuralVersion'
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /progressRevisions/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidProgressRevision(request.resource.data, uid, goalId, id)
+          && goalParentHistoryAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId)
+          && goalProgressRevisionMatchesRecord(
+            uid, goalId, request.resource.data
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /historyEvents/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidHistoryEvent(request.resource.data, uid, goalId, id)
+          && goalHistoryEventMatchesParent(
+            uid, goalId, request.resource.data
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /derivationEvidence/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidChildIdentity(request.resource.data, uid, goalId, id)
+          && goalValidVersion(request.resource.data.measurementRevision)
+          && request.resource.data.structuralRevision is map
+          && request.resource.data.completionEvidence is list
+          && goalParentHistoryAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId)
+          && request.resource.data.measurementRevision
+            == getAfter(goalPath(uid, goalId)).data.measurementRevision;
+
+        allow update, delete: if false;
+      }
+
+      match /progressText/{id} {
+        allow get, list: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && goalValidProgressText(request.resource.data, uid, goalId, id)
+          && goalParentHistoryAdvanced(uid, goalId)
+          && goalParentEditable(uid, goalId);
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
 
