@@ -1,9 +1,6 @@
 import {
   getDocsFromServer,
-  runTransaction,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
 
 import {
   goalDocument,
@@ -48,7 +45,7 @@ import type {
 
 import type { Goal } from "@/types/goals";
 
-import { GoalConflictError } from "./goalService";
+import { GoalConflictError, runGoalVersionedTransaction } from "./goalService";
 
 /* =========================================================
    Personal writing contracts
@@ -271,7 +268,7 @@ export async function createGoalPersonalWriting<
     "historyEvents",
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const [
       parentSnapshot,
       entrySnapshot,
@@ -384,7 +381,7 @@ async function mutateGoalPersonalWriting<
     entryId,
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const [parentSnapshot, entrySnapshot] =
       await Promise.all([
         transaction.get(parentReference),

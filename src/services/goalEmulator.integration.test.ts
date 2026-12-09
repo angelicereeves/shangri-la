@@ -59,7 +59,29 @@ import {
   mutateGoalMilestone,
   createGoalAction,
   mutateGoalAction,
+  updateGoalMilestoneWeighting,
 } from "./goalChildMutationService";
+
+import {
+  createGoalPersonalWriting,
+  listGoalPersonalWriting,
+  updateGoalPersonalWriting,
+  transitionGoalPersonalWritingArchival,
+} from "./goalPersonalWritingService";
+import {
+  createGoalOrganizationEntity,
+  transitionGoalOrganizationArchival,
+} from "./goalOrganizationService";
+import {
+  createGoalRecurringDefinition,
+  listGoalRecurringDefinitionRevisions,
+  listGoalRecurringOccurrences,
+  updateGoalRecurringDefinition,
+} from "./goalRecurringDefinitionService";
+import {
+  generateGoalRecurringOccurrence,
+  GoalOccurrenceUnavailableError,
+} from "./goalRecurringOccurrenceService";
 
 import {
   loadGoalChildren,
@@ -735,6 +757,207 @@ describe.skipIf(!emulator.enabled)(
 
       expect(await requireGoal(uid, original.id))
         .toEqual(updated);
+    }, 30_000);
+
+    it("commits either a reflection or a concurrent archive without partial writes", async () => {
+      const goal = await makeGoal();
+      const [reflection, archive] = await Promise.allSettled([
+        createGoalPersonalWriting(
+          uid, goal.id, "reflections",
+          { title: "Reflection", content: "A private draft", dateKey: today },
+          goal.version,
+        ),
+        transitionGoalArchival(uid, goal.id, mutation(goal, { operation: "archive" })),
+      ]);
+
+      const entries = await listGoalPersonalWriting(uid, goal.id, "reflections");
+      const current = await requireGoal(uid, goal.id);
+      expect(current.version).toBe(goal.version + 1);
+      if (reflection.status === "fulfilled") {
+        expect(archive).toMatchObject({ status: "rejected", reason: expect.any(GoalConflictError) });
+        expect(entries).toEqual([reflection.value]);
+        expect(current.archivedAt).toBeUndefined();
+      } else {
+        expect(reflection.reason).toBeInstanceOf(GoalConflictError);
+        expect(archive.status).toBe("fulfilled");
+        expect(entries).toEqual([]);
+        expect(current.archivedAt).toBeDefined();
+      }
+    }, 30_000);
+
+    it("clears optional writing fields and preserves the entry through archive and restore", async () => {
+      const goal = await makeGoal();
+      const entry = await createGoalPersonalWriting(
+        uid, goal.id, "reflections",
+        { title: "Reflection", content: "Draft", dateKey: today, nextSteps: "A next step" },
+        goal.version,
+      );
+      const edited = await updateGoalPersonalWriting(
+        uid, goal.id, "reflections", entry.id,
+        goal.version + 1, entry.version, { nextSteps: undefined },
+      );
+      expect(edited.nextSteps).toBeUndefined();
+      const archived = await transitionGoalPersonalWritingArchival(
+        uid, goal.id, "reflections", entry.id,
+        goal.version + 2, edited.version, true,
+      );
+      expect(archived.archivedAt).toBeDefined();
+      expect(await listGoalPersonalWriting(uid, goal.id, "reflections")).toEqual([]);
+      const restored = await transitionGoalPersonalWritingArchival(
+        uid, goal.id, "reflections", entry.id,
+        goal.version + 3, archived.version, false,
+      );
+      expect(restored.archivedAt).toBeUndefined();
+      expect(await listGoalPersonalWriting(uid, goal.id, "reflections")).toEqual([restored]);
+    }, 30_000);
+
+    it("preserves historical category links when a category is archived and removed", async () => {
+      const category = await createGoalOrganizationEntity(uid, "goalCategories", {
+        input: { name: "Health" },
+        order: 0,
+      });
+      const goal = await makeGoal({ associations: { categoryId: category.id } });
+      await transitionGoalOrganizationArchival(uid, "goalCategories", category.id, {
+        expectedVersion: category.version,
+        archived: true,
+      });
+      const updated = await updateGoal(uid, goal.id, mutation(goal, {
+        associations: { categoryId: undefined },
+      }));
+      expect(updated.associations.categoryId).toBeUndefined();
+      const revisions = await listGoalConfigurationRevisions(uid, goal.id);
+      expect(revisions).toHaveLength(2);
+      expect(revisions[0].associations.categoryId).toBe(category.id);
+      expect(revisions[1].associations.categoryId).toBeUndefined();
+    }, 30_000);
+
+    it("applies only one concurrent custom weighting and keeps history readable", async () => {
+      const original = await makeGoal({ measurement: createEqualMilestoneConfiguration() });
+      const first = await createGoalMilestone(
+        uid, original.id,
+        childCreation(original, { goalId: original.id, title: "First" }),
+      );
+      const second = await createGoalMilestone(
+        uid, original.id,
+        childCreation(first.goal, { goalId: original.id, title: "Second" }),
+      );
+      const update = (weight: number) => updateGoalMilestoneWeighting(
+        uid, original.id, {
+          expectedGoalVersion: second.goal.version,
+          effectiveDateKey: today,
+          weightingMode: "custom",
+          weights: [
+            { milestoneId: first.entity.id, weight },
+            { milestoneId: second.entity.id, weight: 10_000 - weight },
+          ],
+        },
+      );
+      const results = await Promise.allSettled([update(2000), update(7000)]);
+      const winningIndex = results.findIndex((result) => result.status === "fulfilled");
+      expect(winningIndex, results.map((result) =>
+        result.status === "rejected" ? String(result.reason) : result.status,
+      ).join("\n")).toBeGreaterThanOrEqual(0);
+      expect(results[1 - winningIndex]).toMatchObject({
+        status: "rejected", reason: expect.any(GoalConflictError),
+      });
+
+      const current = await requireGoal(uid, original.id);
+      expect(current.version).toBe(second.goal.version + 1);
+      const expectedWeight = winningIndex === 0 ? 2000 : 7000;
+      const children = await loadGoalChildren(uid, original.id);
+      expect(new Map(children.milestones.map(({ id, weight }) => [id, weight]))).toEqual(
+        new Map([[first.entity.id, expectedWeight], [second.entity.id, 10_000 - expectedWeight]]),
+      );
+      const history = await loadGoalProgressHistory(uid, original.id);
+      expect(history.goal.structuralVersion).toBe(current.structuralVersion);
+      expect(history.structuralRevisions).toHaveLength(current.structuralVersion);
+    }, 30_000);
+
+    it("deduplicates generation and preserves the original goal across competing revisions", async () => {
+      const definition = await createGoalRecurringDefinition(uid, {
+        configuration: { frequency: "weekly", startDateKey: today, enabled: true },
+        template: { title: "Original template", startImmediately: true },
+      });
+      const generate = (expectedVersion: number) => generateGoalRecurringOccurrence(
+        uid, definition.id, { dateKey: today, order: 0, expectedVersion },
+      );
+      const generated = await Promise.all([
+        generate(definition.version),
+        generate(definition.version),
+      ]);
+
+      expect(generated.filter(({ created }) => created)).toHaveLength(1);
+      expect(generated[0].goal).toEqual(generated[1].goal);
+      expect(await listGoalRecurringOccurrences(uid, definition.id)).toEqual([
+        generated[0].occurrence,
+      ]);
+      expect(await listGoals(uid)).toEqual([generated[0].goal]);
+
+      const revisions = await Promise.allSettled(["First edit", "Second edit"].map(
+        (title) => updateGoalRecurringDefinition(uid, definition.id, definition.version, {
+          template: { ...definition.template, title },
+        }),
+      ));
+      expect(revisions.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      expect(revisions.find((result) => result.status === "rejected")).toMatchObject({
+        reason: expect.any(GoalConflictError),
+      });
+      const history = await listGoalRecurringDefinitionRevisions(uid, definition.id);
+      expect(history.map((revision) => revision.definitionRevision).sort()).toEqual([1, 2]);
+      expect(history.find((revision) => revision.definitionRevision === 1)?.template)
+        .toEqual(definition.template);
+      expect(await requireGoal(uid, generated[0].goal.id)).toEqual(generated[0].goal);
+
+      const paused = await updateGoalRecurringDefinition(uid, definition.id, definition.version + 1, {
+        configuration: { ...definition.configuration, enabled: false },
+      });
+      await expect(generate(paused.version)).rejects.toBeInstanceOf(GoalOccurrenceUnavailableError);
+    }, 30_000);
+
+    it.each([
+      ["daily", "2024-02-29", "2024-02-29"],
+      ["weekly", "2024-02-26", "2024-03-03"],
+      ["monthly", "2024-02-01", "2024-02-29"],
+      ["quarterly", "2024-01-01", "2024-03-31"],
+      ["yearly", "2024-01-01", "2024-12-31"],
+    ])("accepts a calendar-aligned %s occurrence in the emulator", async (frequency, start, end) => {
+      const definition = await createGoalRecurringDefinition(uid, {
+        configuration: { frequency, startDateKey: "2024-01-01", enabled: true },
+        template: { title: "Calendar boundary" },
+      });
+      const { occurrence, goal } = await generateGoalRecurringOccurrence(uid, definition.id, {
+        dateKey: "2024-02-29",
+        expectedVersion: definition.version,
+        order: 0,
+      });
+      expect(occurrence.provenance).toMatchObject({
+        periodStartDateKey: start, periodEndDateKey: end,
+      });
+      expect(goal.planning).toMatchObject({
+        type: "custom", periodStartDate: start, periodEndDate: end,
+      });
+    }, 30_000);
+
+    it("lists occurrence pages newest first without repeating the cursor", async () => {
+      const definition = await createGoalRecurringDefinition(uid, {
+        configuration: { frequency: "daily", startDateKey: "2024-02-27", enabled: true },
+        template: { title: "Occurrence history" },
+      });
+      for (const dateKey of ["2024-02-27", "2024-02-28", "2024-02-29"]) {
+        await generateGoalRecurringOccurrence(uid, definition.id, {
+          dateKey, expectedVersion: definition.version, order: 0,
+        });
+      }
+
+      const first = await listGoalRecurringOccurrences(uid, definition.id, { pageSize: 2 });
+      const second = await listGoalRecurringOccurrences(uid, definition.id, {
+        pageSize: 2,
+        afterPeriodStartDateKey: first[1].provenance.periodStartDateKey,
+      });
+      expect(first.map(({ id }) => id)).toEqual([
+        "occurrence-2024-02-29", "occurrence-2024-02-28",
+      ]);
+      expect(second.map(({ id }) => id)).toEqual(["occurrence-2024-02-27"]);
     }, 30_000);
   },
 );

@@ -49,6 +49,7 @@ export interface GoalStructureSnapshotInput {
   readonly goal: unknown;
   readonly milestones: unknown;
   readonly actions: unknown;
+  readonly weightingMode?: "equal" | "custom";
 }
 
 export type GoalStructureSnapshotErrorCode =
@@ -213,7 +214,9 @@ export function buildGoalStructureSnapshot(
 
   let allocation: MilestoneAllocation;
 
-  if (configuration.weightingMode === "equal") {
+  const weightingMode = request.weightingMode ?? configuration.weightingMode;
+
+  if (weightingMode === "equal") {
     allocation = {
       type: "equal",
       applicableMilestoneIds:

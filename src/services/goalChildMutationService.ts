@@ -57,6 +57,7 @@ import {
 import {
   requireGoal,
   readTransactionGoal,
+  runGoalVersionedTransaction,
   assertDocumentsAbsent,
   GoalConflictError,
   GoalOperationError,
@@ -1119,7 +1120,7 @@ export async function updateGoalMilestoneWeighting(
      Execute atomic weighting transaction
   ------------------------------------------------------- */
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,

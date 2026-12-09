@@ -383,6 +383,9 @@ const revisionCollections = {
 };
 
 const childCollections = [
+  "reflections",
+  "checkIns",
+  "reviews",
   "milestones",
   "actions",
   "configurationRevisions",
@@ -603,6 +606,21 @@ async function runTests() {
     );
   });
 
+  await test("A lifecycle update without its matching history event is denied", async () => {
+    const goal = await read(root);
+    const next = advanceGoal(goal, { status: "paused", historyVersion: goal.historyVersion + 1 });
+    const lifecycleDates = {
+      ...goal.lifecycleDates,
+      statusChangedAt: next.updatedAt,
+      statusChangedDateKey: next.updatedAt.slice(0, 10),
+      pausedSince: next.updatedAt,
+    };
+    delete lifecycleDates.activeSince;
+
+    await expectDenied(() => setDoc(root, { ...next, lifecycleDates }));
+    assert.equal((await read(root)).version, goal.version);
+  });
+
   await test("Stale goal version denied", async () => {
     const goal = await read(root);
 
@@ -750,6 +768,18 @@ async function runTests() {
       [root, advanceGoal(goal)],
       [action, makeAction(uid, goalId, actionId)],
     ]);
+  });
+
+  await test("Atomic action creation rejects a missing milestone link", async () => {
+    const goal = await read(root);
+    const id = randomUUID();
+    const linkedAction = childRef(owner.db, uid, goalId, "actions", id);
+
+    await expectDenied(() => atomicWrite(owner.db, [
+      [root, advanceGoal(goal)],
+      [linkedAction, { ...makeAction(uid, goalId, id), milestoneId: randomUUID() }],
+    ]));
+    assert.equal((await read(root)).version, goal.version);
   });
 
   await test("Atomic milestone update accepted", async () => {

@@ -15,6 +15,7 @@ import {
 import {
   goalsCollection,
   goalDocument,
+  goalChildDocument,
   newGoalDocument,
   newGoalChildDocument,
 } from "@/lib/firebase/goalReferences";
@@ -260,9 +261,7 @@ export async function createGoal(
     );
 
   const eventReference =
-    newGoalChildDocument(
-      uid, goalId, "historyEvents",
-    );
+    newGoalChildDocument(uid, goalId, "historyEvents");
 
   const timestamp = new Date().toISOString();
 
@@ -367,29 +366,28 @@ export async function updateGoal(
     "planningRevisions",
   );
 
-  try {
-    return await runTransaction(db, async (transaction) => {
-      const goal = await readTransactionGoal(
-        transaction,
-        reference,
-        uid,
-        parameters.expectedVersion,
-      );
+  return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
+    const goal = await readTransactionGoal(
+      transaction,
+      reference,
+      uid,
+      parameters.expectedVersion,
+    );
 
-      const result = planGoalEdit({
-        goal,
-        input: parameters.input,
+    const result = planGoalEdit({
+      goal,
+      input: parameters.input,
 
-        metadata: {
-          userId: uid,
-          goalId,
-          operationId: revisionReference.id,
-          configurationRevisionId: revisionReference.id,
-          planningRevisionId: planningReference.id,
-          expectedVersion: parameters.expectedVersion,
-          timestamp: new Date().toISOString(),
-          effectiveDateKey: parameters.effectiveDateKey,
-        },
+      metadata: {
+        userId: uid,
+        goalId,
+        operationId: revisionReference.id,
+        configurationRevisionId: revisionReference.id,
+        planningRevisionId: planningReference.id,
+        expectedVersion: parameters.expectedVersion,
+        timestamp: new Date().toISOString(),
+        effectiveDateKey: parameters.effectiveDateKey,
+      },
     });
 
     if (result.status !== "success") {
@@ -442,7 +440,16 @@ export async function updateGoal(
     }
 
     return result.goal;
-    });
+  });
+}
+
+export async function runGoalVersionedTransaction<T>(
+  reference: DocumentReference,
+  expectedVersion: number,
+  operation: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  try {
+    return await runTransaction(db, operation);
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -450,21 +457,22 @@ export async function updateGoal(
       "code" in error &&
       (
         error.code === "permission-denied" ||
-        error.code === "aborted"
+        error.code === "aborted" ||
+        error.code === "already-exists"
       )
     ) {
-      let currentGoal: Goal | null = null;
+      let currentVersion: unknown;
 
       try {
-        currentGoal = await getGoal(uid, goalId);
+        currentVersion = (await getDocFromServer(reference)).data()?.version;
       } catch {
         // Preserve the original transaction error if
         // the current goal cannot be retrieved.
       }
 
       if (
-        currentGoal &&
-        currentGoal.version !== parameters.expectedVersion
+        typeof currentVersion === "number" &&
+        currentVersion !== expectedVersion
       ) {
         throw new GoalConflictError();
       }
@@ -487,11 +495,13 @@ async function persistGoalTransition(
   const reference = goalDocument(uid, goalId);
 
   const eventReference =
-    newGoalChildDocument(
-      uid, goalId, "historyEvents",
-    );
+    kind === "lifecycle"
+      ? goalChildDocument(
+          uid, goalId, "historyEvents", `lifecycle-${parameters.expectedVersion + 1}`,
+        )
+      : newGoalChildDocument(uid, goalId, "historyEvents");
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       reference,

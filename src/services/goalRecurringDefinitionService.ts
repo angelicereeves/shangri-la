@@ -1,7 +1,11 @@
 import {
   getDocFromServer,
   getDocsFromServer,
+  limit,
+  orderBy,
+  query,
   runTransaction,
+  startAfter,
 } from "firebase/firestore";
 
 import { db } from "@/lib/firebase/client";
@@ -40,7 +44,8 @@ import {
   type RequestCancellationOptions,
 } from "@/lib/utils/requestCancellation";
 
-import { GoalConflictError } from "./goalService";
+import { GoalConflictError, runGoalVersionedTransaction } from "./goalService";
+import { validateNewGoalAssociations } from "./goalAssociationValidation";
 
 /* =========================================================
    Errors
@@ -190,6 +195,10 @@ export async function createGoalRecurringDefinition(
       throw new GoalConflictError();
     }
 
+    await validateNewGoalAssociations(
+      transaction, uid, definition.template.associations,
+    );
+
     transaction.set(
       reference,
       serializeGoalData(definition),
@@ -220,7 +229,7 @@ export async function updateGoalRecurringDefinition(
   const reference =
     goalRecurringDefinitionDocument(uid, definitionId);
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(reference, expectedVersion, async (transaction) => {
     const snapshot = await transaction.get(reference);
 
     if (!snapshot.exists()) {
@@ -304,6 +313,13 @@ export async function updateGoalRecurringDefinition(
       throw new GoalConflictError();
     }
 
+    await validateNewGoalAssociations(
+      transaction,
+      uid,
+      next.template.associations,
+      current.template.associations,
+    );
+
     transaction.set(
       reference,
       serializeGoalData(next),
@@ -331,7 +347,7 @@ export async function transitionGoalRecurringDefinitionArchival(
   const reference =
     goalRecurringDefinitionDocument(uid, definitionId);
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(reference, expectedVersion, async (transaction) => {
     const snapshot = await transaction.get(reference);
 
     if (!snapshot.exists()) {
@@ -439,43 +455,37 @@ export async function listGoalRecurringDefinitionRevisions(
 export async function listGoalRecurringOccurrences(
   uid: string,
   definitionId: string,
-  options: RequestCancellationOptions = {},
+  options: RequestCancellationOptions & {
+    pageSize?: number;
+    afterPeriodStartDateKey?: string;
+  } = {},
 ): Promise<GoalRecurringOccurrence[]> {
   throwIfRequestCancelled(options.signal);
 
+  const occurrences = query(
+    goalRecurringOccurrencesCollection(uid, definitionId),
+    orderBy("provenance.periodStartDateKey", "desc"),
+  );
+  const fromCursor = options.afterPeriodStartDateKey === undefined
+    ? occurrences
+    : query(occurrences, startAfter(options.afterPeriodStartDateKey));
   const snapshot = await getDocsFromServer(
-    goalRecurringOccurrencesCollection(
-      uid,
-      definitionId,
-    ),
+    options.pageSize === undefined ? fromCursor : query(fromCursor, limit(options.pageSize)),
   );
 
   throwIfRequestCancelled(options.signal);
 
-  return snapshot.docs
-    .map((document) => {
-      const occurrence = deserializeGoalDocument(
-        document,
-        goalRecurringOccurrenceDocumentSchema,
-        uid,
-      );
-
-      if (
-        occurrence.provenance.definitionId !==
-        definitionId
-      ) {
-        throw new Error(
-          "Recurring occurrence definition mismatch.",
-        );
-      }
-
-      return occurrence;
-    })
-    .sort(
-      (left, right) =>
-        right.provenance.periodStartDateKey.localeCompare(
-          left.provenance.periodStartDateKey,
-        ) ||
-        left.id.localeCompare(right.id),
+  return snapshot.docs.map((document) => {
+    const occurrence = deserializeGoalDocument(
+      document,
+      goalRecurringOccurrenceDocumentSchema,
+      uid,
     );
+
+    if (occurrence.provenance.definitionId !== definitionId) {
+      throw new Error("Recurring occurrence definition mismatch.");
+    }
+
+    return occurrence;
+  });
 }

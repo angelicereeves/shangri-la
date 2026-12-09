@@ -185,17 +185,8 @@ export function resolveGoalOccurrencePeriod(
       ? recurrenceStart
       : boundaries.start;
 
-  let end = boundaries.end;
-
-  if (configuration.endDateKey !== undefined) {
-    const recurrenceEnd = parseDateKey(
-      configuration.endDateKey,
-    );
-
-    if (end > recurrenceEnd) {
-      end = recurrenceEnd;
-    }
-  }
+  const recurrenceEnd = parseDateKey(configuration.endDateKey ?? "9999-12-31");
+  const end = boundaries.end > recurrenceEnd ? recurrenceEnd : boundaries.end;
 
   return goalOccurrencePeriodSchema.parse({
     periodStartDateKey: formatDateKey(start),

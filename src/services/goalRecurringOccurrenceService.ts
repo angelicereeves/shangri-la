@@ -27,6 +27,7 @@ import {
 
 import {
   createGoalOccurrenceId,
+  createGoalOccurrenceIdForDate,
 } from "@/features/goals/recurrence/goalOccurrenceIdentity";
 
 import {
@@ -82,7 +83,7 @@ export async function getGoalRecurringOccurrence(
   if (
     occurrence.provenance.definitionId !== definitionId ||
     occurrence.id !==
-      createGoalOccurrenceId(occurrence.provenance)
+      createGoalOccurrenceIdForDate(occurrence.provenance.periodStartDateKey)
   ) {
     throw new Error("Invalid recurring occurrence identity.");
   }

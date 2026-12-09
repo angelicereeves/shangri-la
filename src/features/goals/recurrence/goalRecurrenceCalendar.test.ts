@@ -61,6 +61,17 @@ describe("Goal recurrence calendar", () => {
     });
   });
 
+  it("clips a final weekly period at the maximum supported date", () => {
+    const config = configuration("weekly");
+    const period = resolveGoalOccurrencePeriod(config, "9999-12-31");
+
+    expect(period).toEqual({
+      periodStartDateKey: "9999-12-27",
+      periodEndDateKey: "9999-12-31",
+    });
+    expect(resolveNextGoalOccurrencePeriod(config, period!)).toBeNull();
+  });
+
   it("clips the first period", () => {
     expect(
       resolveGoalOccurrencePeriod(
