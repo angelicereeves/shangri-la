@@ -7,8 +7,7 @@ import {
   AlertCircle,
   RefreshCw,
   LoaderCircle,
-  Target,
-} from "lucide-react";
+  } from "lucide-react";
 
 import type { Goal } from "@/types/goals";
 
@@ -24,6 +23,8 @@ import GoalsNavigation, {
   type GoalsView,
 } from "./GoalsNavigation";
 import GoalsOverview from "./GoalsOverview";
+import GoalsHistory from "./GoalsHistory";
+import GoalsStatistics from "./GoalsStatistics";
 import GoalsManage from "./GoalsManage";
 import GoalCreateForm from "./GoalCreateForm";
 import GoalEditForm from "./GoalEditForm";
@@ -287,21 +288,18 @@ function AuthenticatedGoalsWorkspace() {
             />
           )}
 
-          {(activeView === "history" ||
-            activeView === "statistics") && (
-            <section className="rounded-2xl border border-primary/15 px-6 py-12 text-center">
-              <Target className="mx-auto h-8 w-8 text-primary" />
+          {activeView === "history" && (
+            <GoalsHistory
+              goals={workspace.allGoals}
+              onOpen={openGoal}
+            />
+          )}
 
-              <h2 className="mt-4 text-lg font-semibold">
-                {activeView === "history"
-                  ? "Goal history"
-                  : "Goal statistics"}
-              </h2>
-
-              <p className="mt-2 text-sm text-muted">
-                This workspace is currently being developed.
-              </p>
-            </section>
+          {activeView === "statistics" && (
+            <GoalsStatistics
+              goals={workspace.allGoals}
+              onOpen={openGoal}
+            />
           )}
         </>
       )}

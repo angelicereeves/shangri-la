@@ -387,3 +387,105 @@ export async function loadGoalProgressHistory(
 export type GoalProgressHistory = Awaited<
   ReturnType<typeof loadGoalProgressHistory>
 >;
+
+/* =========================================================
+   Goal activity history
+========================================================= */
+
+export const goalActivityEventSchema = z.object({
+  id: goalEntityIdSchema,
+  userId: goalUserIdSchema,
+  goalId: goalEntityIdSchema,
+  operationId: goalEntityIdSchema,
+
+  sequence: z.number().int().positive(),
+
+  effectiveDateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  recordedAt: z.string().datetime({ offset: true }),
+
+  configurationRevision: goalVersionSchema,
+  measurementRevision: goalVersionSchema,
+  planningRevision: goalVersionSchema,
+  structuralVersion: goalVersionSchema,
+  historyVersion: goalVersionSchema,
+
+  reasonId: goalEntityIdSchema.optional(),
+
+  type: z.enum([
+    "goal_created",
+    "goal_status_changed",
+    "goal_completed",
+    "goal_reopened",
+    "milestone_status_changed",
+    "milestone_completed",
+    "action_status_changed",
+    "progress_recorded",
+    "progress_corrected",
+    "configuration_changed",
+    "measurement_changed",
+    "planning_changed",
+    "structure_changed",
+    "action_moved",
+    "goal_archived",
+    "goal_restored",
+    "reflection_recorded",
+    "check_in_recorded",
+    "review_recorded",
+    "occurrence_generated",
+  ]),
+
+  category: z.enum([
+    "creation",
+    "lifecycle",
+    "achievement",
+    "achievement_reversal",
+    "progress",
+    "correction",
+    "scope_expansion",
+    "scope_reduction",
+    "configuration",
+    "planning",
+    "structure",
+    "organization",
+    "reflection",
+    "check_in",
+    "review",
+    "archival",
+    "recurrence",
+  ]),
+
+  previousStatus: z.string().optional(),
+  resultingStatus: z.string().optional(),
+  structuralOperation: z.string().optional(),
+  correctionType: z.string().optional(),
+  progressOperationType: z.string().optional(),
+  milestoneId: goalEntityIdSchema.nullable().optional(),
+  actionId: goalEntityIdSchema.optional(),
+  recordId: goalEntityIdSchema.optional(),
+});
+
+export type GoalActivityEvent = z.infer<
+  typeof goalActivityEventSchema
+>;
+
+export async function listGoalHistoryEvents(
+  uid: string,
+  goalId: string,
+  options: RequestCancellationOptions = {},
+): Promise<GoalActivityEvent[]> {
+  const events = await readHistoryCollection(
+    goalChildCollection(uid, goalId, "historyEvents"),
+    goalActivityEventSchema,
+    uid,
+    goalId,
+    options,
+  );
+
+  return events.sort(
+    (left, right) =>
+      right.effectiveDateKey.localeCompare(
+        left.effectiveDateKey,
+      ) ||
+      right.sequence - left.sequence,
+  );
+}
