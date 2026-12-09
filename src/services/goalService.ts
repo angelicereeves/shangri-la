@@ -334,6 +334,12 @@ export async function updateGoal(
       uid, goalId, "configurationRevisions",
     );
 
+  const planningReference = newGoalChildDocument(
+    uid,
+    goalId,
+    "planningRevisions",
+  );
+
   try {
     return await runTransaction(db, async (transaction) => {
       const goal = await readTransactionGoal(
@@ -352,6 +358,7 @@ export async function updateGoal(
           goalId,
           operationId: revisionReference.id,
           configurationRevisionId: revisionReference.id,
+          planningRevisionId: planningReference.id,
           expectedVersion: parameters.expectedVersion,
           timestamp: new Date().toISOString(),
           effectiveDateKey: parameters.effectiveDateKey,
@@ -372,6 +379,12 @@ export async function updateGoal(
       ]);
     }
 
+    if (result.planningRevision) {
+      await assertDocumentsAbsent(transaction, [
+        planningReference,
+      ]);
+    }
+
     transaction.set(
       reference,
       serializeGoalDocument(
@@ -384,6 +397,13 @@ export async function updateGoal(
       transaction.set(
         revisionReference,
         serializeGoalData(result.configurationRevision),
+      );
+    }
+
+    if (result.planningRevision) {
+      transaction.set(
+        planningReference,
+        serializeGoalData(result.planningRevision),
       );
     }
 

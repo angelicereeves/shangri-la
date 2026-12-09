@@ -15,6 +15,7 @@ import {
 
 import {
   goalAssociationInputSchema,
+  supportsGoalLinearPacing,
 } from "@/lib/validation/goals";
 
 import {
@@ -24,6 +25,14 @@ import {
 import {
   goalConfigurationRevisionSchema,
 } from "@/lib/validation/goalConfigurationRevision";
+
+import {
+  goalPlanningConfigSchema,
+} from "@/lib/validation/goalPlanning";
+
+import {
+  goalPlanningRevisionSchema,
+} from "@/lib/validation/goalPlanningRevision";
 
 export const editGoalInputSchema = z.strictObject({
   title: goalTitleSchema.optional(),
@@ -40,6 +49,7 @@ export const editGoalInputSchema = z.strictObject({
   isPinned: z.boolean().optional(),
 
   order: goalOrderSchema.optional(),
+  planning: goalPlanningConfigSchema.optional(),
 }).refine(
   (input) => Object.keys(input).length > 0,
   "At least one editable field is required.",
@@ -51,6 +61,7 @@ const goalEditingMetadataSchema = z.strictObject({
   operationId: goalOperationIdSchema,
 
   configurationRevisionId: goalEntityIdSchema,
+  planningRevisionId: goalEntityIdSchema.optional(),
 
   expectedVersion: goalVersionSchema,
 
@@ -72,6 +83,9 @@ export interface SuccessfulGoalEditing {
 
   configurationRevision:
     z.infer<typeof goalConfigurationRevisionSchema> | null;
+
+  planningRevision?:
+    z.infer<typeof goalPlanningRevisionSchema> | null;
 }
 
 export type GoalEditingErrorCode =
@@ -85,7 +99,10 @@ export type GoalEditingErrorCode =
   | "version_conflict"
   | "timestamp_conflict"
   | "invalid_updated_goal"
-  | "invalid_configuration_revision";
+  | "invalid_configuration_revision"
+  | "invalid_planning_revision"
+  | "unsupported_linear_pacing"
+  | "assessment_planning_change_not_supported";
 
 export interface FailedGoalEditing {
   status: "error";
@@ -253,6 +270,32 @@ export function editGoal(
     };
   }
 
+  if (input.planning !== undefined) {
+    candidate.planning = input.planning;
+  }
+
+  const planningChanged = !equalValues(
+    existing.planning,
+    candidate.planning,
+  );
+
+  if (
+    planningChanged &&
+    existing.measurement.type === "numerical" &&
+    existing.measurement.mode === "maintain_range"
+  ) {
+    return editingError(
+      "assessment_planning_change_not_supported",
+    );
+  }
+
+  if (
+    candidate.planning.linearPacingEnabled &&
+    !supportsGoalLinearPacing(candidate.measurement)
+  ) {
+    return editingError("unsupported_linear_pacing");
+  }
+
   if (equalValues(existing, candidate)) {
     return {
       status: "success",
@@ -263,11 +306,16 @@ export function editGoal(
   }
 
   const configurationChanged =
+    planningChanged ||
     existing.title !== candidate.title ||
     !equalValues(
       existing.associations,
       candidate.associations,
     );
+
+  if (planningChanged) {
+    candidate.planningRevision += 1;
+  }
 
   candidate.version += 1;
   candidate.updatedAt = metadata.timestamp;
@@ -290,6 +338,30 @@ export function editGoal(
       goal: updatedResult.data,
       configurationRevision: null,
     };
+  }
+
+  let planningRevision:
+    SuccessfulGoalEditing["planningRevision"] = null;
+
+  if (planningChanged) {
+    const result = goalPlanningRevisionSchema.safeParse({
+      id: metadata.planningRevisionId,
+      userId: existing.userId,
+      goalId: existing.id,
+      operationId: metadata.operationId,
+      type: "planning",
+      revision: candidate.planningRevision,
+      previousRevision: existing.planningRevision,
+      effectiveDateKey: metadata.effectiveDateKey,
+      createdAt: metadata.timestamp,
+      configuration: candidate.planning,
+    });
+
+    if (!result.success) {
+      return editingError("invalid_planning_revision");
+    }
+
+    planningRevision = result.data;
   }
 
   const revisionResult =
@@ -326,5 +398,6 @@ export function editGoal(
     changed: true,
     goal: updatedResult.data,
     configurationRevision: revisionResult.data,
+    planningRevision,
   };
 }

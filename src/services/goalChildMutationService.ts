@@ -814,3 +814,603 @@ export async function mutateGoalAction(
     ),
   };
 }
+
+/* =========================================================
+   Atomic child reordering
+========================================================= */
+
+export async function reorderGoalChildren(
+  uid: string,
+  goalId: string,
+  parameters: {
+    expectedGoalVersion: number;
+    kind: "milestone" | "action";
+    orderedIds: readonly string[];
+  },
+): Promise<Goal> {
+  const initial = await requireGoal(uid, goalId);
+
+  if (initial.version !== parameters.expectedGoalVersion) {
+    throw new GoalConflictError();
+  }
+
+  const children = await loadGoalChildren(uid, goalId);
+
+  const collectionName =
+    parameters.kind === "milestone"
+      ? "milestones"
+      : "actions";
+
+  const items = (
+    parameters.kind === "milestone"
+      ? children.milestones
+      : children.actions
+  ).filter((item) => item.archivedAt === undefined);
+
+  const ids = new Set(parameters.orderedIds);
+
+  if (
+    ids.size !== parameters.orderedIds.length ||
+    ids.size !== items.length ||
+    items.some((item) => !ids.has(item.id))
+  ) {
+    throw new GoalOperationError("invalid_child_order");
+  }
+
+  const itemMap = new Map(
+    items.map((item) => [item.id, item]),
+  );
+
+  const parentReference = goalDocument(uid, goalId);
+
+  const references = parameters.orderedIds.map((id) =>
+    goalChildDocument(uid, goalId, collectionName, id),
+  );
+
+  return runTransaction(db, async (transaction) => {
+    const goal = await readTransactionGoal(
+      transaction,
+      parentReference,
+      uid,
+      parameters.expectedGoalVersion,
+    );
+
+    if (
+      goal.archivedAt !== undefined ||
+      goal.status === "completed" ||
+      goal.status === "abandoned"
+    ) {
+      throw new GoalOperationError(
+        "goal_structure_not_editable",
+      );
+    }
+
+    const snapshots = await Promise.all(
+      references.map((reference) =>
+        transaction.get(reference),
+      ),
+    );
+
+    const timestamp = new Date().toISOString();
+
+    if (Date.parse(timestamp) < Date.parse(goal.updatedAt)) {
+      throw new GoalOperationError("timestamp_conflict");
+    }
+
+    const writes: {
+      reference: DocumentReference;
+      data: object;
+    }[] = [];
+
+    snapshots.forEach((snapshot, index) => {
+      if (!snapshot.exists()) {
+        throw new GoalConflictError();
+      }
+
+      const item =
+        parameters.kind === "milestone"
+          ? goalMilestoneDocumentSchema.parse(snapshot.data())
+          : goalActionDocumentSchema.parse(snapshot.data());
+
+      const expected = itemMap.get(
+        parameters.orderedIds[index],
+      );
+
+      if (
+        !expected ||
+        item.id !== expected.id ||
+        item.userId !== uid ||
+        item.goalId !== goalId ||
+        item.version !== expected.version ||
+        item.archivedAt !== undefined
+      ) {
+        throw new GoalConflictError();
+      }
+
+      if (item.order === index) return;
+
+      const candidate = {
+        ...item,
+        order: index,
+        version: item.version + 1,
+        updatedAt: timestamp,
+      };
+
+      writes.push({
+        reference: references[index],
+        data:
+          parameters.kind === "milestone"
+            ? goalMilestoneDocumentSchema.parse(candidate)
+            : goalActionDocumentSchema.parse(candidate),
+      });
+    });
+
+    if (writes.length === 0) return goal;
+
+    const updated = goalDocumentSchema.parse({
+      ...goal,
+      version: goal.version + 1,
+      updatedAt: timestamp,
+    });
+
+    transaction.set(
+      parentReference,
+      serializeGoalDocument(updated, goalDocumentSchema),
+    );
+
+    for (const write of writes) {
+      transaction.set(
+        write.reference,
+        serializeGoalData(write.data),
+      );
+    }
+
+    return updated;
+  });
+}
+
+
+/* =========================================================
+   Atomic milestone weighting
+========================================================= */
+
+export interface GoalMilestoneWeightingParameters {
+  expectedGoalVersion: number;
+  effectiveDateKey: string;
+  weightingMode: "equal" | "custom";
+
+  weights: readonly {
+    milestoneId: string;
+    weight: number;
+  }[];
+}
+
+export async function updateGoalMilestoneWeighting(
+  uid: string,
+  goalId: string,
+  parameters: GoalMilestoneWeightingParameters,
+): Promise<Goal> {
+  const {
+    expectedGoalVersion,
+    effectiveDateKey,
+    weightingMode,
+  } = parameters;
+
+  const requestedWeights = parameters.weights.map(
+    (item) => ({
+      milestoneId: item.milestoneId,
+      weight: item.weight,
+    }),
+  );
+
+  /* -------------------------------------------------------
+     Validate weighting request
+  ------------------------------------------------------- */
+
+  if (
+    weightingMode !== "equal" &&
+    weightingMode !== "custom"
+  ) {
+    throw new GoalOperationError("invalid_weighting_mode");
+  }
+
+  const initialGoal = await requireGoal(uid, goalId);
+
+  if (initialGoal.version !== expectedGoalVersion) {
+    throw new GoalConflictError();
+  }
+
+  const children = await loadGoalChildren(uid, goalId);
+
+  const isApplicable = (milestone: GoalMilestone) =>
+    milestone.archivedAt === undefined &&
+    milestone.status !== "skipped" &&
+    milestone.status !== "cancelled";
+
+  const applicableMilestones =
+    children.milestones.filter(isApplicable);
+
+  const applicableIds = new Set(
+    applicableMilestones.map((item) => item.id),
+  );
+
+  const weightMap = new Map(
+    requestedWeights.map((item) => [
+      item.milestoneId,
+      item.weight,
+    ]),
+  );
+
+  if (weightingMode === "equal") {
+    if (requestedWeights.length !== 0) {
+      throw new GoalOperationError(
+        "invalid_milestone_allocation",
+      );
+    }
+  } else {
+    if (
+      weightMap.size !== requestedWeights.length ||
+      weightMap.size !== applicableIds.size ||
+      requestedWeights.some(
+        (item) =>
+          !applicableIds.has(item.milestoneId) ||
+          !Number.isSafeInteger(item.weight) ||
+          item.weight <= 0 ||
+          item.weight > 10000,
+      )
+    ) {
+      throw new GoalOperationError(
+        "invalid_milestone_allocation",
+      );
+    }
+
+    const total = requestedWeights.reduce(
+      (sum, item) => sum + item.weight,
+      0,
+    );
+
+    if (
+      applicableMilestones.length > 0 &&
+      total !== 10000
+    ) {
+      throw new GoalOperationError(
+        "invalid_milestone_allocation",
+      );
+    }
+  }
+
+  /* -------------------------------------------------------
+     Prepare transaction references
+  ------------------------------------------------------- */
+
+  const parentReference = goalDocument(uid, goalId);
+
+  const milestoneReferences =
+    applicableMilestones.map((milestone) =>
+      goalChildDocument(
+        uid,
+        goalId,
+        "milestones",
+        milestone.id,
+      ),
+    );
+
+  const structuralReference = newGoalChildDocument(
+    uid, goalId, "structuralRevisions",
+  );
+
+  const measurementReference = newGoalChildDocument(
+    uid, goalId, "measurementRevisions",
+  );
+
+  const configurationReference = newGoalChildDocument(
+    uid, goalId, "configurationRevisions",
+  );
+
+  const eventReference = newGoalChildDocument(
+    uid, goalId, "historyEvents",
+  );
+
+  const evidenceReference = newGoalChildDocument(
+    uid, goalId, "derivationEvidence",
+  );
+
+  /* -------------------------------------------------------
+     Execute atomic weighting transaction
+  ------------------------------------------------------- */
+
+  return runTransaction(db, async (transaction) => {
+    const goal = await readTransactionGoal(
+      transaction,
+      parentReference,
+      uid,
+      expectedGoalVersion,
+    );
+
+    if (
+      goal.archivedAt !== undefined ||
+      goal.status === "completed" ||
+      goal.status === "abandoned"
+    ) {
+      throw new GoalOperationError(
+        "goal_structure_not_editable",
+      );
+    }
+
+    if (goal.measurementProjection.status !== "ready") {
+      throw new GoalOperationError(
+        "projection_not_ready",
+      );
+    }
+
+    const measurement = goal.measurement;
+
+    const currentMode =
+      measurement.type === "milestone"
+        ? measurement.weightingMode
+        : measurement.type === "hybrid"
+          ? measurement.milestoneComponent.weightingMode
+          : null;
+
+    if (currentMode === null) {
+      throw new GoalOperationError(
+        "unsupported_milestone_weighting",
+      );
+    }
+
+    const modeChanged = currentMode !== weightingMode;
+
+    const snapshots = await Promise.all(
+      milestoneReferences.map((reference) =>
+        transaction.get(reference),
+      ),
+    );
+
+    const timestamp = new Date().toISOString();
+
+    if (Date.parse(timestamp) < Date.parse(goal.updatedAt)) {
+      throw new GoalOperationError("timestamp_conflict");
+    }
+
+    const changedMilestones = new Map<
+      string,
+      GoalMilestone
+    >();
+
+    const milestoneWrites: {
+      reference: DocumentReference;
+      data: GoalMilestone;
+    }[] = [];
+
+    snapshots.forEach((snapshot, index) => {
+      if (!snapshot.exists()) {
+        throw new GoalConflictError();
+      }
+
+      const persisted =
+        goalMilestoneDocumentSchema.parse(
+          snapshot.data(),
+        );
+
+      const expected = applicableMilestones[index];
+
+      if (
+        persisted.id !== expected.id ||
+        persisted.userId !== uid ||
+        persisted.goalId !== goalId ||
+        persisted.version !== expected.version ||
+        !isApplicable(persisted)
+      ) {
+        throw new GoalConflictError();
+      }
+
+      if (weightingMode === "equal") {
+        return;
+      }
+
+      const weight = weightMap.get(persisted.id);
+
+      if (weight === undefined) {
+        throw new GoalOperationError(
+          "invalid_milestone_allocation",
+        );
+      }
+
+      if (persisted.weight === weight) {
+        return;
+      }
+
+      if (
+        Date.parse(timestamp) <
+        Date.parse(persisted.updatedAt)
+      ) {
+        throw new GoalOperationError(
+          "timestamp_conflict",
+        );
+      }
+
+      const updated =
+        goalMilestoneDocumentSchema.parse({
+          ...persisted,
+          weight,
+          version: persisted.version + 1,
+          updatedAt: timestamp,
+        });
+
+      changedMilestones.set(updated.id, updated);
+
+      milestoneWrites.push({
+        reference: milestoneReferences[index],
+        data: updated,
+      });
+    });
+
+    /* -----------------------------------------------------
+       Avoid unnecessary revisions and writes
+    ----------------------------------------------------- */
+
+    if (!modeChanged && milestoneWrites.length === 0) {
+      return goal;
+    }
+
+    const milestones = children.milestones.map(
+      (milestone) =>
+        changedMilestones.get(milestone.id) ??
+        milestone,
+    );
+
+    /* -----------------------------------------------------
+       Recalculate parent structure and measurement
+    ----------------------------------------------------- */
+
+    const update = updateGoalStructure({
+      goal,
+      weightingMode,
+
+      previousMilestones: children.milestones,
+      previousActions: children.actions,
+
+      milestones,
+      actions: children.actions,
+
+      metadata: {
+        userId: uid,
+        goalId,
+        operationId: eventReference.id,
+        expectedVersion: goal.version,
+        structuralRevisionId: structuralReference.id,
+        measurementRevisionId: measurementReference.id,
+        configurationRevisionId:
+          configurationReference.id,
+        timestamp,
+        effectiveDateKey,
+      },
+    });
+
+    if (update.status !== "success") {
+      throw new GoalOperationError(update.errorCode);
+    }
+
+    /* -----------------------------------------------------
+       Build bulk weighting history and derivation evidence
+    ----------------------------------------------------- */
+
+    const affectedMilestoneIds = modeChanged
+      ? applicableMilestones.map((item) => item.id)
+      : [...changedMilestones.keys()];
+
+    const history = buildGoalChildHistory({
+      entityType: "weighting",
+
+      affectedMilestoneIds,
+
+      structuralOperation: modeChanged
+        ? "milestone_weighting_mode_changed"
+        : "milestone_weights_changed",
+
+      previousGoal: goal,
+      update,
+      milestones,
+      actions: children.actions,
+
+      metadata: {
+        operationId: eventReference.id,
+        historyEventId: eventReference.id,
+        eventSequence: update.goal.version,
+        timestamp,
+        effectiveDateKey,
+      },
+    });
+
+    if (history.status !== "success") {
+      throw new GoalOperationError(history.errorCode);
+    }
+
+    /* -----------------------------------------------------
+       Collect immutable revision documents
+    ----------------------------------------------------- */
+
+    const immutableWrites: {
+      reference: DocumentReference;
+      data: object;
+    }[] = [];
+
+    if (update.structuralRevision) {
+      immutableWrites.push({
+        reference: structuralReference,
+        data: update.structuralRevision,
+      });
+    }
+
+    if (update.measurementRevision) {
+      immutableWrites.push({
+        reference: measurementReference,
+        data: update.measurementRevision,
+      });
+    }
+
+    if (update.configurationRevision) {
+      immutableWrites.push({
+        reference: configurationReference,
+        data: update.configurationRevision,
+      });
+    }
+
+    if (history.historyEvent) {
+      immutableWrites.push({
+        reference: eventReference,
+        data: history.historyEvent,
+      });
+    }
+
+    if (history.derivationEvidence) {
+      immutableWrites.push({
+        reference: evidenceReference,
+        data: {
+          id: evidenceReference.id,
+          userId: uid,
+          goalId,
+          ...history.derivationEvidence,
+        },
+      });
+    }
+
+    await assertDocumentsAbsent(
+      transaction,
+      immutableWrites.map(
+        (write) => write.reference,
+      ),
+    );
+
+    /* -----------------------------------------------------
+       Commit all documents atomically
+    ----------------------------------------------------- */
+
+    transaction.set(
+      parentReference,
+      serializeGoalDocument(
+        update.goal,
+        goalDocumentSchema,
+      ),
+    );
+
+    for (const write of milestoneWrites) {
+      transaction.set(
+        write.reference,
+        serializeGoalDocument(
+          write.data,
+          goalMilestoneDocumentSchema,
+        ),
+      );
+    }
+
+    for (const write of immutableWrites) {
+      transaction.set(
+        write.reference,
+        serializeGoalData(write.data),
+      );
+    }
+
+    return update.goal;
+  });
+}

@@ -5,6 +5,8 @@ import { ArrowLeft, Save, LoaderCircle } from "lucide-react";
 
 import type { Goal } from "@/types/goals";
 
+import GoalMeasurementEditor from "./GoalMeasurementEditor";
+
 import {
   goalInputClass,
   goalLabelClass,
@@ -14,9 +16,16 @@ import {
   goalMeasurementLabels,
 } from "../utils/goalPresentation";
 
+import GoalPlanningFields, {
+  buildGoalPlanning,
+  initialPlanningDraft,
+  type GoalPlanningDraft,
+} from "./GoalPlanningFields";
+
 interface GoalEditFormProps {
   goal: Goal;
   onSubmit: (input: unknown) => Promise<boolean>;
+  onSaveMeasurement: (configuration: unknown) => Promise<boolean>;
   onCancel: () => void;
   saving: boolean;
   error: string | null;
@@ -25,6 +34,7 @@ interface GoalEditFormProps {
 export default function GoalEditForm({
   goal,
   onSubmit,
+  onSaveMeasurement,
   onCancel,
   saving,
   error,
@@ -47,6 +57,31 @@ export default function GoalEditForm({
   );
   const [favorite, setFavorite] = useState(goal.isFavorite);
   const [pinned, setPinned] = useState(goal.isPinned);
+
+  const canEditPlanning = !(
+    goal.measurement.type === "numerical" &&
+    goal.measurement.mode === "maintain_range"
+  );
+
+  const [planning, setPlanning] =
+    useState<GoalPlanningDraft>(() => ({
+      ...initialPlanningDraft,
+      type: goal.planning.type,
+      plannedStartDate: goal.planning.plannedStartDate ?? "",
+      targetDate: goal.planning.targetDate ?? "",
+      linearPacingEnabled: goal.planning.linearPacingEnabled,
+      ...(goal.planning.type !== "open_ended"
+        ? {
+            periodStartDate: goal.planning.periodStartDate,
+            periodEndDate: goal.planning.periodEndDate,
+          }
+        : {}),
+      ...(goal.planning.type === "weekly"
+        ? {
+            weekStartsOn: String(goal.planning.weekStartsOn),
+          }
+        : {}),
+    }));
 
   const [validationError, setValidationError] =
     useState<string | null>(null);
@@ -84,6 +119,9 @@ export default function GoalEditForm({
         },
         isFavorite: favorite,
         isPinned: pinned,
+        ...(canEditPlanning
+          ? { planning: buildGoalPlanning(planning) }
+          : {}),
       });
     } catch (error) {
       setValidationError(
@@ -246,10 +284,33 @@ export default function GoalEditForm({
             </p>
 
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              Your existing measurement configuration,
-              planning period and progress history will be preserved.
+              Measurement settings and planning can be updated below.
+              Your historical progress records will be preserved.
             </p>
           </div>
+          <section className="space-y-4 rounded-2xl border border-primary/15 p-5">
+            <h2 className="text-lg font-semibold">
+              Planning and deadlines
+            </h2>
+
+            {canEditPlanning ? (
+              <GoalPlanningFields
+                value={planning}
+                onChange={setPlanning}
+              />
+            ) : (
+              <p className="text-sm text-muted">
+                Planning changes are currently restricted for
+                recurring range assessments to preserve historical
+                assessment calculations.
+              </p>
+            )}
+          </section>
+          <GoalMeasurementEditor
+            goal={goal}
+            saving={saving}
+            onSave={onSaveMeasurement}
+          />
         </fieldset>
 
         {(validationError || error) && (

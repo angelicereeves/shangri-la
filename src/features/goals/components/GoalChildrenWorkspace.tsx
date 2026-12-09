@@ -12,6 +12,8 @@ import {
   CalendarDays,
   Clock,
   Archive,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 
 import type {
@@ -21,6 +23,12 @@ import type {
 } from "@/types/goals";
 
 import { useGoalWorkspace } from "../hooks";
+
+import GoalMilestoneWeightingEditor, {
+  getMilestoneWeightingMode,
+  isWeightingApplicable,
+  type MilestoneWeightingSubmission,
+} from "./GoalMilestoneWeightingEditor";
 
 import GoalChildEditor, {
   type GoalChildEditorState,
@@ -59,6 +67,11 @@ type OperationSession = {
   selection: GoalChildOperationState;
 };
 
+type WeightingSession = {
+  goal: Goal;
+  milestones: GoalMilestone[];
+};
+
 const buttonClass =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-primary/15 px-3 py-2 text-sm font-medium hover:bg-primary/10 disabled:opacity-50";
 
@@ -73,6 +86,9 @@ export default function GoalChildrenWorkspace({
   const [operation, setOperation] =
     useState<OperationSession | null>(null);
 
+  const [weighting, setWeighting] =
+    useState<WeightingSession | null>(null);
+
   const [showArchived, setShowArchived] = useState(false);
 
   const [milestoneFilter, setMilestoneFilter] =
@@ -82,6 +98,20 @@ export default function GoalChildrenWorkspace({
     useState("all");
 
   const isMilestone = kind === "milestone";
+
+  const weightingMode =
+    getMilestoneWeightingMode(goal);
+
+  const supportsWeighting =
+    isMilestone && weightingMode !== null;
+
+  const applicableMilestones =
+    workspace.allMilestones.filter(isWeightingApplicable);
+
+  const canEditWeighting =
+    supportsWeighting &&
+    workspace.canManageStructure &&
+    goal.measurementProjection.status === "ready";
 
   const plural = isMilestone
     ? "Milestones"
@@ -97,7 +127,13 @@ export default function GoalChildrenWorkspace({
       ? workspace.allActions
       : workspace.actions;
 
-  const visible = items.filter((item) => {
+  const orderedItems = [...items].sort(
+    (left, right) =>
+      left.order - right.order ||
+      left.id.localeCompare(right.id),
+  );
+
+  const visible = orderedItems.filter((item) => {
     if (
       statusFilter !== "all" &&
       item.status !== statusFilter
@@ -120,6 +156,58 @@ export default function GoalChildrenWorkspace({
 
     return true;
   });
+
+  function openWeighting() {
+    if (
+      !canEditWeighting ||
+      editor ||
+      operation ||
+      weighting
+    ) {
+      return;
+    }
+
+    workspace.clearMutationError();
+
+    setWeighting({
+      goal: structuredClone(goal),
+      milestones: structuredClone(
+        workspace.allMilestones,
+      ),
+    });
+  }
+
+  function closeWeighting() {
+    workspace.clearMutationError();
+    setWeighting(null);
+  }
+
+  async function saveWeighting(
+    input: MilestoneWeightingSubmission,
+  ) {
+    if (
+      !weighting ||
+      !canEditWeighting ||
+      weighting.goal.id !== goal.id ||
+      weighting.goal.userId !== goal.userId ||
+      weighting.goal.version !== goal.version
+    ) {
+      return false;
+    }
+
+    const result =
+      await workspace.changeMilestoneWeighting(
+        weighting.goal,
+        input,
+      );
+
+    if (result.status !== "success") {
+      return false;
+    }
+
+    setWeighting(null);
+    return true;
+  }
 
   function openEditor(next: GoalChildEditorState) {
     workspace.clearMutationError();
@@ -229,6 +317,50 @@ export default function GoalChildrenWorkspace({
     return true;
   }
 
+  async function moveItem(
+    item: GoalMilestone | GoalAction,
+    direction: -1 | 1,
+  ) {
+    const currentItems = [
+      ...(isMilestone
+        ? workspace.milestones
+        : workspace.actions),
+    ].sort(
+      (left, right) =>
+        left.order - right.order ||
+        left.id.localeCompare(right.id),
+    );
+
+    const index = currentItems.findIndex(
+      (entry) => entry.id === item.id,
+    );
+
+    const destination = index + direction;
+
+    if (
+      index < 0 ||
+      destination < 0 ||
+      destination >= currentItems.length
+    ) {
+      return;
+    }
+
+    const reordered = currentItems.map(
+      (entry) => entry.id,
+    );
+
+    [reordered[index], reordered[destination]] = [
+      reordered[destination],
+      reordered[index],
+    ];
+
+    await workspace.reorderChildren(
+      goal,
+      kind,
+      reordered,
+    );
+  }
+
   function editItem(item: GoalMilestone | GoalAction) {
     if (isMilestone) {
       openEditor({
@@ -282,7 +414,9 @@ export default function GoalChildrenWorkspace({
           type="button"
           disabled={
             !workspace.canManageStructure ||
-            Boolean(editor)
+            Boolean(editor) ||
+            Boolean(operation) ||
+            Boolean(weighting)
           }
           onClick={() =>
             openEditor(
@@ -297,6 +431,54 @@ export default function GoalChildrenWorkspace({
           Add {kind}
         </button>
       </div>
+
+      {supportsWeighting && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/15 p-4">
+          <div>
+            <p className="text-sm font-semibold">
+              Milestone weighting
+            </p>
+
+            <p className="mt-1 text-xs text-muted">
+              {weightingMode === "equal"
+                ? "Equal contributions"
+                : "Custom percentage allocations"}
+              {" · "}
+              {applicableMilestones.length}
+              {" applicable milestones"}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              !canEditWeighting ||
+              Boolean(editor) ||
+              Boolean(operation) ||
+              Boolean(weighting)
+            }
+            onClick={openWeighting}
+            className={buttonClass}
+          >
+            <Pencil className="h-4 w-4" />
+            Edit weighting
+          </button>
+        </div>
+      )}
+
+      {weighting && supportsWeighting && (
+        <GoalMilestoneWeightingEditor
+          key={weighting.goal.id + ":" + weighting.goal.version}
+          goal={weighting.goal}
+          currentGoal={goal}
+          milestones={weighting.milestones}
+          saving={workspace.isSaving}
+          canSave={canEditWeighting}
+          error={workspace.mutationError}
+          onCancel={closeWeighting}
+          onSave={saveWeighting}
+        />
+      )}
 
       {editor && (
         <GoalChildEditor
@@ -398,7 +580,20 @@ export default function GoalChildrenWorkspace({
             const canManage =
               workspace.canManageStructure &&
               !editor &&
-              !operation;
+              !operation &&
+              !weighting;
+
+            const milestoneWeight =
+              supportsWeighting &&
+              isWeightingApplicable(item as GoalMilestone)
+                ? weightingMode === "equal"
+                  ? applicableMilestones.length > 0
+                    ? 100 / applicableMilestones.length
+                    : null
+                  : (item as GoalMilestone).weight === undefined
+                    ? null
+                    : (item as GoalMilestone).weight! / 100
+                : null;
 
             const associatedMilestone = !isMilestone
               ? workspace.allMilestones.find(
@@ -465,6 +660,19 @@ export default function GoalChildrenWorkspace({
                       <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs capitalize text-primary">
                         {item.status.replaceAll("_", " ")}
                       </span>
+
+                      {milestoneWeight !== null && (
+                        <span className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary">
+                          {milestoneWeight.toFixed(2)}% weight
+                        </span>
+                      )}
+
+                      {supportsWeighting &&
+                        !isWeightingApplicable(item as GoalMilestone) && (
+                          <span className="rounded-full border border-primary/15 px-2.5 py-1 text-xs text-muted">
+                            Excluded from weighting
+                          </span>
+                        )}
 
                       {item.priority && (
                         <span className="rounded-full border border-primary/15 px-2.5 py-1 text-xs capitalize text-muted">
@@ -554,6 +762,40 @@ export default function GoalChildrenWorkspace({
                   )}
 
                 <div className="flex flex-wrap items-center gap-2 border-t border-primary/10 pt-3">
+                  {!archived &&
+                    !showArchived &&
+                    statusFilter === "all" &&
+                    milestoneFilter === "all" && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Move ${item.title} up`}
+                          title="Move up"
+                          disabled={
+                            !canManage ||
+                            visible[0]?.id === item.id
+                          }
+                          onClick={() => void moveItem(item, -1)}
+                          className={buttonClass}
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Move ${item.title} down`}
+                          title="Move down"
+                          disabled={
+                            !canManage ||
+                            visible[visible.length - 1]?.id === item.id
+                          }
+                          onClick={() => void moveItem(item, 1)}
+                          className={buttonClass}
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
                   {!archived && (
                     <button
                       type="button"

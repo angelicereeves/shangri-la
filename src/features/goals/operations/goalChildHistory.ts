@@ -72,6 +72,18 @@ export type GoalChildHistoryInput =
         readonly previous: GoalAction | null;
         readonly current: GoalAction;
       }
+    )
+  | (
+      SharedHistoryInput & {
+        readonly entityType: "weighting";
+
+        readonly affectedMilestoneIds:
+          readonly string[];
+
+        readonly structuralOperation:
+          | "milestone_weights_changed"
+          | "milestone_weighting_mode_changed";
+      }
     );
 
 export interface GoalDerivedRevisionEvidence {
@@ -128,14 +140,19 @@ export function buildGoalChildHistory(
   if (
     before.id !== after.id ||
     before.userId !== after.userId ||
-    input.current.goalId !== after.id ||
-    input.current.userId !== after.userId ||
     (
-      input.previous !== null &&
+      input.entityType !== "weighting" &&
       (
-        input.previous.id !== input.current.id ||
-        input.previous.goalId !== after.id ||
-        input.previous.userId !== after.userId
+        input.current.goalId !== after.id ||
+        input.current.userId !== after.userId ||
+        (
+          input.previous !== null &&
+          (
+            input.previous.id !== input.current.id ||
+            input.previous.goalId !== after.id ||
+            input.previous.userId !== after.userId
+          )
+        )
       )
     )
   ) {
@@ -143,6 +160,38 @@ export function buildGoalChildHistory(
       status: "error",
       errorCode: "identity_mismatch",
     };
+  }
+
+  if (input.entityType === "weighting") {
+    const affectedIds = new Set(
+      input.affectedMilestoneIds,
+    );
+
+    const applicableIds = new Set(
+      input.milestones
+        .filter(
+          (milestone) =>
+            milestone.userId === after.userId &&
+            milestone.goalId === after.id &&
+            milestone.archivedAt === undefined &&
+            milestone.status !== "skipped" &&
+            milestone.status !== "cancelled",
+        )
+        .map((milestone) => milestone.id),
+    );
+
+    if (
+      affectedIds.size !==
+        input.affectedMilestoneIds.length ||
+      [...affectedIds].some(
+        (id) => !applicableIds.has(id),
+      )
+    ) {
+      return {
+        status: "error",
+        errorCode: "identity_mismatch",
+      };
+    }
   }
 
   if (
@@ -322,7 +371,7 @@ export function buildGoalChildHistory(
         };
       }
     }
-  } else {
+  } else if (input.entityType === "action") {
     const previous = input.previous;
     const current = input.current;
 
@@ -407,9 +456,11 @@ export function buildGoalChildHistory(
         after.structuralVersion,
 
       affectedMilestoneIds:
-        input.entityType === "milestone"
-          ? [input.current.id]
-          : [],
+        input.entityType === "weighting"
+          ? [...input.affectedMilestoneIds].sort()
+          : input.entityType === "milestone"
+            ? [input.current.id]
+            : [],
 
       affectedActionIds:
         input.entityType === "action"

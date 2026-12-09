@@ -2,6 +2,10 @@
 
 import { useAuth } from "@/hooks/useAuth";
 
+import {
+  updateGoalMeasurement,
+} from "@/services/goalMeasurementEditingService";
+
 import { useRegionalClock } from "@/hooks/useRegionalClock";
 
 import {
@@ -16,6 +20,9 @@ import {
   mutateGoalMilestone,
   createGoalAction,
   mutateGoalAction,
+  reorderGoalChildren,
+  updateGoalMilestoneWeighting,
+  type GoalMilestoneWeightingParameters,
 } from "@/services/goalChildMutationService";
 
 import {
@@ -45,6 +52,11 @@ interface UseGoalMutationsOptions {
   onRefresh: () => void;
   goalId?: string | null;
 }
+
+type MilestoneWeightingInput = Pick<
+  GoalMilestoneWeightingParameters,
+  "weightingMode" | "weights"
+>;
 
 interface ProgressCreationInput {
   operation: unknown;
@@ -172,6 +184,28 @@ export function useGoalMutations({
      Lifecycle and archival
   ------------------------------------------------------- */
 
+  function editMeasurement(
+    goal: Goal,
+    configuration: unknown,
+  ) {
+    return controller.execute(
+      "edit-goal-measurement",
+      async () => {
+        const context = requireContext(goal);
+
+        return updateGoalMeasurement(
+          context.uid,
+          goal.id,
+          {
+            expectedVersion: goal.version,
+            effectiveDateKey: context.dateKey,
+            configuration,
+          },
+        );
+      },
+    );
+  }
+
   function changeLifecycle(
     goal: Goal,
     input: unknown,
@@ -247,6 +281,29 @@ export function useGoalMutations({
     );
   }
 
+  function changeMilestoneWeighting(
+    goal: Goal,
+    input: MilestoneWeightingInput,
+  ) {
+    return controller.execute(
+      "change-milestone-weighting",
+      async () => {
+        const context = requireContext(goal);
+
+        return updateGoalMilestoneWeighting(
+          context.uid,
+          goal.id,
+          {
+            expectedGoalVersion: goal.version,
+            effectiveDateKey: context.dateKey,
+            weightingMode: input.weightingMode,
+            weights: input.weights,
+          },
+        );
+      },
+    );
+  }
+
   function changeMilestone(
     goal: Goal,
     milestone: GoalMilestone,
@@ -277,6 +334,29 @@ export function useGoalMutations({
   /* -------------------------------------------------------
      Actions
   ------------------------------------------------------- */
+
+  function reorderChildren(
+    goal: Goal,
+    kind: "milestone" | "action",
+    orderedIds: readonly string[],
+  ) {
+    return controller.execute(
+      "reorder-goal-children",
+      async () => {
+        const context = requireContext(goal);
+
+        return reorderGoalChildren(
+          context.uid,
+          goal.id,
+          {
+            expectedGoalVersion: goal.version,
+            kind,
+            orderedIds,
+          },
+        );
+      },
+    );
+  }
 
   function addAction(
     goal: Goal,
@@ -480,11 +560,14 @@ export function useGoalMutations({
   return {
     create,
     edit,
+    editMeasurement,
     changeLifecycle,
     changeArchival,
 
     addMilestone,
     changeMilestone,
+    changeMilestoneWeighting,
+    reorderChildren,
 
     addAction,
     changeAction,

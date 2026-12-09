@@ -49,6 +49,7 @@ const metadataSchema = z.strictObject({
 });
 
 export interface GoalStructureUpdateInput {
+  readonly weightingMode?: "equal" | "custom";
   readonly goal: unknown;
 
   readonly previousMilestones: unknown;
@@ -73,6 +74,8 @@ export type GoalStructureUpdateErrorCode =
   | "projection_not_ready"
   | "invalid_previous_structure"
   | "invalid_updated_structure"
+  | "invalid_weighting_mode"
+  | "unsupported_milestone_weighting"
   | "incompatible_measurement_state"
   | "measurement_calculation_failure"
   | "invalid_structural_revision"
@@ -227,8 +230,29 @@ export function updateGoalStructure(
     return failure("invalid_previous_structure");
   }
 
+  const updatedGoal = structuredClone(original);
+
+  if (request.weightingMode !== undefined) {
+    if (
+      request.weightingMode !== "equal" &&
+      request.weightingMode !== "custom"
+    ) {
+      return failure("invalid_weighting_mode");
+    }
+
+    if (updatedGoal.measurement.type === "milestone") {
+      updatedGoal.measurement.weightingMode =
+        request.weightingMode;
+    } else if (updatedGoal.measurement.type === "hybrid") {
+      updatedGoal.measurement.milestoneComponent.weightingMode =
+        request.weightingMode;
+    } else {
+      return failure("unsupported_milestone_weighting");
+    }
+  }
+
   const updated = buildGoalStructureSnapshot({
-    goal: original,
+    goal: updatedGoal,
     milestones: request.milestones,
     actions: request.actions,
   });
@@ -237,10 +261,15 @@ export function updateGoalStructure(
     return failure("invalid_updated_structure");
   }
 
-  const allocationChanged = !equal(
-    previous.milestoneAllocation,
-    updated.milestoneAllocation,
-  );
+  const allocationChanged =
+    !equal(
+      previous.milestoneAllocation,
+      updated.milestoneAllocation,
+    ) ||
+    !equal(
+      original.measurement,
+      updatedGoal.measurement,
+    );
 
   const structureChanged =
     allocationChanged ||
@@ -268,7 +297,7 @@ export function updateGoalStructure(
 
   const calculation =
     calculateGoalMeasurementProgress({
-      configuration: original.measurement,
+      configuration: updatedGoal.measurement,
       state,
     });
 
@@ -276,7 +305,7 @@ export function updateGoalStructure(
     return failure("measurement_calculation_failure");
   }
 
-  const candidate = structuredClone(original);
+  const candidate = structuredClone(updatedGoal);
 
   candidate.version += 1;
   candidate.updatedAt = metadata.timestamp;

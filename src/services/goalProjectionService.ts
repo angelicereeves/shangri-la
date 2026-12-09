@@ -28,6 +28,10 @@ import type {
   GoalProgressRecalculationInput,
 } from "@/features/goals/calculation/goalProgressRecalculation";
 
+import type {
+  GoalMeasurementRevision,
+} from "@/types/goalRevision";
+
 export interface GoalProjectionUpdateInput {
   goal: Goal;
 
@@ -40,6 +44,8 @@ export interface GoalProjectionUpdateInput {
   milestones: readonly GoalMilestone[];
 
   timestamp: string;
+
+  measurementRevision?: GoalMeasurementRevision;
 
   assessmentEvidence?:
     GoalProgressRecalculationInput["assessmentEvidence"];
@@ -79,12 +85,44 @@ export function rebuildPersistedGoalProjection(
 
   const historyVersion = goal.historyVersion + 1;
 
+  const measurementRevision = input.measurementRevision;
+
+  if (
+    measurementRevision !== undefined &&
+    (
+      measurementRevision.userId !== goal.userId ||
+      measurementRevision.goalId !== goal.id ||
+      measurementRevision.revision !==
+        goal.measurementRevision + 1
+    )
+  ) {
+    throw new GoalOperationError(
+      "measurement_revision_conflict",
+    );
+  }
+
+  const measurement =
+    measurementRevision?.configuration ??
+    goal.measurement;
+
+  const measurementRevisionNumber =
+    measurementRevision?.revision ??
+    goal.measurementRevision;
+
+  const measurementRevisions =
+    measurementRevision === undefined
+      ? history.measurementRevisions
+      : [
+          ...history.measurementRevisions,
+          measurementRevision,
+        ];
+
   let milestoneEvidence:
     GoalProgressRecalculationInput["milestoneEvidence"];
 
   if (
-    goal.measurement.type === "milestone" ||
-    goal.measurement.type === "hybrid"
+    measurement.type === "milestone" ||
+    measurement.type === "hybrid"
   ) {
     const structuralRevision =
       history.structuralRevisions.find(
@@ -145,15 +183,14 @@ export function rebuildPersistedGoalProjection(
           userId: goal.userId,
           goalId: goal.id,
           measurementRevision:
-            goal.measurementRevision,
+            measurementRevisionNumber,
           historyVersion,
         },
 
         records,
         revisions,
 
-        measurementRevisions:
-          history.measurementRevisions,
+        measurementRevisions,
 
         derivationEvidence:
           history.derivationEvidence,
@@ -186,6 +223,9 @@ export function rebuildPersistedGoalProjection(
 
   return goalDocumentSchema.parse({
     ...goal,
+
+    measurement,
+    measurementRevision: measurementRevisionNumber,
 
     version: goal.version + 1,
 

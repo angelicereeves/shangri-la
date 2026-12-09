@@ -123,6 +123,21 @@ function AuthenticatedGoalsWorkspace() {
     return true;
   }
 
+  async function handleMeasurementEdit(configuration: unknown) {
+    if (form?.type !== "edit") return false;
+
+    const result = await workspace.editMeasurement(
+      form.goal,
+      configuration,
+    );
+
+    if (result.status !== "success") return false;
+
+    setForm(null);
+
+    return true;
+  }
+
   async function handleLifecycle(
     completionOverride: boolean,
   ) {
@@ -185,6 +200,7 @@ function AuthenticatedGoalsWorkspace() {
         key={form.goal.id}
         goal={form.goal}
         onSubmit={handleEdit}
+        onSaveMeasurement={handleMeasurementEdit}
         onCancel={closeForm}
         saving={workspace.isSaving}
         error={workspace.mutationError}
