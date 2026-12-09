@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import {
   AlertCircle,
@@ -44,6 +45,7 @@ interface LifecycleState {
 
 function AuthenticatedGoalsWorkspace() {
   const workspace = useGoalsWorkspace();
+  const router = useRouter();
 
   const [activeView, setActiveView] =
     useState<GoalsView>("overview");
@@ -147,6 +149,10 @@ function AuthenticatedGoalsWorkspace() {
     setLifecycle(null);
 
     return true;
+  }
+
+  function openGoal(goal: Goal) {
+    router.push(`/goals/${encodeURIComponent(goal.id)}`);
   }
 
   function toggleFavorite(goal: Goal) {
@@ -260,6 +266,7 @@ function AuthenticatedGoalsWorkspace() {
             <GoalsOverview
               goals={workspace.goals}
               summary={workspace.summary}
+              onOpen={openGoal}
               onCreate={createHandler}
               busy={workspace.isBusy}
               onFavorite={toggleFavorite}
@@ -273,6 +280,7 @@ function AuthenticatedGoalsWorkspace() {
               busy={workspace.isBusy}
               onCreate={createHandler}
               onEdit={openEditForm}
+              onOpen={openGoal}
               onFavorite={toggleFavorite}
               onPin={togglePin}
               onAction={openLifecycle}

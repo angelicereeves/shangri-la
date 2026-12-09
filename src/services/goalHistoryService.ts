@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 
 import {
+  goalChildCollection,
   goalProgressRecordsCollection,
   goalProgressRevisionsCollection,
   goalMeasurementRevisionsCollection,
@@ -295,6 +296,44 @@ export async function listGoalDerivationEvidence(
    Authoritative progress history
 ========================================================= */
 
+export const goalProgressTextSchema = z.object({
+  id: goalEntityIdSchema,
+  userId: goalUserIdSchema,
+  goalId: goalEntityIdSchema,
+  recordId: goalEntityIdSchema,
+  operationId: goalEntityIdSchema,
+  type: z.enum(["notes", "reason"]),
+  text: z.string(),
+  createdAt: z.string(),
+}).strict();
+
+export type GoalProgressText = z.infer<
+  typeof goalProgressTextSchema
+>;
+
+export async function listGoalProgressText(
+  uid: string,
+  goalId: string,
+  options: RequestCancellationOptions = {},
+): Promise<GoalProgressText[]> {
+  throwIfRequestCancelled(options.signal);
+
+  const snapshot = await getDocsFromServer(
+    goalChildCollection(uid, goalId, "progressText"),
+  );
+
+  throwIfRequestCancelled(options.signal);
+
+  return snapshot.docs.map((document) =>
+    deserializeGoalDocument(
+      document,
+      goalProgressTextSchema,
+      uid,
+      goalId,
+    ),
+  );
+}
+
 export async function loadGoalProgressHistory(
   uid: string,
   goalId: string,
@@ -312,12 +351,14 @@ export async function loadGoalProgressHistory(
     measurementRevisions,
     structuralRevisions,
     derivationEvidence,
+    progressText,
   ] = await Promise.all([
     listGoalProgressRecords(uid, goalId, options),
     listGoalProgressRevisions(uid, goalId, options),
     listGoalMeasurementRevisions(uid, goalId, options),
     listGoalStructuralRevisions(uid, goalId, options),
     listGoalDerivationEvidence(uid, goalId, options),
+    listGoalProgressText(uid, goalId, options),
   ]);
 
   throwIfRequestCancelled(options.signal);
@@ -339,6 +380,7 @@ export async function loadGoalProgressHistory(
     measurementRevisions,
     structuralRevisions,
     derivationEvidence,
+    progressText,
   };
 }
 
