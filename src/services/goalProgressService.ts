@@ -260,9 +260,7 @@ export async function persistGoalProgress(
     uid, goalId, "progressRevisions",
   );
 
-  const eventReference = newGoalChildDocument(
-    uid, goalId, "historyEvents",
-  );
+  const eventReference = goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedGoalVersion + 1}`);
 
   const notesReference =
     notes === undefined

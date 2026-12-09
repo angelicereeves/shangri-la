@@ -382,6 +382,38 @@ const revisionCollections = {
   structuralRevisions: "structuralVersion",
 };
 
+function makeCommitRevision(goal, collection) {
+  const snapshot = {
+    configurationRevisions: {
+      type: "configuration",
+      title: goal.title,
+      associations: goal.associations,
+      measurementRevision: goal.measurementRevision,
+      planningRevision: goal.planningRevision,
+      structuralVersion: goal.structuralVersion,
+    },
+    measurementRevisions: { type: "measurement", configuration: goal.measurement },
+    planningRevisions: { type: "planning", configuration: goal.planning },
+    structuralRevisions: { type: "structure", milestones: [], actions: [] },
+  };
+  return {
+    id: `revision-${goal.version}`,
+    userId: goal.userId,
+    goalId: goal.id,
+    revision: goal[revisionCollections[collection]],
+    createdAt: goal.updatedAt,
+    ...snapshot[collection],
+  };
+}
+
+function historyWrite(db, next) {
+  const id = `event-${next.version}`;
+  return [
+    childRef(db, next.userId, next.id, "historyEvents", id),
+    makeHistoryEvent(next, id),
+  ];
+}
+
 const childCollections = [
   "reflections",
   "checkIns",
@@ -429,35 +461,11 @@ async function runTests() {
   await test("Owner can create goal and initial history", async () => {
     const writes = [[root, originalGoal]];
 
-    for (const [name, field] of Object.entries(
-      revisionCollections,
-    )) {
-      const id = randomUUID();
-
-      writes.push([
-        childRef(owner.db, uid, goalId, name, id),
-        {
-          id,
-          userId: uid,
-          goalId,
-          revision: originalGoal[field],
-          createdAt: originalGoal.createdAt,
-        },
-      ]);
+    for (const name of Object.keys(revisionCollections)) {
+      const revision = makeCommitRevision(originalGoal, name);
+      writes.push([childRef(owner.db, uid, goalId, name, revision.id), revision]);
     }
-
-    const eventId = randomUUID();
-
-    writes.push([
-      childRef(
-        owner.db,
-        uid,
-        goalId,
-        "historyEvents",
-        eventId,
-      ),
-      makeHistoryEvent(originalGoal, eventId),
-    ]);
+    writes.push(historyWrite(owner.db, originalGoal));
 
     await atomicWrite(owner.db, writes);
 
@@ -579,13 +587,8 @@ async function runTests() {
 
   await test("Sequential goal update accepted", async () => {
     const goal = await read(root);
-
-    await setDoc(
-      root,
-      advanceGoal(goal, {
-        title: "Updated goal",
-      }),
-    );
+    const next = advanceGoal(goal, { isFavorite: true });
+    await setDoc(root, next);
   });
 
   await test("A goal cannot transition back to not started", async () => {
@@ -905,13 +908,10 @@ async function runTests() {
     const goal = await read(root);
     const revisionId = randomUUID();
 
+    const nextGoal = advanceGoal(goal, { historyVersion: goal.historyVersion + 1 });
     await atomicWrite(owner.db, [
-      [
-        root,
-        advanceGoal(goal, {
-          historyVersion: goal.historyVersion + 1,
-        }),
-      ],
+      [root, nextGoal],
+      historyWrite(owner.db, nextGoal),
       [recordReference, initialRecord],
       [
         childRef(
@@ -971,13 +971,10 @@ async function runTests() {
 
     const revisionId = randomUUID();
 
+    const nextGoal = advanceGoal(goal, { historyVersion: goal.historyVersion + 1 });
     await atomicWrite(owner.db, [
-      [
-        root,
-        advanceGoal(goal, {
-          historyVersion: goal.historyVersion + 1,
-        }),
-      ],
+      [root, nextGoal],
+      historyWrite(owner.db, nextGoal),
       [recordReference, next],
       [
         childRef(
@@ -1097,41 +1094,50 @@ async function runTests() {
      Historical revisions and text
   ----------------------------------------------------- */
 
-  for (const [name, field] of Object.entries(
-    revisionCollections,
-  )) {
-    await test(
-      `${name}: atomic revision creation accepted`,
-      async () => {
-        const goal = await read(root);
-        const id = randomUUID();
-
-        const next = advanceGoal(goal, {
-          [field]: goal[field] + 1,
-        });
-
-        await atomicWrite(owner.db, [
-          [root, next],
-          [
-            childRef(
-              owner.db,
-              uid,
-              goalId,
-              name,
-              id,
-            ),
-            {
-              id,
-              userId: uid,
-              goalId,
-              revision: next[field],
-              createdAt: next.updatedAt,
-            },
-          ],
+  for (const [name, field] of Object.entries(revisionCollections)) {
+    await test(`${name}: counter advance requires matching history`, async () => {
+      const goal = await read(root);
+      const next = advanceGoal(goal, {
+        configurationRevision: goal.configurationRevision + 1,
+        [field]: goal[field] + 1,
+      });
+      const config = makeCommitRevision(next, "configurationRevisions");
+      const writes = [[root, next]];
+      if (field !== "configurationRevision") {
+        writes.push([
+          childRef(owner.db, uid, goalId, "configurationRevisions", config.id),
+          config,
         ]);
-      },
-    );
+      }
+      await expectDenied(() => atomicWrite(owner.db, writes));
+
+      const revision = makeCommitRevision(next, name);
+      const reference = childRef(owner.db, uid, goalId, name, revision.id);
+      await expectDenied(() => atomicWrite(owner.db, [
+        ...writes, [reference, { ...revision, revision: goal[field] }],
+      ]));
+
+      await atomicWrite(owner.db, [...writes, [reference, revision]]);
+      assert.equal((await read(root))[field], next[field]);
+    });
   }
+
+  await test("Configuration edits require a revision even if the counter is unchanged", async () => {
+    const goal = await read(root);
+    await expectDenied(() => setDoc(root, advanceGoal(goal, { title: "Untracked title" })));
+  });
+
+  await test("Root creation requires initial history", async () => {
+    const id = randomUUID();
+    await expectDenied(() => setDoc(goalRef(owner.db, uid, id), makeGoal(uid, id)));
+  });
+
+  await test("History version advance without an event is denied", async () => {
+    const goal = await read(root);
+    await expectDenied(() =>
+      setDoc(root, advanceGoal(goal, { historyVersion: goal.historyVersion + 1 })),
+    );
+  });
 
   await test("Independent historical event creation denied", async () => {
     const goal = await read(root);
@@ -1181,6 +1187,7 @@ async function runTests() {
 
     await atomicWrite(owner.db, [
       [root, next],
+      historyWrite(owner.db, next),
       [
         childRef(
           owner.db,
@@ -1206,13 +1213,10 @@ async function runTests() {
     const goal = await read(root);
     const id = randomUUID();
 
+    const nextGoal = advanceGoal(goal, { historyVersion: goal.historyVersion + 1 });
     await atomicWrite(owner.db, [
-      [
-        root,
-        advanceGoal(goal, {
-          historyVersion: goal.historyVersion + 1,
-        }),
-      ],
+      [root, nextGoal],
+      historyWrite(owner.db, nextGoal),
       [
         childRef(
           owner.db,
@@ -1472,7 +1476,12 @@ async function runTests() {
     };
 
     await test(`${kind}: owner creation and read accepted`, async () => {
-      await setDoc(organizationRef(owner.db), item);
+      const orderRef = track(doc(owner.db, "users", uid, "goalOrganizationOrder", kind));
+      await expectDenied(() => setDoc(organizationRef(owner.db), item));
+      await atomicWrite(owner.db, [
+        [organizationRef(owner.db), item],
+        [orderRef, { version: 1, nextOrder: 1 }],
+      ]);
       assert.equal((await read(organizationRef(owner.db))).id, id);
     });
 

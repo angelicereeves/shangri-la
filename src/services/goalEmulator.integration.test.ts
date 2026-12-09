@@ -70,6 +70,8 @@ import {
 } from "./goalPersonalWritingService";
 import {
   createGoalOrganizationEntity,
+  listGoalOrganizationEntities,
+  reorderGoalOrganizationEntities,
   transitionGoalOrganizationArchival,
 } from "./goalOrganizationService";
 import {
@@ -829,6 +831,111 @@ describe.skipIf(!emulator.enabled)(
       expect(revisions).toHaveLength(2);
       expect(revisions[0].associations.categoryId).toBe(category.id);
       expect(revisions[1].associations.categoryId).toBeUndefined();
+    }, 30_000);
+
+    it("retains history from before commit-addressed revisions", async () => {
+      const goal = await makeGoal();
+      const revisions = adminDb.collection(`users/${uid}/goals/${goal.id}/configurationRevisions`);
+      const initial = await revisions.doc("revision-1").get();
+      const legacy = revisions.doc("legacy-configuration-id");
+      const batch = adminDb.batch();
+      batch.set(legacy, { ...initial.data(), id: legacy.id });
+      batch.delete(initial.ref);
+      await batch.commit();
+
+      const updated = await updateGoal(uid, goal.id, mutation(goal, { title: "Revised title" }));
+      const history = await listGoalConfigurationRevisions(uid, goal.id);
+      expect(history.map(({ id }) => id)).toEqual([legacy.id, "revision-2"]);
+      expect(history.at(-1)?.title).toBe(updated.title);
+    }, 30_000);
+
+    it("serializes organization creation and reordering against the same collection", async () => {
+      const createCategory = (name: string) => createGoalOrganizationEntity(
+        uid, "goalCategories", { input: { name }, order: 0 },
+      );
+      const [first, second] = await Promise.all([createCategory("One"), createCategory("Two")]);
+      expect([first.order, second.order].sort()).toEqual([0, 1]);
+
+      const before = await listGoalOrganizationEntities(uid, "goalCategories");
+      const reversed = [...before].reverse().map(({ id, version }) => ({ id, expectedVersion: version }));
+      const [reordered, added] = await Promise.allSettled([
+        reorderGoalOrganizationEntities(uid, "goalCategories", reversed),
+        createCategory("Three"),
+      ]);
+      if (added.status === "rejected") throw added.reason;
+
+      const after = await listGoalOrganizationEntities(uid, "goalCategories");
+      expect(after.map(({ order }) => order)).toEqual([0, 1, 2]);
+      expect(after.at(-1)?.id).toBe(added.value.id);
+      if (reordered.status === "fulfilled") {
+        expect(after.slice(0, 2).map(({ id }) => id)).toEqual(reversed.map(({ id }) => id));
+      } else {
+        expect(reordered.reason).toBeInstanceOf(GoalConflictError);
+        expect(after.slice(0, 2)).toEqual(before);
+      }
+
+      await expect(reorderGoalOrganizationEntities(uid, "goalCategories", reversed))
+        .rejects.toBeInstanceOf(GoalConflictError);
+    }, 30_000);
+
+    it("persists weighting transitions for 100 milestones in atomic commits", async () => {
+      let goal = await makeGoal({ measurement: createEqualMilestoneConfiguration() });
+      for (let index = 0; index < 100; index += 1) {
+        const created = await createGoalMilestone(uid, goal.id, {
+          ...childCreation(goal, { goalId: goal.id, title: `Milestone ${index + 1}` }),
+          order: index,
+        });
+        goal = created.goal;
+      }
+
+      const { milestones } = await loadGoalChildren(uid, goal.id);
+      const weights = milestones.map(({ id }) => ({ milestoneId: id, weight: 100 }));
+      const custom = await updateGoalMilestoneWeighting(uid, goal.id, {
+        expectedGoalVersion: goal.version,
+        effectiveDateKey: today,
+        weightingMode: "custom",
+        weights,
+      });
+      const stored = await loadGoalChildren(uid, goal.id);
+      expect(stored.milestones.map(({ weight }) => weight)).toEqual(Array(100).fill(100));
+
+      const equal = await updateGoalMilestoneWeighting(uid, goal.id, {
+        expectedGoalVersion: custom.version,
+        effectiveDateKey: today,
+        weightingMode: "equal",
+        weights: [],
+      });
+      const history = await loadGoalProgressHistory(uid, goal.id);
+      expect(history.goal).toEqual(equal);
+      expect(history.structuralRevisions).toHaveLength(equal.structuralVersion);
+      expect(history.measurementRevisions.slice(-3).map(({ configuration }) => configuration))
+        .toEqual([goal.measurement, custom.measurement, equal.measurement]);
+    }, 120_000);
+
+    it("rejects weighting beyond the transaction write limit without partial updates", async () => {
+      const original = await makeGoal({ measurement: createEqualMilestoneConfiguration() });
+      const { entity, goal } = await createGoalMilestone(
+        uid, original.id,
+        childCreation(original, { goalId: original.id, title: "Seed milestone" }),
+      );
+      const milestones = adminDb.collection(`users/${uid}/goals/${goal.id}/milestones`);
+      const batch = adminDb.batch();
+      for (let order = 1; order < 500; order += 1) {
+        const reference = milestones.doc();
+        batch.set(reference, { ...entity, id: reference.id, order });
+      }
+      await batch.commit();
+
+      const before = await loadGoalChildren(uid, goal.id);
+      await expect(updateGoalMilestoneWeighting(uid, goal.id, {
+        expectedGoalVersion: goal.version,
+        effectiveDateKey: today,
+        weightingMode: "custom",
+        weights: before.milestones.map(({ id }) => ({ milestoneId: id, weight: 20 })),
+      })).rejects.toMatchObject({ errorCode: "milestone_weighting_transaction_limit_exceeded" });
+
+      expect(await requireGoal(uid, goal.id)).toEqual(goal);
+      expect(await loadGoalChildren(uid, goal.id)).toEqual(before);
     }, 30_000);
 
     it("applies only one concurrent custom weighting and keeps history readable", async () => {

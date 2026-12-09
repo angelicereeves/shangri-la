@@ -16,7 +16,7 @@ import { db } from "@/lib/firebase/client";
 
 import {
   goalDocument,
-  newGoalChildDocument,
+  goalChildDocument,
 } from "@/lib/firebase/goalReferences";
 
 import {
@@ -153,25 +153,13 @@ export async function updateGoalMeasurement(
   const reference = goalDocument(uid, goalId);
 
   const measurementReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "measurementRevisions",
-    );
+    goalChildDocument(uid, goalId, "measurementRevisions", `revision-${parameters.expectedVersion + 1}`);
 
   const configurationReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "configurationRevisions",
-    );
+    goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedVersion + 1}`);
 
   const eventReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "historyEvents",
-    );
+    goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedVersion + 1}`);
 
   const timestamp = new Date().toISOString();
 

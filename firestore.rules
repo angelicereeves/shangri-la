@@ -2749,6 +2749,30 @@ service cloud.firestore {
         && goalValidVersion(data.historyVersion);
     }
 
+    function goalHasCommitRevision(next, collectionName, counter) {
+      let uid = next.userId;
+      let goalId = next.id;
+      let revisionId = 'revision-' + string(next.version);
+      let revision = getAfter(
+        /databases/$(database)/documents/users/$(uid)/goals/$(goalId)/$(collectionName)/$(revisionId)
+      ).data;
+
+      return revision.revision == next[counter]
+        && revision.createdAt == next.updatedAt;
+    }
+
+    function goalHasCommitEvent(next) {
+      let uid = next.userId;
+      let goalId = next.id;
+      let eventId = 'event-' + string(next.version);
+      let event = getAfter(
+        /databases/$(database)/documents/users/$(uid)/goals/$(goalId)/historyEvents/$(eventId)
+      ).data;
+
+      return event.sequence == next.version && event.recordedAt == next.updatedAt
+        && event.historyVersion == next.historyVersion;
+    }
+
     function goalValidRootCreation(data) {
       return goalValidMutableCreation(data)
         && data.status in ['not_started', 'active']
@@ -2759,35 +2783,60 @@ service cloud.firestore {
         && data.planningRevision == 1
         && data.structuralVersion == 1
         && data.historyVersion == 1
-        && !('archivedAt' in data);
+        && !('archivedAt' in data)
+        && goalHasCommitRevision(data, 'configurationRevisions', 'configurationRevision')
+        && goalHasCommitRevision(data, 'measurementRevisions', 'measurementRevision')
+        && goalHasCommitRevision(data, 'planningRevisions', 'planningRevision')
+        && goalHasCommitRevision(data, 'structuralRevisions', 'structuralVersion')
+        && goalHasCommitEvent(data);
     }
 
     function goalValidRootUpdate(previous, next) {
       return goalValidMutableUpdate(previous, next)
         && goalValidRootLifecycleUpdate(previous, next)
         && goalValidRootArchivalUpdate(previous, next)
+        && ((previous.title == next.title && previous.associations == next.associations
+            && previous.measurementRevision == next.measurementRevision
+            && previous.planningRevision == next.planningRevision
+            && previous.structuralVersion == next.structuralVersion)
+          || next.configurationRevision > previous.configurationRevision)
+        && (previous.measurement == next.measurement
+          || next.measurementRevision > previous.measurementRevision)
+        && (previous.planning == next.planning
+          || next.planningRevision > previous.planningRevision)
         && (previous.associations == next.associations
           || goalValidAssociationShape(next.associations))
         && goalValidCounterAdvance(
           previous.configurationRevision,
           next.configurationRevision
         )
+        && (previous.configurationRevision == next.configurationRevision
+          || goalHasCommitRevision(next, 'configurationRevisions', 'configurationRevision'))
         && goalValidCounterAdvance(
           previous.measurementRevision,
           next.measurementRevision
         )
+        && (previous.measurementRevision == next.measurementRevision
+          || goalHasCommitRevision(next, 'measurementRevisions', 'measurementRevision'))
         && goalValidCounterAdvance(
           previous.planningRevision,
           next.planningRevision
         )
+        && (previous.planningRevision == next.planningRevision
+          || goalHasCommitRevision(next, 'planningRevisions', 'planningRevision'))
         && goalValidCounterAdvance(
           previous.structuralVersion,
           next.structuralVersion
         )
+        && (previous.structuralVersion == next.structuralVersion
+          || goalHasCommitRevision(next, 'structuralRevisions', 'structuralVersion'))
         && goalValidCounterAdvance(
           previous.historyVersion,
           next.historyVersion
-        );
+        )
+        && (previous.historyVersion == next.historyVersion
+          || previous.status != next.status
+          || goalHasCommitEvent(next));
     }
 
     // ========================================
@@ -2919,6 +2968,20 @@ service cloud.firestore {
 
       return goalValidVersion(data.revision)
         && data.revision == parent[field]
+        && data.id == 'revision-' + string(parent.version)
+        && data.createdAt == parent.updatedAt
+        && (field == 'configurationRevision'
+          ? data.type == 'configuration'
+            && data.title == parent.title
+            && data.associations == parent.associations
+            && data.measurementRevision == parent.measurementRevision
+            && data.planningRevision == parent.planningRevision
+            && data.structuralVersion == parent.structuralVersion
+          : field == 'measurementRevision'
+            ? data.type == 'measurement' && data.configuration == parent.measurement
+            : field == 'planningRevision'
+              ? data.type == 'planning' && data.configuration == parent.planning
+              : data.type == 'structure' && data.milestones is list && data.actions is list)
         && goalParentAdvanced(uid, goalId)
         && (
           !exists(path)
@@ -3177,6 +3240,29 @@ service cloud.firestore {
     // ========================================
 
 
+    function goalOrganizationOrderAdvanced(uid, kind) {
+      let path = /databases/$(database)/documents/users/$(uid)/goalOrganizationOrder/$(kind);
+      let next = getAfter(path).data;
+      return next.version == (exists(path) ? get(path).data.version + 1 : 1);
+    }
+
+    function goalValidOrganizationOrder(data) {
+      return data.keys().hasOnly(['version', 'nextOrder'])
+        && goalValidVersion(data.version)
+        && data.nextOrder is int
+        && data.nextOrder >= 0
+        && data.nextOrder <= 9007199254740991;
+    }
+
+    match /users/{uid}/goalOrganizationOrder/{kind} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && kind in ['goalCategories', 'goalVisions', 'goalValues', 'goalAspirations']
+        && goalValidOrganizationOrder(request.resource.data)
+        && (resource == null || request.resource.data.nextOrder >= resource.data.nextOrder)
+        && goalOrganizationOrderAdvanced(uid, kind);
+    }
+
     match /users/{uid}/goalCategories/{id} {
       allow get, list: if isOwner(uid);
 
@@ -3184,7 +3270,8 @@ service cloud.firestore {
         && goalValidOrganization(
           request.resource.data, uid, id, 'goalCategories'
         )
-        && goalValidOrganizationCreation(request.resource.data);
+        && goalValidOrganizationCreation(request.resource.data)
+        && goalOrganizationOrderAdvanced(uid, 'goalCategories');
 
       allow update: if isOwner(uid)
         && goalValidOrganization(
@@ -3192,7 +3279,9 @@ service cloud.firestore {
         )
         && goalValidOrganizationUpdate(
           resource.data, request.resource.data
-        );
+        )
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['order', 'archivedAt'])
+          || goalOrganizationOrderAdvanced(uid, 'goalCategories'));
 
       allow delete: if false;
     }
@@ -3205,7 +3294,8 @@ service cloud.firestore {
         && goalValidOrganization(
           request.resource.data, uid, id, 'goalVisions'
         )
-        && goalValidOrganizationCreation(request.resource.data);
+        && goalValidOrganizationCreation(request.resource.data)
+        && goalOrganizationOrderAdvanced(uid, 'goalVisions');
 
       allow update: if isOwner(uid)
         && goalValidOrganization(
@@ -3213,7 +3303,9 @@ service cloud.firestore {
         )
         && goalValidOrganizationUpdate(
           resource.data, request.resource.data
-        );
+        )
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['order', 'archivedAt'])
+          || goalOrganizationOrderAdvanced(uid, 'goalVisions'));
 
       allow delete: if false;
     }
@@ -3226,7 +3318,8 @@ service cloud.firestore {
         && goalValidOrganization(
           request.resource.data, uid, id, 'goalValues'
         )
-        && goalValidOrganizationCreation(request.resource.data);
+        && goalValidOrganizationCreation(request.resource.data)
+        && goalOrganizationOrderAdvanced(uid, 'goalValues');
 
       allow update: if isOwner(uid)
         && goalValidOrganization(
@@ -3234,7 +3327,9 @@ service cloud.firestore {
         )
         && goalValidOrganizationUpdate(
           resource.data, request.resource.data
-        );
+        )
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['order', 'archivedAt'])
+          || goalOrganizationOrderAdvanced(uid, 'goalValues'));
 
       allow delete: if false;
     }
@@ -3247,7 +3342,8 @@ service cloud.firestore {
         && goalValidOrganization(
           request.resource.data, uid, id, 'goalAspirations'
         )
-        && goalValidOrganizationCreation(request.resource.data);
+        && goalValidOrganizationCreation(request.resource.data)
+        && goalOrganizationOrderAdvanced(uid, 'goalAspirations');
 
       allow update: if isOwner(uid)
         && goalValidOrganization(
@@ -3255,7 +3351,9 @@ service cloud.firestore {
         )
         && goalValidOrganizationUpdate(
           resource.data, request.resource.data
-        );
+        )
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['order', 'archivedAt'])
+          || goalOrganizationOrderAdvanced(uid, 'goalAspirations'));
 
       allow delete: if false;
     }

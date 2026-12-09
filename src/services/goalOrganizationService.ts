@@ -1,4 +1,5 @@
 import {
+  doc,
   getDocFromServer,
   getDocsFromServer,
   runTransaction,
@@ -45,6 +46,7 @@ import {
 
 import {
   GoalConflictError,
+  runGoalVersionedTransaction,
   GoalOperationError,
   assertDocumentsAbsent,
 } from "@/services/goalService";
@@ -295,6 +297,49 @@ export async function listGoalOrganizationEntities<
    Create organization entities
    ========================================================= */
 
+async function runOrganizationOrderTransaction<T>(
+  uid: string,
+  kind: GoalOrganizationKind,
+  operation: (transaction: Transaction, order: OrganizationOrder) => Promise<T>,
+  attempts = 1,
+): Promise<T> {
+  const reference = doc(db, "users", uid, "goalOrganizationOrder", kind);
+
+  for (let attempt = 1; ; attempt += 1) {
+    const snapshot = await getDocFromServer(reference);
+    const expected = snapshot.exists() ? goalVersionSchema.parse(snapshot.data().version) : 0;
+    try {
+      return await runGoalVersionedTransaction(reference, expected, async (transaction) => {
+        const state = (await transaction.get(reference)).data();
+        if ((state?.version ?? 0) !== expected) throw new GoalConflictError();
+
+        // Existing collections initialize their high-water mark on the first write.
+        const nextOrder = state
+          ? goalOrderSchema.parse(state.nextOrder)
+          : (await listGoalOrganizationEntities(uid, kind, { includeArchived: true }))
+              .reduce((next, entity) => Math.max(next, entity.order + 1), 0);
+
+        return operation(transaction, {
+          nextOrder,
+          write(order = nextOrder) {
+            transaction.set(reference, {
+              version: goalVersionSchema.parse(expected + 1),
+              nextOrder: goalOrderSchema.parse(order),
+            });
+          },
+        });
+      });
+    } catch (error) {
+      if (!(error instanceof GoalConflictError) || attempt >= attempts) throw error;
+    }
+  }
+}
+
+interface OrganizationOrder {
+  nextOrder: number;
+  write(order?: number): void;
+}
+
 export async function createGoalOrganizationEntity<
   K extends GoalOrganizationKind,
 >(
@@ -317,27 +362,21 @@ export async function createGoalOrganizationEntity<
     kind,
   );
 
-  const timestamp = new Date().toISOString();
+  return runOrganizationOrderTransaction(uid, kind, async (transaction, advanceOrder) => {
+    await assertDocumentsAbsent(transaction, [reference]);
 
-  const entity = definition.document.parse({
-    ...input,
+    const timestamp = new Date().toISOString();
+    const entity = definition.document.parse({
+      ...input,
+      id: reference.id,
+      userId: uid,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      order: Math.max(order, advanceOrder.nextOrder),
+    });
 
-    id: reference.id,
-    userId: uid,
-
-    version: 1,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-
-    order,
-  });
-
-  return runTransaction(db, async (transaction) => {
-    await assertDocumentsAbsent(
-      transaction,
-      [reference],
-    );
-
+    advanceOrder.write(entity.order + 1);
     transaction.set(
       reference,
       serializeGoalDocument(
@@ -347,7 +386,7 @@ export async function createGoalOrganizationEntity<
     );
 
     return entity;
-  });
+  }, 5);
 }
 
 /* =========================================================
@@ -450,7 +489,7 @@ export async function transitionGoalOrganizationArchival<
     entityId,
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runOrganizationOrderTransaction(uid, kind, async (transaction, advanceOrder) => {
     const entity = await readTransactionEntity(
       transaction,
       reference,
@@ -466,6 +505,9 @@ export async function transitionGoalOrganizationArchival<
       return entity;
     }
 
+    const orderOccupied = !parameters.archived &&
+      (await listGoalOrganizationEntities(uid, kind)).some(({ order }) => order === entity.order);
+
     const timestamp = getMutationTimestamp(entity);
 
     const updated = definition.document.parse({
@@ -474,11 +516,13 @@ export async function transitionGoalOrganizationArchival<
       version: entity.version + 1,
       updatedAt: timestamp,
 
+      order: orderOccupied ? advanceOrder.nextOrder : entity.order,
       archivedAt: parameters.archived
         ? timestamp
         : undefined,
     });
 
+    advanceOrder.write(orderOccupied ? updated.order + 1 : undefined);
     transaction.set(
       reference,
       serializeGoalDocument(
@@ -527,22 +571,6 @@ export async function reorderGoalOrganizationEntities<
     );
   }
 
-  const activeEntities =
-    await listGoalOrganizationEntities(uid, kind);
-
-  if (
-    activeEntities.length !== requested.length ||
-    activeEntities.some(
-      (entity) => !requestedIds.has(entity.id),
-    )
-  ) {
-    throw new GoalConflictError();
-  }
-
-  if (requested.length === 0) {
-    return [];
-  }
-
   const references = requested.map((item) =>
     goalOrganizationDocument(
       uid,
@@ -551,7 +579,19 @@ export async function reorderGoalOrganizationEntities<
     ),
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runOrganizationOrderTransaction(uid, kind, async (transaction, advanceOrder) => {
+    const activeEntities =
+      await listGoalOrganizationEntities(uid, kind);
+
+    if (
+      activeEntities.length !== requested.length ||
+      activeEntities.some(
+        (entity) => !requestedIds.has(entity.id),
+      )
+    ) {
+      throw new GoalConflictError();
+    }
+
     const entities = await Promise.all(
       references.map((reference, index) =>
         readTransactionEntity(
@@ -590,21 +630,18 @@ export async function reorderGoalOrganizationEntities<
       },
     );
 
-    updatedEntities.forEach((entity, index) => {
-      if (
-        entity.version === entities[index].version
-      ) {
-        return;
-      }
+    const changes = updatedEntities.flatMap((entity, index) =>
+      entity.version === entities[index].version ? [] : [{ entity, reference: references[index] }],
+    );
 
-      transaction.set(
-        references[index],
-        serializeGoalDocument(
-          entity,
-          definition.document,
-        ),
-      );
-    });
+    if (changes.length + 1 > 500) {
+      throw new GoalOperationError("organization_reorder_limit_exceeded");
+    }
+    if (changes.length > 0) advanceOrder.write();
+
+    for (const { entity, reference } of changes) {
+      transaction.set(reference, serializeGoalDocument(entity, definition.document));
+    }
 
     return updatedEntities;
   });

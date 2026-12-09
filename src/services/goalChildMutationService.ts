@@ -308,21 +308,13 @@ async function persistGoalChild(
           request.parameters.entityId,
         );
 
-  const structuralReference = newGoalChildDocument(
-    uid, goalId, "structuralRevisions",
-  );
+  const structuralReference = goalChildDocument(uid, goalId, "structuralRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const measurementReference = newGoalChildDocument(
-    uid, goalId, "measurementRevisions",
-  );
+  const measurementReference = goalChildDocument(uid, goalId, "measurementRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const configurationReference = newGoalChildDocument(
-    uid, goalId, "configurationRevisions",
-  );
+  const configurationReference = goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const eventReference = newGoalChildDocument(
-    uid, goalId, "historyEvents",
-  );
+  const eventReference = goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedGoalVersion + 1}`);
 
   const evidenceReference = newGoalChildDocument(
     uid, goalId, "derivationEvidence",
@@ -1096,21 +1088,13 @@ export async function updateGoalMilestoneWeighting(
       ),
     );
 
-  const structuralReference = newGoalChildDocument(
-    uid, goalId, "structuralRevisions",
-  );
+  const structuralReference = goalChildDocument(uid, goalId, "structuralRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const measurementReference = newGoalChildDocument(
-    uid, goalId, "measurementRevisions",
-  );
+  const measurementReference = goalChildDocument(uid, goalId, "measurementRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const configurationReference = newGoalChildDocument(
-    uid, goalId, "configurationRevisions",
-  );
+  const configurationReference = goalChildDocument(uid, goalId, "configurationRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const eventReference = newGoalChildDocument(
-    uid, goalId, "historyEvents",
-  );
+  const eventReference = goalChildDocument(uid, goalId, "historyEvents", `event-${expectedGoalVersion + 1}`);
 
   const evidenceReference = newGoalChildDocument(
     uid, goalId, "derivationEvidence",
@@ -1374,6 +1358,11 @@ export async function updateGoalMilestoneWeighting(
           ...history.derivationEvidence,
         },
       });
+    }
+
+    // Keep the entire revision and milestone update in a single Firestore transaction.
+    if (1 + milestoneWrites.length + immutableWrites.length > 500) {
+      throw new GoalOperationError("milestone_weighting_transaction_limit_exceeded");
     }
 
     await assertDocumentsAbsent(

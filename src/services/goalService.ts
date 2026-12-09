@@ -17,7 +17,6 @@ import {
   goalDocument,
   goalChildDocument,
   newGoalDocument,
-  newGoalChildDocument,
 } from "@/lib/firebase/goalReferences";
 
 import {
@@ -241,27 +240,19 @@ export async function createGoal(
   const goalId = reference.id;
 
   const configurationReference =
-    newGoalChildDocument(
-      uid, goalId, "configurationRevisions",
-    );
+    goalChildDocument(uid, goalId, "configurationRevisions", "revision-1");
 
   const measurementReference =
-    newGoalChildDocument(
-      uid, goalId, "measurementRevisions",
-    );
+    goalChildDocument(uid, goalId, "measurementRevisions", "revision-1");
 
   const planningReference =
-    newGoalChildDocument(
-      uid, goalId, "planningRevisions",
-    );
+    goalChildDocument(uid, goalId, "planningRevisions", "revision-1");
 
   const structuralReference =
-    newGoalChildDocument(
-      uid, goalId, "structuralRevisions",
-    );
+    goalChildDocument(uid, goalId, "structuralRevisions", "revision-1");
 
   const eventReference =
-    newGoalChildDocument(uid, goalId, "historyEvents");
+    goalChildDocument(uid, goalId, "historyEvents", "event-1");
 
   const timestamp = new Date().toISOString();
 
@@ -356,15 +347,9 @@ export async function updateGoal(
   const reference = goalDocument(uid, goalId);
 
   const revisionReference =
-    newGoalChildDocument(
-      uid, goalId, "configurationRevisions",
-    );
+    goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedVersion + 1}`);
 
-  const planningReference = newGoalChildDocument(
-    uid,
-    goalId,
-    "planningRevisions",
-  );
+  const planningReference = goalChildDocument(uid, goalId, "planningRevisions", `revision-${parameters.expectedVersion + 1}`);
 
   return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
     const goal = await readTransactionGoal(
@@ -499,7 +484,7 @@ async function persistGoalTransition(
       ? goalChildDocument(
           uid, goalId, "historyEvents", `lifecycle-${parameters.expectedVersion + 1}`,
         )
-      : newGoalChildDocument(uid, goalId, "historyEvents");
+      : goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedVersion + 1}`);
 
   return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
     const goal = await readTransactionGoal(
