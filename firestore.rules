@@ -913,8 +913,13 @@ service cloud.firestore {
           'version',
           'sourceTemplateId',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1214,8 +1219,13 @@ service cloud.firestore {
           'customActivities',
           'reason',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1362,8 +1372,13 @@ service cloud.firestore {
           'notes',
           'finalizedAt',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1518,6 +1533,7 @@ service cloud.firestore {
         .hasOnly([
           'activities',
           'notes',
+          'libraryValidationId',
           'updatedAt',
           'finalizedAt'
         ])
@@ -1551,6 +1567,7 @@ service cloud.firestore {
           'activities',
           'removedActivities',
           'reconciliation',
+          'libraryValidationId',
           'updatedAt'
         ])
 
@@ -1609,6 +1626,46 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The server compares links by activity identity. Rules bind its
+    // approval to this document version and the exact lists being written.
+    function scheduleLibraryApprovalDocumentMatches(uid, collection, id, key, previousUpdatedAt, lists) {
+      let approval = get(/databases/$(database)/documents/users/$(uid)/scheduleLibraryValidationRecords/$(key)).data;
+      return approval.collection == collection
+        && approval.id == id
+        && approval.expiresAt > request.time
+        && approval.baseUpdatedAt == previousUpdatedAt
+        && approval.lists == lists;
+    }
+
+    function scheduleLibraryApprovalMatches(uid, collection, id, previousUpdatedAt, lists) {
+      let key = request.resource.data.get('libraryValidationId', '');
+      return key is string && key.matches('[A-Za-z0-9]{20}')
+        && scheduleLibraryApprovalDocumentMatches(uid, collection, id, key, previousUpdatedAt, lists);
+    }
+
+    function scheduleTemplateLists(data) {
+      return {'activities': data.activities};
+    }
+
+    function scheduleOverrideLists(data) {
+      return {
+        'addedActivities': data.addedActivities,
+        'customActivities': data.get('customActivities', []),
+        'activityOverrides': data.activityOverrides
+      };
+    }
+
+    function scheduleDailyLists(data) {
+      return {
+        'activities': data.activities,
+        'removedActivities': data.get('removedActivities', [])
+      };
+    }
+
+    match /users/{uid}/scheduleLibraryValidationRecords/{id} {
+      allow read, write: if false;
+    }
+
     // ========================================
     // SCHEDULE TEMPLATE PERMISSIONS
     // ========================================
@@ -1629,6 +1686,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'scheduleTemplates', id, null,
+          scheduleTemplateLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1643,6 +1705,14 @@ service cloud.firestore {
           request.resource.data,
           uid,
           id
+        )
+
+        && (
+          scheduleTemplateLists(resource.data) == scheduleTemplateLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'scheduleTemplates', id, resource.data.updatedAt,
+            scheduleTemplateLists(request.resource.data)
+          )
         )
 
         && scheduleUpdateTimestamps(
@@ -1746,6 +1816,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'scheduleOverrides', id, null,
+          scheduleOverrideLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1769,6 +1844,14 @@ service cloud.firestore {
           request.resource.data,
           uid,
           id
+        )
+
+        && (
+          scheduleOverrideLists(resource.data) == scheduleOverrideLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'scheduleOverrides', id, resource.data.updatedAt,
+            scheduleOverrideLists(request.resource.data)
+          )
         )
 
         && scheduleUpdateTimestamps(
@@ -1814,6 +1897,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'dailyRecords', id, null,
+          scheduleDailyLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1857,9 +1945,15 @@ service cloud.firestore {
             request.resource.data
           )
 
-          || scheduleValidReconciledUpdate(
-            resource.data,
-            request.resource.data
+          || (
+            scheduleValidReconciledUpdate(resource.data, request.resource.data)
+            && (
+          scheduleDailyLists(resource.data) == scheduleDailyLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'dailyRecords', id, resource.data.updatedAt,
+            scheduleDailyLists(request.resource.data)
+          )
+        )
           )
         );
 

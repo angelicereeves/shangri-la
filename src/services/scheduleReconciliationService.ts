@@ -1,3 +1,7 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   getDocFromServer,
   runTransaction,
@@ -76,7 +80,7 @@ function deserializeReconciliationRecord(
 
   const record =
     dailyScheduleRecordSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -383,11 +387,14 @@ export async function reconcileDailyRecord(
          Persist the reconciled record
       --------------------------------------------------- */
 
+      const approval = await approveScheduleLibraryWrite(uid, "dailyRecords", reference.id, updatedRecord, snapshot.data());
+
       transaction.set(
         reference,
 
         prepareFirestoreData({
           ...updatedRecord,
+          ...approval,
 
           createdAt:
             snapshot.data()!.createdAt,

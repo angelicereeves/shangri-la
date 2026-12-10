@@ -1,3 +1,5 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
 import {
   getDocFromServer,
   getDocsFromServer,
@@ -185,7 +187,7 @@ function deserializeTemplate(
 
   const template =
     scheduleTemplateSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -274,7 +276,7 @@ export function deserializeEditingOverride(
 
   const override =
     scheduleOverrideSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -381,7 +383,7 @@ export function deserializeEditingDailyRecord(
 
   const record =
     dailyScheduleRecordSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 

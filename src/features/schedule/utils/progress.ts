@@ -40,8 +40,11 @@ export function createActivityProgress(
 export function createDailyActivityRecord(
   activity: ResolvedScheduleActivity
 ): DailyActivityRecord {
+  const snapshot = structuredClone(activity);
+  if (snapshot.link?.feature === "library") delete snapshot.link;
+
   return {
-    activity: structuredClone(activity),
+    activity: snapshot,
 
     progress: createActivityProgress(
       activity.occurrenceId

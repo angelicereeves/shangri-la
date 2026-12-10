@@ -664,7 +664,12 @@ function buildRevisedTemplate(
         context.dateKey
       ),
 
-      activities,
+      activities: activities.map((activity) => {
+        if (activity.link?.feature !== "library") return activity;
+        const copy = { ...activity };
+        delete copy.link;
+        return copy;
+      }),
 
       sourceTemplateId: original.id,
 
