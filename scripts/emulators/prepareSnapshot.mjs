@@ -8,7 +8,7 @@ import {
 
 import {
   inspectEmulatorExport,
-  assertValidEmulatorExport,
+  assertImportableEmulatorExport,
 } from "./persistence.mjs";
 
 import {
@@ -191,8 +191,9 @@ export async function prepareEmulatorSnapshot({
   // Validate the incoming export before
   // creating any preparation directories.
 
-  assertValidEmulatorExport(
+  assertImportableEmulatorExport(
     await inspectEmulatorExport(source),
+    { allowUnlabeled: true },
   );
 
   const sourceManifest =
@@ -250,10 +251,11 @@ export async function prepareEmulatorSnapshot({
     // Validate the independent copy.
 
     const inspection =
-      assertValidEmulatorExport(
+      assertImportableEmulatorExport(
         await inspectEmulatorExport(
           preparedDirectory,
         ),
+        { allowUnlabeled: true },
       );
 
     const preparedManifest =
@@ -353,10 +355,11 @@ export async function verifyPreparedSnapshot(
   }
 
   const inspection =
-    assertValidEmulatorExport(
+    assertImportableEmulatorExport(
       await inspectEmulatorExport(
         prepared.preparedDirectory,
       ),
+      { allowUnlabeled: true },
     );
 
   const currentManifest =

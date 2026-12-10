@@ -7,7 +7,7 @@ import {
 
 import {
   EXPORT_STATES,
-  assertValidEmulatorExport,
+  assertImportableEmulatorExport,
 } from "./persistence.mjs";
 
 import {
@@ -115,8 +115,9 @@ async function startEmulators() {
         );
       } else {
         const inspection =
-          assertValidEmulatorExport(
+          assertImportableEmulatorExport(
             recovery.primary,
+            { allowUnlabeled: process.argv.includes("--allow-unlabeled") },
           );
 
         args.push(

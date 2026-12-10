@@ -376,7 +376,7 @@ function TemplateCard({
         <div
           className={`absolute right-4 top-4 flex size-5 items-center justify-center rounded-full border ${
             selected
-              ? "border-primary bg-primary text-white"
+              ? "border-primary bg-primary text-on-primary"
               : "border-border bg-background"
           }`}
           aria-hidden="true"
@@ -1100,7 +1100,7 @@ export default function ScheduleTemplatePicker({
             type="button"
             onClick={handleSubmit}
             disabled={!canSubmit}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? (
               <>

@@ -378,12 +378,16 @@ service cloud.firestore {
       ])
 
       && data.appearance.keys().hasOnly([
+        'midnightAccent',
         'theme',
         'mode',
         'reducedMotion'
       ])
 
       && validTheme(data.appearance.theme)
+
+      && (!('midnightAccent' in data.appearance)
+        || validMidnightAccent(data.appearance.midnightAccent))
 
       && data.appearance.mode in [
         'light',
@@ -440,6 +444,12 @@ service cloud.firestore {
         && steps.toSet().size() == steps.size();
     }
 
+    function validMidnightAccent(value) {
+      return value == null
+        || (value is string
+          && value.matches('^#[0-9A-F]{6}$'));
+    }
+
     function validOnboardingData(data) {
       return data is map
 
@@ -458,6 +468,8 @@ service cloud.firestore {
           'displayName',
           'firstName',
           'theme',
+          'appearanceMode',
+          'midnightAccent',
           'intentions',
           'features',
           'regional',
@@ -474,6 +486,16 @@ service cloud.firestore {
         && data.firstName.size() <= 80
 
         && validTheme(data.theme)
+
+        && (!('appearanceMode' in data)
+          || data.appearanceMode in [
+            'light',
+            'dark',
+            'system'
+          ])
+
+        && (!('midnightAccent' in data)
+          || validMidnightAccent(data.midnightAccent))
 
         && validIntentions(data.intentions)
 

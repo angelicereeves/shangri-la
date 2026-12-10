@@ -9,6 +9,7 @@
   --success: #047857;
   --warning: #a16207;
   --danger: #be123c;
+  --on-danger: #ffffff;
   --info: #0e7490;
 
   /* Activity categories */
@@ -48,10 +49,16 @@
    THEME-AWARE GLOBAL TOKENS
 ======================================== */
 
-:root {
+:root,
+[data-theme] {
+  --on-primary: #ffffff;
+  --on-accent: #121212;
   --button-primary-foreground: #ffffff;
   --button-primary-hover-foreground: #ffffff;
   --badge-foreground: var(--primary-dark);
+}
+
+:root {
   --text-gradient: var(--theme-gradient);
   --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.035);
 }
@@ -61,6 +68,7 @@
   --success: #6ee7b7;
   --warning: #fde047;
   --danger: #fda4af;
+  --on-danger: #121212;
   --info: #67e8f9;
 
   --activity-routine: #cbd5e1;
@@ -82,14 +90,21 @@
   --shadow-floating: 0 16px 60px rgb(0 0 0 / 0.48);
   --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.3);
 
-  --button-primary-hover-foreground: #121212;
-  --badge-foreground: var(--primary);
   --text-gradient: linear-gradient(
     145deg,
     var(--foreground),
     var(--primary)
   );
 }
+
+[data-theme][data-mode="dark"],
+[data-theme="midnight"]:not([data-mode]) {
+  --on-primary: #121212;
+  --on-accent: #121212;
+  --button-primary-hover-foreground: #121212;
+  --badge-foreground: var(--primary);
+}
+
 
 /* ========================================
    TAILWIND THEME
@@ -112,10 +127,13 @@
 
   --color-secondary: var(--secondary);
   --color-accent: var(--accent);
+  --color-on-primary: var(--on-primary);
+  --color-on-accent: var(--on-accent);
 
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
   --color-info: var(--info);
 
   --color-activity-routine: var(--activity-routine);
@@ -211,7 +229,7 @@ button:disabled {
 
   border-radius: 12px;
   background: var(--primary-dark);
-  color: white;
+  color: var(--button-primary-foreground);
 }
 
 .skip-link:focus {

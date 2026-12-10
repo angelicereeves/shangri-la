@@ -38,6 +38,9 @@ export function createDefaultOnboarding(
 
       theme: resolvedPreferences.appearance.theme,
 
+      appearanceMode: resolvedPreferences.appearance.mode,
+      midnightAccent: resolvedPreferences.appearance.midnightAccent ?? null,
+
       intentions: [],
 
       features: {

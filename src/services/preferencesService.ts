@@ -114,9 +114,15 @@ export async function updateAppearancePreferences(
   const validated =
     appearancePreferencesSchema.parse(appearance);
 
-  await updatePreferenceFields(uid, {
-    appearance: validated,
-  });
+  await updatePreferenceCategoryFields(
+    uid,
+    "appearance",
+    Object.fromEntries(
+      Object.entries(validated).filter(
+        ([, value]) => value !== undefined
+      )
+    )
+  );
 }
 
 /**

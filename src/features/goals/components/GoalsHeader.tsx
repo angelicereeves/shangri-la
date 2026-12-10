@@ -48,7 +48,7 @@ export default function GoalsHeader({
           type="button"
           onClick={onCreate}
           disabled={busy || !onCreate}
-          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 sm:flex-none"
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50 sm:flex-none"
         >
           <Plus className="h-5 w-5" aria-hidden="true" />
           Create goal

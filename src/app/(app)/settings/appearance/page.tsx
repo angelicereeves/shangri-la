@@ -29,6 +29,8 @@ import {
 import { ROUTES } from "@/config/routes";
 
 import type { AppearanceMode } from "@/types/user";
+import { createMidnightAccentPalette, type HexColor } from "@/lib/appearance/accentColor";
+import { MidnightAccentPicker } from "@/components/appearance/MidnightAccentPicker";
 
 const appearanceModeOptions = [
   {
@@ -61,14 +63,17 @@ export default function AppearanceSettingsPage() {
     activeTheme,
     activeThemeId,
     savedThemeId,
+    savedMidnightAccent,
+    midnightAccent,
     isPreviewing,
     appearanceMode,
     resolvedAppearanceMode,
     reducedMotion,
     saving,
     previewTheme,
+    previewMidnightAccent,
     cancelPreview,
-    saveTheme,
+    saveAppearance,
     saveAppearanceMode,
     saveReducedMotion,
   } = useTheme();
@@ -77,12 +82,21 @@ export default function AppearanceSettingsPage() {
 
   const [success, setSuccess] = useState<string | null>(null);
 
+  const [invalidAccent, setInvalidAccent] = useState(false);
+  const [pickerVersion, setPickerVersion] = useState(0);
+
   const [savingMotion, setSavingMotion] = useState(false);
 
   const [savingMode, setSavingMode] =
     useState<AppearanceMode | null>(null);
 
-  const hasChanges = activeThemeId !== savedThemeId;
+  const midnightPalette = midnightAccent === null
+    ? null
+    : createMidnightAccentPalette(midnightAccent, resolvedAppearanceMode);
+
+  const hasChanges =
+    activeThemeId !== savedThemeId ||
+    midnightAccent !== savedMidnightAccent;
 
   const busy =
     saving || savingMotion || savingMode !== null;
@@ -101,20 +115,41 @@ export default function AppearanceSettingsPage() {
     setError(null);
     setSuccess(null);
 
+    if (themeId !== "midnight" && invalidAccent) {
+      previewMidnightAccent(savedMidnightAccent);
+      setInvalidAccent(false);
+    }
     previewTheme(themeId);
   }
 
+  function handleAccentSelect(color: HexColor | null) {
+    if (busy) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    previewMidnightAccent(color);
+  }
+
   async function handleSaveTheme() {
+    if (busy || !hasChanges || invalidAccent) {
+      return;
+    }
+
     setError(null);
     setSuccess(null);
 
     try {
-      await saveTheme(activeThemeId);
+      await saveAppearance(
+        activeThemeId === savedThemeId ? undefined : activeThemeId,
+        midnightAccent === savedMidnightAccent ? undefined : midnightAccent
+      );
 
       setSuccess("Your appearance has been saved.");
     } catch {
       setError(
-        "We could not save your theme. Please try again."
+        "We could not save your appearance. Please try again."
       );
     }
   }
@@ -165,6 +200,8 @@ export default function AppearanceSettingsPage() {
 
   function handleCancelPreview() {
     cancelPreview();
+    setInvalidAccent(false);
+    setPickerVersion((current) => current + 1);
     setError(null);
     setSuccess(null);
   }
@@ -507,7 +544,7 @@ export default function AppearanceSettingsPage() {
                       <div
                         className="size-4 rounded-md"
                         style={{
-                          backgroundColor: theme.accent,
+                          backgroundColor: theme.id === "midnight" ? midnightPalette?.accent ?? "var(--accent)" : "var(--accent)",
                         }}
                       />
 
@@ -527,14 +564,14 @@ export default function AppearanceSettingsPage() {
                         <div
                           className="h-2 w-14 rounded-full"
                           style={{
-                            backgroundColor: theme.primary,
+                            backgroundColor: theme.id === "midnight" ? midnightPalette?.primary ?? "var(--primary)" : "var(--primary)",
                           }}
                         />
 
                         <div
                           className="size-3 rounded-full"
                           style={{
-                            backgroundColor: theme.secondary,
+                            backgroundColor: theme.id === "midnight" ? midnightPalette?.secondary ?? "var(--secondary)" : "var(--secondary)",
                           }}
                         />
                       </div>
@@ -655,7 +692,20 @@ export default function AppearanceSettingsPage() {
           })}
         </div>
 
-        {/* Theme actions */}
+        {activeThemeId === "midnight" && (
+          <div className="mt-8">
+            <MidnightAccentPicker
+              key={pickerVersion}
+              value={midnightAccent}
+              mode={resolvedAppearanceMode}
+              onChange={handleAccentSelect}
+              onInvalidInputChange={setInvalidAccent}
+              disabled={busy}
+            />
+          </div>
+        )}
+
+       {/* Theme actions */}
 
         <div
           className="
@@ -665,19 +715,23 @@ export default function AppearanceSettingsPage() {
           "
         >
           <div aria-live="polite">
-            {hasChanges ? (
+            {invalidAccent ? (
+              <p className="text-sm font-medium text-danger">
+                Correct or cancel the accent draft before saving.
+              </p>
+            ) : hasChanges ? (
               <p className="text-sm font-medium text-primary">
                 You have unsaved appearance changes.
               </p>
             ) : (
               <p className="text-sm text-muted">
-                Your selected theme is saved.
+                Your appearance preferences are saved.
               </p>
             )}
           </div>
 
           <div className="flex flex-wrap gap-3">
-            {isPreviewing && (
+            {(isPreviewing || invalidAccent) && (
               <button
                 type="button"
                 onClick={handleCancelPreview}
@@ -693,7 +747,7 @@ export default function AppearanceSettingsPage() {
             <button
               type="button"
               onClick={handleSaveTheme}
-              disabled={!hasChanges || busy}
+              disabled={!hasChanges || busy || invalidAccent}
               className="
                 button-primary
                 disabled:cursor-not-allowed

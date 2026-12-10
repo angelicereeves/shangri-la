@@ -1122,7 +1122,7 @@ function HistoryContent({
             <button
               type="submit"
               disabled={controlsDisabled}
-              className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 sm:col-span-2 lg:col-span-1"
+              className="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50 sm:col-span-2 lg:col-span-1"
             >
               Apply range
             </button>

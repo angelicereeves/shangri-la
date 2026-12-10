@@ -43,6 +43,9 @@ import type {
   ThemeId,
 } from "@/config/themes";
 
+import type { AppearanceMode } from "@/types/user";
+import type { HexColor } from "@/lib/appearance/accentColor";
+
 function onboardingErrorMessage(error: unknown): string {
   return error instanceof OnboardingConflictError
     ? error.message
@@ -60,7 +63,7 @@ export function useOnboarding() {
   } = useAuth();
 
   const {
-    previewTheme,
+    previewAppearance,
     cancelPreview,
   } = useTheme();
 
@@ -93,7 +96,7 @@ export function useOnboarding() {
   const [retryCount, setRetryCount] =
     useState(0);
 
-  const activeOperation = useRef(false);
+  const activeOperation = useRef<number | null>(null);
 
   const mountedRef = useRef(false);
 
@@ -132,10 +135,10 @@ export function useOnboarding() {
       return (
         mountedRef.current &&
         sessionRef.current === session &&
-        auth.currentUser?.uid === uid
+        auth.currentUser === user
       );
     },
-    [uid]
+    [user]
   );
 
   // ========================================
@@ -144,6 +147,7 @@ export function useOnboarding() {
 
   useEffect(() => {
     const session = ++sessionRef.current;
+    activeOperation.current = null;
 
     async function loadOnboarding() {
       const accountProfile =
@@ -181,7 +185,7 @@ export function useOnboarding() {
         if (restoredProgress.completedAt) {
           await Promise.all([
             refreshProfile(),
-            refreshPreferences(),
+            refreshPreferences().catch(() => undefined),
           ]);
 
           if (isCurrentSession(session)) {
@@ -191,8 +195,10 @@ export function useOnboarding() {
           return;
         }
 
-        previewTheme(
-          restoredProgress.data.theme
+        previewAppearance(
+          restoredProgress.data.theme,
+          restoredProgress.data.appearanceMode,
+          restoredProgress.data.midnightAccent
         );
       } catch (loadError) {
         if (isCurrentSession(session)) {
@@ -217,7 +223,7 @@ export function useOnboarding() {
     uid,
     retryCount,
     isCurrentSession,
-    previewTheme,
+    previewAppearance,
     cancelPreview,
     refreshProfile,
     refreshPreferences,
@@ -284,13 +290,63 @@ export function useOnboarding() {
         return;
       }
 
-      previewTheme(themeId);
+      if (!progress) {
+        return;
+      }
+
+      previewAppearance(
+        themeId,
+        progress.data.appearanceMode,
+        progress.data.midnightAccent
+      );
 
       updateData({
         theme: themeId,
       });
     },
-    [previewTheme, updateData]
+    [previewAppearance, progress, updateData]
+  );
+
+  const selectAppearanceMode = useCallback(
+    (mode: AppearanceMode) => {
+      if (activeOperation.current || !progress) {
+        return;
+      }
+
+      previewAppearance(
+        progress.data.theme,
+        mode,
+        progress.data.midnightAccent
+      );
+
+      updateData({
+        appearanceMode: mode,
+      });
+    },
+    [previewAppearance, progress, updateData]
+  );
+
+  const selectMidnightAccent = useCallback(
+    (color: HexColor | null) => {
+      if (
+        activeOperation.current ||
+        !progress ||
+        progress.data.theme !== "midnight"
+      ) {
+        return;
+      }
+
+      previewAppearance(
+        progress.data.theme,
+        progress.data.appearanceMode,
+        color
+      );
+
+      updateData({
+        midnightAccent: color,
+      });
+    },
+    [previewAppearance, progress, updateData]
   );
 
   // ========================================
@@ -320,7 +376,8 @@ export function useOnboarding() {
 
     const session = sessionRef.current;
 
-    activeOperation.current = true;
+    if (!isCurrentSession(session)) return;
+    activeOperation.current = session;
 
     setSaving(true);
     setError(null);
@@ -369,7 +426,7 @@ export function useOnboarding() {
         );
       }
     } finally {
-      activeOperation.current = false;
+      if (activeOperation.current === session) activeOperation.current = null;
 
       if (isCurrentSession(session)) {
         setSaving(false);
@@ -408,7 +465,8 @@ export function useOnboarding() {
 
     const session = sessionRef.current;
 
-    activeOperation.current = true;
+    if (!isCurrentSession(session)) return;
+    activeOperation.current = session;
 
     setSaving(true);
     setError(null);
@@ -453,7 +511,11 @@ export function useOnboarding() {
       lastSavedProgress.current =
         updatedProgress;
 
-      previewTheme(validData.theme);
+      previewAppearance(
+        validData.theme,
+        validData.appearanceMode,
+        validData.midnightAccent
+      );
 
       setDirection(-1);
       setProgress(updatedProgress);
@@ -465,7 +527,7 @@ export function useOnboarding() {
         );
       }
     } finally {
-      activeOperation.current = false;
+      if (activeOperation.current === session) activeOperation.current = null;
 
       if (isCurrentSession(session)) {
         setSaving(false);
@@ -474,7 +536,7 @@ export function useOnboarding() {
   }, [
     uid,
     progress,
-    previewTheme,
+    previewAppearance,
     isCurrentSession,
   ]);
 
@@ -516,7 +578,8 @@ export function useOnboarding() {
 
     const session = sessionRef.current;
 
-    activeOperation.current = true;
+    if (!isCurrentSession(session)) return;
+    activeOperation.current = session;
 
     setSaving(true);
     setError(null);
@@ -535,12 +598,13 @@ export function useOnboarding() {
         return;
       }
 
-      // Refresh preferences before the profile
-      // so the personalized theme is available
-      // before onboarding is marked complete.
+      // The profile controls the route. A transient preference read failure
+      // does not undo completion; the committed listener can still reconcile it.
 
-      await refreshPreferences();
-      await refreshProfile();
+      await Promise.all([
+        refreshProfile(),
+        refreshPreferences().catch(() => undefined),
+      ]);
 
       if (!isCurrentSession(session)) {
         return;
@@ -557,7 +621,7 @@ export function useOnboarding() {
         );
       }
     } finally {
-      activeOperation.current = false;
+      if (activeOperation.current === session) activeOperation.current = null;
 
       if (isCurrentSession(session)) {
         setSaving(false);
@@ -583,7 +647,8 @@ export function useOnboarding() {
 
     const session = sessionRef.current;
 
-    activeOperation.current = true;
+    if (!isCurrentSession(session)) return;
+    activeOperation.current = session;
 
     setExiting(true);
     setError(null);
@@ -639,7 +704,7 @@ export function useOnboarding() {
         );
       }
     } finally {
-      activeOperation.current = false;
+      if (activeOperation.current === session) activeOperation.current = null;
 
       if (mountedRef.current) {
         setExiting(false);
@@ -716,6 +781,10 @@ export function useOnboarding() {
     updateData,
 
     selectTheme,
+
+    selectAppearanceMode,
+
+    selectMidnightAccent,
 
     goNext,
 

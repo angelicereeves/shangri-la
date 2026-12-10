@@ -38,7 +38,7 @@ export default function HabitsHeader({
         type="button"
         onClick={onCreate}
         disabled={disabled}
-        className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+        className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 font-medium text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
       >
         <Plus className="h-5 w-5" />
         New habit

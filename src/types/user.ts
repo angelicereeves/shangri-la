@@ -51,6 +51,7 @@ export interface UserProfile {
 }
 
 export interface AppearancePreferences {
+  midnightAccent?: import("@/lib/appearance/accentColor").HexColor | null;
   theme: ThemeId;
   mode: AppearanceMode;
   reducedMotion: boolean;

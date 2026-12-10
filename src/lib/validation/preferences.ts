@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  isHexColor,
+  normalizeAccentColor,
+} from "@/lib/appearance/accentColor";
+
+import {
   isValidTheme,
   isLegacyTheme,
   normalizeTheme,
@@ -65,7 +70,17 @@ export const compatibleThemeIdSchema = z.preprocess(
    Appearance preferences
 ========================================================= */
 
+export const midnightAccentSchema = z
+  .custom<import("@/lib/appearance/accentColor").HexColor>(
+    isHexColor,
+    { message: "Invalid hexadecimal accent color." }
+  )
+  .transform((value) => normalizeAccentColor(value)!)
+  .nullable()
+  .optional();
+
 export const appearancePreferencesSchema = z.object({
+  midnightAccent: midnightAccentSchema,
   theme: compatibleThemeIdSchema,
 
   mode: z.enum([

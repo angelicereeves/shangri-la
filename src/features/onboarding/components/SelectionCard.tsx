@@ -65,7 +65,7 @@ export default function SelectionCard({
 
               ${
                 selected
-                  ? "bg-primary text-white"
+                  ? "bg-primary text-on-primary"
                   : "bg-surface-secondary text-primary"
               }
             `}
@@ -94,7 +94,7 @@ export default function SelectionCard({
 
             ${
               selected
-                ? "border-primary bg-primary text-white"
+                ? "border-primary bg-primary text-on-primary"
                 : "border-border bg-surface"
             }
           `}
@@ -109,7 +109,7 @@ export default function SelectionCard({
       </div>
 
       {badge && (
-        <span className="mb-3 w-fit rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary-dark">
+        <span className="mb-3 w-fit rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-foreground">
           {badge}
         </span>
       )}

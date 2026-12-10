@@ -32,6 +32,7 @@ interface OnboardingShellProps {
   onExit: () => void;
 
   exiting?: boolean;
+  exitDisabled?: boolean;
 }
 
 export default function OnboardingShell({
@@ -43,6 +44,7 @@ export default function OnboardingShell({
   hasSavedProgress = false,
   onExit,
   exiting = false,
+  exitDisabled = false,
 }: OnboardingShellProps) {
   return (
     <div className="min-h-dvh bg-background">
@@ -109,7 +111,7 @@ export default function OnboardingShell({
           <button
             type="button"
             onClick={onExit}
-            disabled={saving || exiting}
+            disabled={saving || exiting || exitDisabled}
             className="
               mt-5 flex min-h-11 w-full items-center
               gap-3 rounded-xl px-3 text-sm
@@ -141,7 +143,7 @@ export default function OnboardingShell({
             <button
               type="button"
               onClick={onExit}
-              disabled={saving || exiting}
+              disabled={saving || exiting || exitDisabled}
               className="
                 flex min-h-11 items-center gap-2
                 rounded-xl px-3 text-sm

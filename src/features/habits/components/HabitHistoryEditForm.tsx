@@ -720,7 +720,7 @@ export default function HabitHistoryEditForm({
               !hasChanges ||
               !validNumericValue
             }
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 motion-safe:animate-spin" />

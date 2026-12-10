@@ -69,7 +69,7 @@ const actionDefinitions = {
     iconClassName:
       "bg-emerald-500/10 text-emerald-500",
     buttonClassName:
-      "bg-primary text-white hover:opacity-90",
+      "bg-primary text-on-primary hover:opacity-90",
     description:
       "Return this habit to your active routines and continue building on the progress you have already made.",
     effectiveDescription:
@@ -98,7 +98,7 @@ const actionDefinitions = {
     iconClassName:
       "bg-emerald-500/10 text-emerald-500",
     buttonClassName:
-      "bg-primary text-white hover:opacity-90",
+      "bg-primary text-on-primary hover:opacity-90",
     description:
       "Bring this archived habit back into your active collection while preserving its existing configuration and history.",
     effectiveDescription:

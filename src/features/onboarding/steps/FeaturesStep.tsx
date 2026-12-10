@@ -268,7 +268,7 @@ export default function FeaturesStep({
 
                           ${
                             enabled
-                              ? "bg-primary text-white"
+                              ? "bg-primary text-on-primary"
                               : "bg-surface-secondary text-muted"
                           }
                         `}

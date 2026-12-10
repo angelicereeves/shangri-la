@@ -19,6 +19,7 @@ interface OnboardingNavigationProps {
   isLastStep?: boolean;
 
   canSkip?: boolean;
+  skipDisabled?: boolean;
 
   canContinue?: boolean;
 
@@ -34,6 +35,7 @@ export default function OnboardingNavigation({
   isFirstStep = false,
   isLastStep = false,
   canSkip = false,
+  skipDisabled = false,
   canContinue = true,
   saving = false,
   continueLabel,
@@ -73,7 +75,7 @@ export default function OnboardingNavigation({
           <button
             type="button"
             onClick={onSkip}
-            disabled={saving}
+            disabled={saving || skipDisabled}
             className="
               button-ghost
               disabled:cursor-not-allowed
