@@ -117,7 +117,7 @@ export const wellnessPreferencesSchema = z.object({
    Dashboard preferences
 ========================================================= */
 
-export const dashboardPreferencesSchema = z.object({
+const dashboardPreferenceFields = {
   showSchedule: z.boolean(),
   showHydration: z.boolean(),
   showMoodCheckIn: z.boolean(),
@@ -125,6 +125,18 @@ export const dashboardPreferencesSchema = z.object({
   showHabits: z.boolean(),
   showGoals: z.boolean(),
   showDailyReflection: z.boolean(),
+  showSanctuaryOverview: z.boolean(),
+  showModuleDirectory: z.boolean(),
+  showAppearanceShortcut: z.boolean(),
+  showClosingMessage: z.boolean(),
+};
+
+export const dashboardPreferencesSchema = z.object({
+  ...dashboardPreferenceFields,
+  showSanctuaryOverview: z.boolean().default(true),
+  showModuleDirectory: z.boolean().default(true),
+  showAppearanceShortcut: z.boolean().default(true),
+  showClosingMessage: z.boolean().default(true),
 });
 
 /* =========================================================
@@ -268,7 +280,7 @@ export const wellnessPreferencePatchSchema =
     .superRefine(validatePreferencePatch);
 
 export const dashboardPreferencePatchSchema =
-  dashboardPreferencesSchema
+  z.object(dashboardPreferenceFields)
     .partial()
     .strict()
     .superRefine(validatePreferencePatch);

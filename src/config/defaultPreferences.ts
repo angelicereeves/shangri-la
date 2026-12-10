@@ -47,6 +47,10 @@ export function createDefaultPreferences():
       showHabits: true,
       showGoals: true,
       showDailyReflection: true,
+      showSanctuaryOverview: true,
+      showModuleDirectory: true,
+      showAppearanceShortcut: true,
+      showClosingMessage: true,
     },
 
     notifications: {

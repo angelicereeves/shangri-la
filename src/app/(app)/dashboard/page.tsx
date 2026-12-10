@@ -26,7 +26,9 @@ import {
 import { ROUTES } from "@/config/routes";
 
 export default function DashboardPage() {
-  const { profile } = useAuth();
+  const { profile, preferences } = useAuth();
+
+  const dashboardPreferences = preferences?.dashboard;
 
   const { activeTheme } = useTheme();
 
@@ -172,7 +174,8 @@ export default function DashboardPage() {
 
       {/* Sanctuary overview */}
 
-      <section
+      {dashboardPreferences?.showSanctuaryOverview !== false && (
+        <section
         aria-label="Your sanctuary overview"
         className="
           mt-6 grid gap-4
@@ -236,10 +239,12 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Personalized module directory */}
 
-      <section className="mt-10">
+      {dashboardPreferences?.showModuleDirectory !== false && (
+        <section className="mt-10">
         <p className="eyebrow">
           Your personal development
         </p>
@@ -362,10 +367,12 @@ export default function DashboardPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Personalization */}
 
-      <section
+      {dashboardPreferences?.showAppearanceShortcut !== false && (
+        <section
         className="
           surface-card mt-10
           flex flex-col gap-6 p-6
@@ -413,10 +420,12 @@ export default function DashboardPage() {
           <ArrowRight size={17} />
         </Link>
       </section>
+      )}
 
       {/* Closing reminder */}
 
-      <div className="py-12 text-center">
+      {dashboardPreferences?.showClosingMessage !== false && (
+        <div className="py-12 text-center">
         <Leaf
           size={25}
           strokeWidth={1.5}
@@ -432,6 +441,8 @@ export default function DashboardPage() {
           Progress, not perfection.
         </p>
       </div>
+      )}
+
     </div>
   );
 }

@@ -285,6 +285,47 @@ service cloud.firestore {
     // PREFERENCES VALIDATION
     // ========================================
 
+    function validDashboard(data) {
+      return data is map
+
+      && data.keys().hasAll([
+        'showSchedule',
+        'showHydration',
+        'showMoodCheckIn',
+        'showPriorities',
+        'showHabits',
+        'showGoals',
+        'showDailyReflection'
+      ])
+
+      && data.keys().hasOnly([
+        'showSchedule',
+        'showHydration',
+        'showMoodCheckIn',
+        'showPriorities',
+        'showHabits',
+        'showGoals',
+        'showDailyReflection',
+        'showSanctuaryOverview',
+        'showModuleDirectory',
+        'showAppearanceShortcut',
+        'showClosingMessage'
+      ])
+
+      && data.showSchedule is bool
+      && data.showHydration is bool
+      && data.showMoodCheckIn is bool
+      && data.showPriorities is bool
+      && data.showHabits is bool
+      && data.showGoals is bool
+      && data.showDailyReflection is bool
+
+      && (!('showSanctuaryOverview' in data) || data.showSanctuaryOverview is bool)
+      && (!('showModuleDirectory' in data) || data.showModuleDirectory is bool)
+      && (!('showAppearanceShortcut' in data) || data.showAppearanceShortcut is bool)
+      && (!('showClosingMessage' in data) || data.showClosingMessage is bool);
+    }
+
     function validPreferences(data) {
       return data.keys().hasAll([
         'appearance',
@@ -336,7 +377,7 @@ service cloud.firestore {
 
       && validWellness(data.wellness)
 
-      && data.dashboard is map
+      && validDashboard(data.dashboard)
 
       && data.notifications is map
 
