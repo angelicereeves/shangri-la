@@ -56,18 +56,24 @@ Personal writing stays mounted when the same goal refreshes or a conflict trigge
 
 Deploy the updated client and Firestore rules together. The rules require deterministic IDs and the organization order document for new writes. Older clients need to reload before making those changes.
 
+## Final local verification pass
+
+- The Firestore rules validate measurement variants, basic planning bounds, and allowed history event type and category combinations. Measurement and planning validation runs on the matching revision because the emulator showed that applying every check on the root exceeded the expressions budget during valid writes. Recurring definitions validate their templates once, and their immutable revisions must match.
+- Milestone weighting uses conservative serialized budgets of 500 KiB per document and 5 MiB per transaction to leave room for Firestore encoding and index overhead. Emulator cases with oversized structural snapshots and multibyte milestone text confirm that a rejection leaves the goal and its milestones intact. A replay test reconstructs the saved projection after repeated weighting changes and milestone archival and restoration.
+- Check-ins can select and clear a progress record. The service and rules require new links to reference an effective progress record from the same goal. Existing links remain readable if the record is later voided. Tests verify check-in links, review field clearing, and writing history events. Chromium also exercised recurring pause, resume, archive and restore and created a linked check-in.
+- A local merge simulation against the current `main` found no conflicts and produced the same tree as the hardening branch. Merging into `main` would include the full Goals feature. Draft PR #5 still targets the original `feature/goals` checkpoint for a focused hardening review.
+
 ## Remaining work and merge decision
 
 The branch is a hardening increment. The following items still require verification or implementation and have no approved deferral.
 
 | Priority | Remaining issue | Register coverage |
 | --- | --- | --- |
-| High | Measurement and planning rules match each new revision to the goal snapshot. Deeper schema validation for measurement, planning and historical payloads remains subject to Firestore's expression and document-access limits. | H03, H20, H26, H28, H32, H37 |
+| High | Nested historical state and projection payloads still need broader validation. The app validates exact calendar boundaries beyond the basic date ordering checks in the rules. | H03, H20, H26, H28, H32, H37 |
 | High | The API validates vision, value and aspiration links in transactions. Rules validate the association container and new category references, with no equivalent cross-document validation for every item in the three reference arrays. These arrays allow up to 50 references each and exceed the rules' document-access budget at full size. | H13, H20, H32, H37 |
-| High | Tests cover competing weights, a 100-milestone round trip and the write-count ceiling. Independent coverage for document and request byte ceilings and full replay after milestone lifecycle changes remains open. | H01–H10 |
 | Medium | Organization appearance inputs, keyboard workflows and large organization and association selectors need more UI coverage. Lists for organization, recurring definitions and personal writing still load whole collections. Occurrence history is paginated. | H15–H19, H22–H24, H29, H36 |
-| Medium | Check-ins still lack an editor workflow to link a measurement record. Writing recovery and field clearing are covered for reflections, with additional tests needed for check-ins, reviews and replay. | H25–H31 |
-| Medium | Add broader recurrence permission and provenance rejection cases, browser checks for pause, resume, archive and restore, and a decision on recurrence-specific activity events. | H32–H38 |
+| Medium | Writing, organization, and check-in record selectors still need pagination and further keyboard coverage. Writing history should record link edits as separate events if the product needs a complete log of relationship changes. | H25–H31 |
+| Medium | Recurring lifecycle browser checks and a mismatched occurrence planning rejection are covered. Broader permission and provenance cases and recurrence-specific activity events remain open. | H32–H38 |
 
 The hardening work is tracked in draft PR #5. The remaining items and merge destination require review before that draft is merged.
 
@@ -77,9 +83,9 @@ The hardening work is tracked in draft PR #5. The remaining items and merge dest
 | --- | --- |
 | TypeScript | Passed |
 | ESLint | Zero errors and zero warnings |
-| Full Vitest suite | 21,219 passed across 196 files, with both emulator suites enabled |
-| Goals service integration | 22 passed against the final rules |
-| Standalone Goals security checks | 179 passed |
+| Full Vitest suite | 21,224 passed across 196 files, with both emulator suites enabled |
+| Goals service integration | 27 passed against the final rules |
+| Standalone Goals security checks | 183 passed |
 | Production build | Passed with demo public Firebase configuration |
 | Chromium smoke test | Passed recurring creation, duplicate generation, paginated history, the generated goal route, draft preservation through refresh and canceled navigation, and filter preservation after saving a reflection at mobile and desktop widths |
 
