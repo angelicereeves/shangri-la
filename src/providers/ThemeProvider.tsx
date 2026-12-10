@@ -119,10 +119,24 @@ export function ThemeProvider({
   const [preview, setPreview] =
     useState<ThemePreview | null>(null);
 
-  const [savingUser, setSavingUser] = useState<User | null>(null);
-  const activeSave = useRef<{ user: User } | null>(null);
-  const saving = !!user && savingUser === user;
+  const [session, setSession] = useState({ user });
+  const [savingSession, setSavingSession] = useState<typeof session | null>(null);
+  const mountedSession = useRef<typeof session | null>(null);
+  const activeSave = useRef<{ session: typeof session } | null>(null);
 
+  // A reused Firebase User object must not resurrect a preview after sign-out.
+  if (session.user !== user) {
+    setSession({ user });
+    setPreview(null);
+    setSavingSession(null);
+  }
+
+  useLayoutEffect(() => {
+    mountedSession.current = session;
+    return () => { mountedSession.current = null; };
+  }, [session]);
+
+  const saving = !!user && savingSession === session;
   const systemPrefersDark = useSyncExternalStore(
     subscribeToSystemAppearance,
     getSystemAppearanceSnapshot,
@@ -405,23 +419,24 @@ export function ThemeProvider({
   const savePatch = useCallback(async (
     patch: Parameters<typeof patchAppearancePreferences>[1]
   ) => {
-    if (!user || !preferences || auth.currentUser !== user) {
+    if (!user || !preferences || auth.currentUser !== user || mountedSession.current !== session) {
       throw new Error("User preferences are unavailable.");
     }
-    if (activeSave.current?.user === user) {
+    if (activeSave.current?.session === session) {
       throw new Error("An appearance update is already in progress.");
     }
 
-    const operation = { user };
+    const operation = { session };
     activeSave.current = operation;
-    setSavingUser(user);
+    setSavingSession(session);
 
     try {
       await patchAppearancePreferences(user.uid, patch);
-      if (auth.currentUser === user) {
+      if (auth.currentUser === user && mountedSession.current === session) {
         await refreshPreferences().catch(() => {
           // The committed snapshot listener remains authoritative.
         });
+        if (mountedSession.current !== session) return;
         setPreview((current) => {
           if (current !== preview || current?.user !== user) return current;
 
@@ -441,10 +456,10 @@ export function ThemeProvider({
     } finally {
       if (activeSave.current === operation) {
         activeSave.current = null;
-        setSavingUser(null);
+        if (mountedSession.current === session) setSavingSession(null);
       }
     }
-  }, [user, preferences, refreshPreferences, preview, savedThemeId, savedMidnightAccent]);
+  }, [user, preferences, refreshPreferences, preview, savedThemeId, savedMidnightAccent, session]);
 
   const saveTheme = useCallback(
     (theme: ThemeId) => savePatch({ theme }),

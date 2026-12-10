@@ -3,6 +3,7 @@ import path from "node:path";
 
 import {
   DATA_DIRECTORY,
+  PROJECT_ID,
   EXPORT_FILES,
 } from "./config.mjs";
 
@@ -40,6 +41,7 @@ function createInspectionResult(
     firestoreDataFileCount: 0,
     firestoreDataBytes: 0,
     errors: [],
+    projectId: null,
     ...overrides,
   };
 }
@@ -231,6 +233,49 @@ function validateAuthAccounts(accounts) {
 // Export inspection
 // --------------------------------------------------
 
+const provenanceFilename = "shangri-la-export-provenance.json";
+
+async function readExportProject(directory) {
+  const manifest = path.join(directory, provenanceFilename);
+  const stats = await fs.lstat(manifest).catch((error) => {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!stats) return null;
+  if (!stats.isFile()) throw new Error("Export provenance must be a regular file.");
+
+  const data = await readJsonFile(manifest);
+  if (!isPlainObject(data) || data.version !== 1 ||
+      typeof data.projectId !== "string" ||
+      !/^demo-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.projectId)) {
+    throw new Error("Invalid emulator export provenance.");
+  }
+  return data.projectId;
+}
+
+// Call only after a new CLI export succeeds, before copying or promoting it.
+export async function recordFreshExportProject(directory) {
+  const { directory: safeDirectory } = assertValidEmulatorExport(
+    await inspectEmulatorExport(directory),
+  );
+  await fs.writeFile(
+    path.join(safeDirectory, provenanceFilename),
+    JSON.stringify({ version: 1, projectId: PROJECT_ID }) + "\n",
+    { flag: "wx" },
+  );
+}
+
+export function assertImportableEmulatorExport(inspection, { allowUnlabeled = false } = {}) {
+  const result = assertValidEmulatorExport(inspection);
+  if (result.projectId !== null && result.projectId !== PROJECT_ID) {
+    throw new Error(`The saved export belongs to ${result.projectId}, but this workspace uses ${PROJECT_ID}.`);
+  }
+  if (result.projectId === null && !allowUnlabeled) {
+    throw new Error("This legacy emulator export has no project label. Verify its origin, then run npm run emulators:restore -- --allow-unlabeled.");
+  }
+  return result;
+}
+
 export async function inspectEmulatorExport(
   directory = DATA_DIRECTORY,
 ) {
@@ -323,6 +368,7 @@ export async function inspectEmulatorExport(
       await readJsonFile(metadataPath);
 
     validateExportMetadata(metadata);
+    const projectId = await readExportProject(resolvedDirectory);
 
     const accounts =
       await readJsonFile(authAccountsPath);
@@ -354,6 +400,7 @@ export async function inspectEmulatorExport(
         ? EXPORT_STATES.POPULATED
         : EXPORT_STATES.EMPTY,
       valid: true,
+      projectId,
       populated,
       authAccountCount,
       firestoreDataFileCount:

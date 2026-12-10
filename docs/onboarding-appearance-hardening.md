@@ -19,3 +19,33 @@
 - Firebase export shape and path-safety tests run without the original snapshots. The startup guard validates project configuration, but the import pipeline does not independently establish the originating project of an unlabeled Firebase export. Keep such exports tied to their originating demo workspace until there is an explicit provenance format for portable snapshots.
 
 Release the application and its appearance-capable Firestore rules together. Legacy appearance records may omit the custom accent. No production migration is needed for that field.
+
+
+## Final verification follow-up
+
+### Corrections
+
+| Severity | Reproduced behavior | Correction and regression |
+| --- | --- | --- |
+| Medium | Chrome showed the saved status while an invalid hex draft was open in Settings, even though Save was disabled. | The status now asks the user to correct or cancel the draft. A page-level test verifies the message and disabled Save. |
+| Medium | If a Firebase User object was reused after sign-out and another account visit, the earlier unsaved preview could reappear. A pending save could still belong to the departed session. | ThemeProvider clears preview and saving state on session changes, checks mounted session identity at save entry and completion, and preserves the new account's committed appearance. The regression exercises delayed saves, sign-out, a different account and return to the original User object. |
+| Medium, local tooling | The backup format could not distinguish a labeled export from another demo project. A mistaken restore could expose another worktree's test records in the current emulator. | Newly created CLI exports carry a versioned project label. A foreign label blocks preparation, restore, or replacement of a foreign primary through save. Synthetic tests cover matching, mismatched and malformed labels, staging and legacy handling. |
+
+### Verified in Chrome
+
+- A disposable account completed new-account onboarding. On the Midnight step, the native color control was opened and dismissed with Escape. The observable value remained unchanged. The modal could not be inspected with the automation surface, so native custom color selection and confirmation remain unverified.
+- An overlong hex paste remained visible and invalid. Continue, Skip and Exit were disabled. Switching from Midnight to Lagoon dropped the invalid draft and re-enabled navigation. Pure black could then be entered in Midnight, persisted through onboarding, and was observed in Settings.
+- Settings opened and dismissed the native control, showed an overlong draft without truncating it, disabled Save, and returned to the committed black accent on Cancel.
+- A completed disposable account with an Amber Midnight accent and System Light rendered the dashboard, two Schedule activities, two Habits and an existing check-in note, two Journal entries, and two Goals. Goals Statistics showed two measurable goals and two creation events. After switching to explicit Dark, the Amber accent remained and Journal still rendered its entries. The dark Journal delete dialog had a readable destructive action and accessible dialog labels. No deletion was confirmed.
+- The invalid-status follow-up is covered in the automated page test. The browser test that exposed the previous copy preceded that correction.
+
+### What remains before merge
+
+- Confirm native color selection and cancellation after changing the value on supported desktop browsers. Automation observed dismissal and unchanged values only.
+- Exercise a real browser light-to-dark-to-light media change with a saved accent and an unsaved preview, including during onboarding and after sign-in. Provider tests simulate both media changes and verify that explicit modes resist changes. The test did not change operating-system preferences or enable browser media emulation.
+- Complete a real multi-session check for sign-out during a pending save, immediate account switching, return to the original account, and concurrent onboarding completion across browser contexts. The session regression and isolated Firestore integration verify those lower-level behaviors, including missing and null accent compatibility and competing onboarding writes.
+- Complete the populated edit, history, calendar, heatmap and lifecycle interaction matrix. The browser pass sampled rendered records, Goals Statistics, and one dark destructive dialog in a narrow desktop window. The existing token tests cover 16 theme and mode pairs. Dedicated tablet and mobile viewport testing, keyboard focus trapping and restoration, accessibility tooling, and manual screen-reader testing remain outstanding.
+
+### Snapshot recovery
+
+Existing snapshots are left unmodified. Inspect the origin of an unlabeled legacy snapshot before restoring with `npm run emulators:restore -- --allow-unlabeled`. That flag cannot override a foreign or malformed label. Export labels guard against mistakes and do not authenticate the origin of an externally edited file. No populated development snapshot was opened or used for this test.

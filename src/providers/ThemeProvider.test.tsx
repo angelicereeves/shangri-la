@@ -18,7 +18,8 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => mocks.session }));
 vi.mock("@/lib/firebase/client", () => ({ auth: mocks.auth }));
 vi.mock("@/services/preferencesService", () => ({ patchAppearancePreferences: mocks.patch }));
 
-async function mount() {
+async function mount(media?: EventTarget & { matches: boolean }) {
+  if (media) vi.stubGlobal("matchMedia", () => media);
   mocks.session.refreshPreferences.mockResolvedValue(undefined);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let value: ThemeContextValue | undefined;
@@ -28,12 +29,16 @@ async function mount() {
     return null;
   }
 
-  async function render(user: User, midnightAccent: "#0088FF" | null = null) {
+  async function render(
+    user: User | null,
+    midnightAccent: "#0088FF" | null = null,
+    mode: "light" | "dark" | "system" = "light"
+  ) {
     mocks.auth.currentUser = user;
     mocks.session.user = user;
     mocks.session.preferences = {
       ...createDefaultPreferences(),
-      appearance: { theme: "midnight", mode: "light", reducedMotion: false, midnightAccent },
+      appearance: { theme: "midnight", mode, reducedMotion: false, midnightAccent },
     };
     await act(async () => root.render(<StrictMode><ThemeProvider><Probe /></ThemeProvider></StrictMode>));
   }
@@ -92,4 +97,68 @@ it("retains a failed draft, rejects a stale same-UID save, and restores root sty
     await view.unmount();
   }
   expect(element.getAttribute("data-theme")).toBe(originalTheme);
+});
+
+it("recomputes a System preview in both directions and respects explicit modes", async () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  const view = await mount(media);
+  try {
+    await view.render(view.user, null, "system");
+    await act(async () => view.current().previewAppearance("midnight", "system", "#000000"));
+    const root = document.documentElement;
+    const light = root.style.getPropertyValue("--primary");
+    expect(root.dataset.mode).toBe("light");
+
+    await act(async () => {
+      media.matches = true;
+      media.dispatchEvent(new Event("change"));
+    });
+    expect(root.dataset.mode).toBe("dark");
+    expect(root.style.getPropertyValue("--primary")).not.toBe(light);
+    expect(view.current().midnightAccent).toBe("#000000");
+
+    await act(async () => {
+      media.matches = false;
+      media.dispatchEvent(new Event("change"));
+    });
+    expect(root.dataset.mode).toBe("light");
+    expect(root.style.getPropertyValue("--primary")).toBe(light);
+
+    await act(async () => view.current().previewAppearance("midnight", "dark", "#000000"));
+    expect(root.dataset.mode).toBe("dark");
+    await act(async () => {
+      media.dispatchEvent(new Event("change"));
+      view.current().previewAppearance("midnight", "light", "#000000");
+      media.matches = true;
+      media.dispatchEvent(new Event("change"));
+    });
+    expect(root.dataset.mode).toBe("light");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("discards a pending preview on sign-out and keeps a second account isolated", async () => {
+  const view = await mount();
+  try {
+    const priorSave = view.current().saveMidnightAccent;
+    let finish!: () => void;
+    mocks.patch.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await act(async () => view.current().previewMidnightAccent("#FFFFFF"));
+    let pending!: Promise<void>;
+    await act(async () => { pending = view.current().saveMidnightAccent("#FFFFFF"); });
+    await view.render(null);
+    expect(document.documentElement.style.getPropertyValue("--primary")).toBe("");
+    const second = { uid: "qa-other" } as User;
+    await view.render(second, "#0088FF");
+    await act(async () => { finish(); await pending; });
+    expect(view.current().midnightAccent).toBe("#0088FF");
+    expect(view.current().isPreviewing).toBe(false);
+    expect(view.current().saving).toBe(false);
+    await view.render(view.user);
+    expect(view.current().midnightAccent).toBeNull();
+    await expect(priorSave("#FFFFFF")).rejects.toThrow("User preferences are unavailable.");
+  } finally {
+    await view.unmount();
+  }
 });

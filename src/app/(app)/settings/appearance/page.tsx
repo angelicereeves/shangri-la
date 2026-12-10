@@ -715,7 +715,11 @@ export default function AppearanceSettingsPage() {
           "
         >
           <div aria-live="polite">
-            {hasChanges ? (
+            {invalidAccent ? (
+              <p className="text-sm font-medium text-danger">
+                Correct or cancel the accent draft before saving.
+              </p>
+            ) : hasChanges ? (
               <p className="text-sm font-medium text-primary">
                 You have unsaved appearance changes.
               </p>
