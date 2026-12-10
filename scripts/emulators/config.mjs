@@ -18,7 +18,7 @@ export const PROJECT_ROOT = path.resolve(
 // Firebase project
 // --------------------------------------------------
 
-export const PROJECT_ID = "demo-shangri-la";
+export const PROJECT_ID = process.env.SHANGRI_LA_EMULATOR_PROJECT_ID ?? "demo-shangri-la";
 
 export const EMULATOR_SERVICES = Object.freeze([
   "auth",
@@ -31,10 +31,18 @@ export const EMULATOR_HOST = "127.0.0.1";
 // Emulator ports
 // --------------------------------------------------
 
+function readPort(name, fallback) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    throw new Error(`Invalid emulator port: ${name}`);
+  }
+  return value;
+}
+
 export const EMULATOR_PORTS = Object.freeze({
-  auth: 9099,
-  firestore: 8085,
-  ui: 4000,
+  auth: readPort("SHANGRI_LA_EMULATOR_AUTH_PORT", 9099),
+  firestore: readPort("SHANGRI_LA_EMULATOR_FIRESTORE_PORT", 8085),
+  ui: readPort("SHANGRI_LA_EMULATOR_UI_PORT", 4000),
 });
 
 // --------------------------------------------------
@@ -104,7 +112,7 @@ export const FIREBASE_CLI_PATH = path.join(
 
 export const FIREBASE_CONFIG_PATH = path.join(
   PROJECT_ROOT,
-  "firebase.json",
+  process.env.SHANGRI_LA_EMULATOR_CONFIG ?? "firebase.json",
 );
 
 // --------------------------------------------------
