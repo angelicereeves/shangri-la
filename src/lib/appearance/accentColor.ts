@@ -10,6 +10,11 @@ export const MIDNIGHT_ACCENT_PRESETS = [
   { id: "teal", name: "Teal", color: "#14B8A6" },
 ] as const;
 
+export const MIDNIGHT_SURFACES = {
+  dark: ["#121212", "#1C1C1C", "#272727"],
+  light: ["#F4F4F5", "#FFFFFF", "#E9E9EC"],
+} as const;
+
 export interface AccentPalette {
   primary: HexColor;
   primaryDark: HexColor;
@@ -161,7 +166,7 @@ export function ensureColorContrast(
 export function createMidnightAccentPalette(
   color: HexColor,
   mode: "light" | "dark",
-  surfaces: readonly HexColor[]
+  surfaces: readonly HexColor[] = MIDNIGHT_SURFACES[mode]
 ): AccentPalette {
   const normalized = normalizeAccentColor(color);
 

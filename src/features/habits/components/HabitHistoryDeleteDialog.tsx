@@ -358,7 +358,7 @@ export default function HabitHistoryDeleteDialog({
             type="button"
             disabled={deleting}
             onClick={handleConfirm}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 text-sm font-semibold text-on-danger transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {deleting ? (
               <Loader2 className="h-4 w-4 motion-safe:animate-spin" />

@@ -39,7 +39,7 @@ export default function ConfirmationDialog({ title, description, confirmLabel, d
       {error && <p role="alert" className="mt-4 rounded-xl border border-danger/20 bg-danger/5 p-3 text-sm text-danger">{error}</p>}
       <div className="mt-6 flex flex-wrap justify-end gap-3" aria-busy={busy}>
         <button type="button" autoFocus disabled={busy} onClick={onCancel} className="button-secondary">Cancel</button>
-        <button type="button" disabled={busy} onClick={onConfirm} className={destructive ? "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 font-semibold text-white disabled:opacity-50" : "button-primary"}>
+        <button type="button" disabled={busy} onClick={onConfirm} className={destructive ? "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 font-semibold text-on-danger disabled:opacity-50" : "button-primary"}>
           {busy && <LoaderCircle size={17} className="motion-safe:animate-spin" aria-hidden="true" />}
           {busy ? "Saving..." : confirmLabel}
         </button>

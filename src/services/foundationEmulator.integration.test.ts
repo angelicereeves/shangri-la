@@ -4,7 +4,7 @@ import {
   connectAuthEmulator, createUserWithEmailAndPassword, deleteUser, getAuth,
 } from "firebase/auth";
 import {
-  connectFirestoreEmulator, deleteDoc, getDocFromServer, getDocsFromServer,
+  connectFirestoreEmulator, deleteDoc, deleteField, getDocFromServer, getDocsFromServer,
   collection, doc, getFirestore, serverTimestamp, setDoc, terminate, updateDoc,
 } from "firebase/firestore";
 import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from "firebase-admin/app";
@@ -72,6 +72,26 @@ it.skipIf(!emulator.enabled)("initializes accounts idempotently, isolates accoun
     expect((await getUserPreferences(user.uid))?.appearance).toEqual({
       ...preferences.appearance, theme: "orchid", reducedMotion: true,
     });
+    const preferencesRef = doc(db, `${userPath}/preferences/general`);
+    await updateDoc(preferencesRef, {
+      "appearance.midnightAccent": deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+    const legacyPreferences = await getUserPreferences(user.uid);
+    expect(legacyPreferences?.appearance.midnightAccent).toBeUndefined();
+
+    await Promise.all([
+      patchAppearancePreferences(user.uid, { theme: "midnight", midnightAccent: "#f472b6" }),
+      patchAppearancePreferences(user.uid, { mode: "light" }),
+    ]);
+    expect((await getUserPreferences(user.uid))?.appearance).toMatchObject({
+      theme: "midnight", mode: "light", midnightAccent: "#F472B6", reducedMotion: true,
+    });
+    await updateUserTheme(user.uid, "orchid");
+    expect((await getUserPreferences(user.uid))?.appearance.midnightAccent).toBe("#F472B6");
+    await patchAppearancePreferences(user.uid, { midnightAccent: null });
+    expect((await getUserPreferences(user.uid))?.appearance.midnightAccent).toBeNull();
+
     await initializeUser(user, "Replacement");
     expect((await getUserProfile(user.uid))?.displayName).toBe("Member");
 
@@ -120,6 +140,10 @@ it.skipIf(!emulator.enabled)("initializes accounts idempotently, isolates accoun
     })).rejects.toMatchObject(denied);
 
     for (const patch of [
+      { "appearance.mode": "sepia" },
+      { "appearance.midnightAccent": "#123" },
+      { "appearance.midnightAccent": true },
+      { "appearance.unexpected": "#112233" },
       { "privacy.allowConnectionRequests": "yes" },
       { "notifications.unexpected": true },
       { "dashboard.showGoals": 123 },
@@ -129,9 +153,14 @@ it.skipIf(!emulator.enabled)("initializes accounts idempotently, isolates accoun
       })).rejects.toMatchObject(denied);
     }
 
+    await expect(updateDoc(onboardingRef, {
+      "data.midnightAccent": "invalid", updatedAt: serverTimestamp(),
+    })).rejects.toMatchObject(denied);
+
     for (const next of ONBOARDING_STEP_IDS.slice(2)) {
       const progress = {
         ...saved, currentStep: next, completedSteps: [...saved.completedSteps, saved.currentStep],
+        data: { ...saved.data, theme: "midnight" as const, appearanceMode: "dark" as const, midnightAccent: "#0088FF" as const },
       };
       await saveOnboardingProgress(user.uid, progress, saved);
       saved = progress;
@@ -153,6 +182,9 @@ it.skipIf(!emulator.enabled)("initializes accounts idempotently, isolates accoun
     await Promise.all([finishOnboarding(user.uid, legacy, legacy), finishOnboarding(user.uid, legacy, legacy)]);
     expect((await getUserProfile(user.uid))?.onboardingStatus).toBe("completed");
     expect((await getOnboardingProgress(user.uid))?.completedAt).toBeDefined();
+    expect((await getUserPreferences(user.uid))?.appearance).toMatchObject({
+      theme: "midnight", mode: "dark", midnightAccent: "#0088FF", reducedMotion: true,
+    });
     await expect(saveOnboardingProgress(user.uid, saved, saved)).rejects.toBeInstanceOf(OnboardingConflictError);
     await expect(updateDoc(profileRef, {
       onboardingStatus: "not-started", updatedAt: serverTimestamp(),

@@ -19,6 +19,9 @@ export const PROJECT_ROOT = path.resolve(
 // --------------------------------------------------
 
 export const PROJECT_ID = process.env.SHANGRI_LA_EMULATOR_PROJECT_ID ?? "demo-shangri-la";
+if (!/^demo-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(PROJECT_ID)) {
+  throw new Error("Emulator operations require a valid demo Firebase project ID.");
+}
 
 export const EMULATOR_SERVICES = Object.freeze([
   "auth",
@@ -32,7 +35,8 @@ export const EMULATOR_HOST = "127.0.0.1";
 // --------------------------------------------------
 
 function readPort(name, fallback) {
-  const value = Number(process.env[name] ?? fallback);
+  const input = process.env[name] ?? String(fallback);
+  const value = /^\d+$/.test(input) ? Number(input) : NaN;
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
     throw new Error(`Invalid emulator port: ${name}`);
   }
@@ -44,6 +48,10 @@ export const EMULATOR_PORTS = Object.freeze({
   firestore: readPort("SHANGRI_LA_EMULATOR_FIRESTORE_PORT", 8085),
   ui: readPort("SHANGRI_LA_EMULATOR_UI_PORT", 4000),
 });
+
+if (new Set(Object.values(EMULATOR_PORTS)).size !== Object.keys(EMULATOR_PORTS).length) {
+  throw new Error("Emulator ports must be different.");
+}
 
 // --------------------------------------------------
 // Emulator endpoints
@@ -110,10 +118,13 @@ export const FIREBASE_CLI_PATH = path.join(
   "firebase.js",
 );
 
-export const FIREBASE_CONFIG_PATH = path.join(
-  PROJECT_ROOT,
-  process.env.SHANGRI_LA_EMULATOR_CONFIG ?? "firebase.json",
-);
+const configuredPath = process.env.SHANGRI_LA_EMULATOR_CONFIG ?? "firebase.json";
+export const FIREBASE_CONFIG_PATH = path.resolve(PROJECT_ROOT, configuredPath);
+const relativeConfig = path.relative(PROJECT_ROOT, FIREBASE_CONFIG_PATH);
+if (!relativeConfig || relativeConfig === ".." ||
+    relativeConfig.startsWith(`..${path.sep}`) || path.isAbsolute(relativeConfig)) {
+  throw new Error("The emulator configuration must be inside this worktree.");
+}
 
 // --------------------------------------------------
 // Operational settings
