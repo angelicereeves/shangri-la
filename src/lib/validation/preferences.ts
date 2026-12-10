@@ -217,3 +217,77 @@ export const userPreferencesSchema = z.object({
 
   updatedAt: z.string().datetime(),
 });
+
+/* =========================================================
+   Targeted preference updates
+========================================================= */
+
+function validatePreferencePatch(
+  value: object,
+  context: z.RefinementCtx
+): void {
+  const entries = Object.entries(value);
+
+  if (entries.length === 0) {
+    context.addIssue({
+      code: "custom",
+      message: "At least one preference must be provided.",
+    });
+  }
+
+  for (const [key, fieldValue] of entries) {
+    if (fieldValue === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: "Preference values cannot be undefined.",
+      });
+    }
+  }
+}
+
+export const appearancePreferencePatchSchema =
+  appearancePreferencesSchema
+    .extend({
+      theme: themeIdSchema,
+    })
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const regionalPreferencePatchSchema =
+  regionalPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const wellnessPreferencePatchSchema =
+  wellnessPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const dashboardPreferencePatchSchema =
+  dashboardPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const notificationPreferencePatchSchema =
+  notificationPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const privacyPreferencePatchSchema =
+  privacyPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const featurePreferencePatchSchema = z
+  .partialRecord(
+    z.enum(FEATURE_IDS),
+    z.boolean()
+  )
+  .superRefine(validatePreferencePatch);

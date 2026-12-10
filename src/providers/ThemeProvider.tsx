@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import type { ReactNode } from "react";
@@ -19,13 +20,23 @@ import {
 
 import type { ThemeId } from "@/config/themes";
 
+import type { AppearanceMode } from "@/types/user";
+
+import {
+  DEFAULT_APPEARANCE_MODE,
+  SYSTEM_DARK_MODE_QUERY,
+  isAppearanceMode,
+  normalizeAppearanceMode,
+  resolveAppearanceMode,
+} from "@/lib/appearance/appearanceMode";
+
 import { useAuth } from "@/hooks/useAuth";
 
 import { auth } from "@/lib/firebase/client";
 
 import {
   updateUserTheme,
-  updateAppearancePreferences,
+  patchAppearancePreferences,
 } from "@/services/preferencesService";
 
 import type {
@@ -44,6 +55,43 @@ interface ThemeProviderProps {
 interface ThemePreview {
   uid: string;
   themeId: ThemeId;
+}
+
+/* =========================================================
+   System appearance subscription
+========================================================= */
+
+function subscribeToSystemAppearance(
+  onChange: () => void
+): () => void {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return () => {};
+  }
+
+  const media = window.matchMedia(
+    SYSTEM_DARK_MODE_QUERY
+  );
+
+  media.addEventListener("change", onChange);
+
+  return () => {
+    media.removeEventListener("change", onChange);
+  };
+}
+
+function getSystemAppearanceSnapshot(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(SYSTEM_DARK_MODE_QUERY).matches
+  );
+}
+
+function getServerAppearanceSnapshot(): boolean {
+  return false;
 }
 
 export function ThemeProvider({
@@ -67,6 +115,12 @@ export function ThemeProvider({
 
   const activeSave = useRef(false);
 
+  const systemPrefersDark = useSyncExternalStore(
+    subscribeToSystemAppearance,
+    getSystemAppearanceSnapshot,
+    getServerAppearanceSnapshot
+  );
+
   // ========================================
   // RESOLVE CURRENT APPEARANCE
   // ========================================
@@ -87,6 +141,18 @@ export function ThemeProvider({
 
   const activeTheme = getTheme(activeThemeId);
 
+  const appearanceMode = user
+    ? normalizeAppearanceMode(
+        preferences?.appearance.mode
+      )
+    : DEFAULT_APPEARANCE_MODE;
+
+  const resolvedAppearanceMode =
+    resolveAppearanceMode(
+      appearanceMode,
+      systemPrefersDark
+    );
+
   const reducedMotion =
     user
       ? preferences?.appearance.reducedMotion ?? false
@@ -103,6 +169,8 @@ export function ThemeProvider({
     const root = document.documentElement;
 
     root.dataset.theme = activeThemeId;
+
+    root.dataset.mode = resolvedAppearanceMode;
 
     root.dataset.reducedMotion =
       reducedMotion ? "true" : "false";
@@ -124,6 +192,7 @@ export function ThemeProvider({
     }
   }, [
     activeThemeId,
+    resolvedAppearanceMode,
     reducedMotion,
   ]);
 
@@ -249,16 +318,9 @@ export function ThemeProvider({
       setSaving(true);
 
       try {
-        await updateAppearancePreferences(
-          uid,
-          {
-            ...preferences.appearance,
-            theme: normalizeTheme(
-              preferences.appearance.theme
-            ),
-            reducedMotion: enabled,
-          }
-        );
+        await patchAppearancePreferences(uid, {
+          reducedMotion: enabled,
+        });
 
         if (auth.currentUser?.uid === uid) {
           await refreshPreferences();
@@ -280,17 +342,71 @@ export function ThemeProvider({
   // CONTEXT
   // ========================================
 
+  /* =========================================================
+     Save appearance mode
+  ========================================================= */
+
+  const saveAppearanceMode = useCallback(
+    async (mode: AppearanceMode) => {
+      if (
+        !user ||
+        !preferences ||
+        auth.currentUser?.uid !== user.uid
+      ) {
+        throw new Error(
+          "User preferences are unavailable."
+        );
+      }
+
+      if (!isAppearanceMode(mode)) {
+        throw new Error("Invalid appearance mode.");
+      }
+
+      if (activeSave.current) {
+        throw new Error(
+          "An appearance update is already in progress."
+        );
+      }
+
+      const uid = user.uid;
+
+      activeSave.current = true;
+      setSaving(true);
+
+      try {
+        await patchAppearancePreferences(uid, {
+          mode,
+        });
+
+        if (auth.currentUser?.uid === uid) {
+          await refreshPreferences();
+        }
+      } finally {
+        activeSave.current = false;
+        setSaving(false);
+      }
+    },
+    [
+      user,
+      preferences,
+      refreshPreferences,
+    ]
+  );
+
   const value: ThemeContextValue = {
     activeTheme,
     activeThemeId,
     savedThemeId,
     previewThemeId,
     isPreviewing,
+    appearanceMode,
+    resolvedAppearanceMode,
     reducedMotion,
     saving,
     previewTheme,
     cancelPreview,
     saveTheme,
+    saveAppearanceMode,
     saveReducedMotion,
   };
 

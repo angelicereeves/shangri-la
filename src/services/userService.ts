@@ -27,7 +27,9 @@ import {
   displayNameSchema,
   userProfileSchema,
   profileUpdateSchema,
+  editableProfilePatchSchema,
   type ProfileUpdate,
+  type EditableProfilePatch,
 } from "@/lib/validation/user";
 
 import type { UserProfile } from "@/types/user";
@@ -176,4 +178,20 @@ export async function completeUserOnboarding(
   await updateUserProfile(uid, {
     onboardingStatus: "completed",
   });
+}
+
+/**
+ * Update personal information from Settings.
+ *
+ * Account identity, permissions and onboarding
+ * information are excluded from this contract.
+ */
+export async function updateEditableProfile(
+  uid: string,
+  updates: EditableProfilePatch
+): Promise<void> {
+  const validated =
+    editableProfilePatchSchema.parse(updates);
+
+  await updateUserProfile(uid, validated);
 }

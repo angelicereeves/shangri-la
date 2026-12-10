@@ -58,3 +58,71 @@ export type LoginFormValues = z.infer<
 export type ResetPasswordFormValues = z.infer<
   typeof resetPasswordSchema
 >;
+/* =========================================================
+   Account security
+========================================================= */
+
+export const currentPasswordSchema = z
+  .string()
+  .min(1, "Please enter your current password.");
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: currentPasswordSchema,
+    newPassword: passwordSchema,
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.currentPassword !== data.newPassword,
+    {
+      message:
+        "Your new password must differ from your current password.",
+      path: ["newPassword"],
+    }
+  );
+
+export const changePasswordFormSchema = z
+  .object({
+    currentPassword: currentPasswordSchema,
+    newPassword: passwordSchema,
+    confirmPassword: z.string(),
+  })
+  .strict()
+  .superRefine((data, context) => {
+    if (data.currentPassword === data.newPassword) {
+      context.addIssue({
+        code: "custom",
+        path: ["newPassword"],
+        message:
+          "Your new password must differ from your current password.",
+      });
+    }
+
+    if (data.newPassword !== data.confirmPassword) {
+      context.addIssue({
+        code: "custom",
+        path: ["confirmPassword"],
+        message: "Your passwords do not match.",
+      });
+    }
+  });
+
+export const changeEmailSchema = z
+  .object({
+    currentPassword: currentPasswordSchema,
+    newEmail: emailSchema.max(320),
+  })
+  .strict();
+
+export type ChangePasswordInput = z.infer<
+  typeof changePasswordSchema
+>;
+
+export type ChangePasswordFormValues = z.infer<
+  typeof changePasswordFormSchema
+>;
+
+export type ChangeEmailInput = z.infer<
+  typeof changeEmailSchema
+>;

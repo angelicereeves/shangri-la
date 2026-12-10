@@ -1,6 +1,10 @@
 import type { User } from "firebase/auth";
 
 import type {
+  EditableProfilePatch,
+} from "@/lib/validation/user";
+
+import type {
   UserProfile,
   UserPreferences,
 } from "./user";
@@ -48,6 +52,10 @@ export interface AuthContextValue {
   refreshUser: () => Promise<void>;
 
   refreshProfile: () => Promise<void>;
+
+  saveProfile: (
+    updates: EditableProfilePatch
+  ) => Promise<void>;
 
   refreshPreferences: () => Promise<void>;
 
