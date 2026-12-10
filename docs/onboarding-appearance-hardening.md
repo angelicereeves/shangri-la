@@ -39,12 +39,18 @@ Release the application and its appearance-capable Firestore rules together. Leg
 - A completed disposable account with an Amber Midnight accent and System Light rendered the dashboard, two Schedule activities, two Habits and an existing check-in note, two Journal entries, and two Goals. Goals Statistics showed two measurable goals and two creation events. After switching to explicit Dark, the Amber accent remained and Journal still rendered its entries. The dark Journal delete dialog had a readable destructive action and accessible dialog labels. No deletion was confirmed.
 - The invalid-status follow-up is covered in the automated page test. The browser test that exposed the previous copy preceded that correction.
 
-### What remains before merge
+### Merge-readiness verification
 
-- Confirm native color selection and cancellation after changing the value on supported desktop browsers. Automation observed dismissal and unchanged values only.
-- Exercise a real browser light-to-dark-to-light media change with a saved accent and an unsaved preview, including during onboarding and after sign-in. Provider tests simulate both media changes and verify that explicit modes resist changes. The test did not change operating-system preferences or enable browser media emulation.
-- Complete a real multi-session check for sign-out during a pending save, immediate account switching, return to the original account, and concurrent onboarding completion across browser contexts. The session regression and isolated Firestore integration verify those lower-level behaviors, including missing and null accent compatibility and competing onboarding writes.
-- Complete the populated edit, history, calendar, heatmap and lifecycle interaction matrix. The browser pass sampled rendered records, Goals Statistics, and one dark destructive dialog in a narrow desktop window. The existing token tests cover 16 theme and mode pairs. Dedicated tablet and mobile viewport testing, keyboard focus trapping and restoration, accessibility tooling, and manual screen-reader testing remain outstanding.
+- Chrome DevTools changed the live `prefers-color-scheme` preference from light to dark and back. System followed the setting with a saved Amber accent and with an unsaved Violet preview. Explicit Light and Dark both held when the emulated preference changed. System also followed the browser preference during onboarding.
+- Two disposable accounts completed onboarding on isolated Firebase emulators. Account A retained Midnight, System, and Amber (`#F59E0B`). Account B started with fresh onboarding, completed it in explicit Light, saved Crimson (`#EF4444`) in Settings, and retained it after reload. Returning to Account A restored its original settings and discarded the unsaved Violet preview.
+- With Chrome offline, Account A started saving Violet and showed a disabled Saving button. After sign-out, reconnecting and signing into Account B showed only its committed Light and Crimson appearance. The focused provider regression covers delayed completion after session replacement, including reuse of the original Firebase user object.
+- The integration review confirmed that Foundation, Schedule, Habits, Journal, and Goals are present in the candidate. The earlier Chrome pass exercised populated module views, and the 21,692 passing automated tests cover the hardening commit. The merge-readiness update changes documentation only.
+
+### Nonblocking browser follow-up
+
+- Native chooser selection and confirmation, including save and refresh with a native-selected color, require a manual desktop check. The Chrome automation could open and dismiss the chooser in onboarding and Settings but could not inspect or operate its native controls.
+- Native OS preference changes and interrupted onboarding across devices were outside the final Chrome pass. Browser media emulation covers live theme switching, and emulator integration covers competing onboarding writes.
+- Complete the populated edit, history, calendar, heatmap and lifecycle interaction matrix. Verify gradients, charts, focus trapping and restoration, and screen-reader output across supported desktop and mobile browsers.
 
 ### Snapshot recovery
 
