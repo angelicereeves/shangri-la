@@ -117,7 +117,7 @@ export const wellnessPreferencesSchema = z.object({
    Dashboard preferences
 ========================================================= */
 
-export const dashboardPreferencesSchema = z.object({
+const dashboardPreferenceFields = {
   showSchedule: z.boolean(),
   showHydration: z.boolean(),
   showMoodCheckIn: z.boolean(),
@@ -125,6 +125,18 @@ export const dashboardPreferencesSchema = z.object({
   showHabits: z.boolean(),
   showGoals: z.boolean(),
   showDailyReflection: z.boolean(),
+  showSanctuaryOverview: z.boolean(),
+  showModuleDirectory: z.boolean(),
+  showAppearanceShortcut: z.boolean(),
+  showClosingMessage: z.boolean(),
+};
+
+export const dashboardPreferencesSchema = z.object({
+  ...dashboardPreferenceFields,
+  showSanctuaryOverview: z.boolean().default(true),
+  showModuleDirectory: z.boolean().default(true),
+  showAppearanceShortcut: z.boolean().default(true),
+  showClosingMessage: z.boolean().default(true),
 });
 
 /* =========================================================
@@ -152,9 +164,54 @@ export const privacyPreferencesSchema = z.object({
    Feature preferences
 ========================================================= */
 
-export const featurePreferencesSchema = z.record(
-  z.enum(FEATURE_IDS),
-  z.boolean()
+/**
+ * Accept the retired Library preference in existing documents.
+ * Once Library is removed from the active feature registry,
+ * omit its obsolete preference from normalized application data.
+ */
+export const featurePreferencesSchema = z.preprocess(
+  (value) => {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      Array.isArray(value)
+    ) {
+      return value;
+    }
+
+    const features = value as Record<string, unknown>;
+
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        features,
+        "library"
+      )
+    ) {
+      return value;
+    }
+
+    if (typeof features.library !== "boolean") {
+      return value;
+    }
+
+    if (
+      FEATURE_IDS.some(
+        (feature) => String(feature) === "library"
+      )
+    ) {
+      return value;
+    }
+
+    const normalized = { ...features };
+
+    delete normalized.library;
+
+    return normalized;
+  },
+  z.record(
+    z.enum(FEATURE_IDS),
+    z.boolean()
+  )
 );
 
 /* =========================================================
@@ -172,3 +229,77 @@ export const userPreferencesSchema = z.object({
 
   updatedAt: z.string().datetime(),
 });
+
+/* =========================================================
+   Targeted preference updates
+========================================================= */
+
+function validatePreferencePatch(
+  value: object,
+  context: z.RefinementCtx
+): void {
+  const entries = Object.entries(value);
+
+  if (entries.length === 0) {
+    context.addIssue({
+      code: "custom",
+      message: "At least one preference must be provided.",
+    });
+  }
+
+  for (const [key, fieldValue] of entries) {
+    if (fieldValue === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: [key],
+        message: "Preference values cannot be undefined.",
+      });
+    }
+  }
+}
+
+export const appearancePreferencePatchSchema =
+  appearancePreferencesSchema
+    .extend({
+      theme: themeIdSchema,
+    })
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const regionalPreferencePatchSchema =
+  regionalPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const wellnessPreferencePatchSchema =
+  wellnessPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const dashboardPreferencePatchSchema =
+  z.object(dashboardPreferenceFields)
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const notificationPreferencePatchSchema =
+  notificationPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const privacyPreferencePatchSchema =
+  privacyPreferencesSchema
+    .partial()
+    .strict()
+    .superRefine(validatePreferencePatch);
+
+export const featurePreferencePatchSchema = z
+  .partialRecord(
+    z.enum(FEATURE_IDS),
+    z.boolean()
+  )
+  .superRefine(validatePreferencePatch);

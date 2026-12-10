@@ -10,7 +10,6 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   HeartHandshake,
-  LibraryBig,
   Settings,
   HeartPulse,
   Menu,
@@ -185,23 +184,6 @@ export const navigationGroups: NavigationGroup[] = [
     ],
   },
 
-  {
-    id: "resources",
-
-    label: "Resources",
-
-    items: [
-      {
-        id: "library",
-        label: "Library",
-        description:
-          "Explore knowledge, guidance and resources for intentional living.",
-        href: ROUTES.LIBRARY,
-        icon: LibraryBig,
-        feature: "library",
-      },
-    ],
-  },
 
   {
     id: "account",

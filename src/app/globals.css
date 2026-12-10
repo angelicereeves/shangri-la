@@ -56,7 +56,8 @@
   --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.035);
 }
 
-:root[data-theme="midnight"] {
+:root[data-mode="dark"],
+:root[data-theme="midnight"]:not([data-mode]) {
   --success: #6ee7b7;
   --warning: #fde047;
   --danger: #fda4af;
@@ -82,8 +83,12 @@
   --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.3);
 
   --button-primary-hover-foreground: #121212;
-  --badge-foreground: #e4e4e7;
-  --text-gradient: linear-gradient(145deg, #fafafa, #a1a1aa);
+  --badge-foreground: var(--primary);
+  --text-gradient: linear-gradient(
+    145deg,
+    var(--foreground),
+    var(--primary)
+  );
 }
 
 /* ========================================

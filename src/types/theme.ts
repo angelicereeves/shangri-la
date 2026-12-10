@@ -1,3 +1,9 @@
+import type { AppearanceMode } from "@/types/user";
+
+import type {
+  ResolvedAppearanceMode,
+} from "@/lib/appearance/appearanceMode";
+
 import type {
   Theme,
   ThemeId,
@@ -14,6 +20,10 @@ export interface ThemeContextValue {
 
   isPreviewing: boolean;
 
+  appearanceMode: AppearanceMode;
+
+  resolvedAppearanceMode: ResolvedAppearanceMode;
+
   reducedMotion: boolean;
 
   saving: boolean;
@@ -23,6 +33,8 @@ export interface ThemeContextValue {
   cancelPreview: () => void;
 
   saveTheme: (themeId: ThemeId) => Promise<void>;
+
+  saveAppearanceMode: (mode: AppearanceMode) => Promise<void>;
 
   saveReducedMotion: (enabled: boolean) => Promise<void>;
 }

@@ -31,6 +31,25 @@ const host = "127.0.0.1";
 const authPort = Number(process.env.SCHEDULE_TEST_AUTH_PORT ?? 9099);
 const firestorePort = Number(process.env.SCHEDULE_TEST_FIRESTORE_PORT ?? 8085);
 const runId = randomUUID();
+const api = process.env.SCHEDULE_TEST_API_URL;
+if (!api) throw new Error("Set SCHEDULE_TEST_API_URL to the isolated application server.");
+
+async function approve(owner, spec, data) {
+  const fields = {
+    scheduleTemplates: ["activities"],
+    scheduleOverrides: ["addedActivities", "customActivities", "activityOverrides"],
+    dailyRecords: ["activities", "removedActivities"],
+  }[spec.name];
+  if (!fields) return {};
+  const lists = Object.fromEntries(fields.map((field) => [field, data[field] ?? []]));
+  const response = await fetch(new URL("/api/schedule/library-validation", api), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await owner.user.getIdToken()}` },
+    body: JSON.stringify({ collection: spec.name, id: spec.id, lists }),
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  return response.json();
+}
 
 process.env.FIREBASE_AUTH_EMULATOR_HOST = `${host}:${authPort}`;
 process.env.FIRESTORE_EMULATOR_HOST = `${host}:${firestorePort}`;
@@ -164,7 +183,7 @@ function expectDenied(action) {
   return assert.rejects(action, { code: "permission-denied" });
 }
 
-function write(client, owner, spec, operation) {
+function write(client, owner, spec, operation, approval = {}) {
   const batch = writeBatch(client.db);
   const ref = documentRef(client, owner, spec);
   const updatedAt = serverTimestamp();
@@ -172,6 +191,7 @@ function write(client, owner, spec, operation) {
   if (operation === "create") {
     batch.set(ref, {
       ...spec.create(spec.id),
+      ...approval,
       ...(spec.name === "scheduleMetadata" ? {} : { id: spec.id }),
       userId: owner.user.uid,
       createdAt: updatedAt,
@@ -194,7 +214,8 @@ function write(client, owner, spec, operation) {
 }
 
 async function ownerWrite(owner, spec, operation) {
-  await write(owner, owner, spec, operation);
+  const approval = operation === "create" ? await approve(owner, spec, spec.create(spec.id)) : {};
+  await write(owner, owner, spec, operation, approval);
   if (spec.name === "scheduleMetadata" || spec.structural) owner.revision += 1;
 }
 
@@ -210,9 +231,11 @@ async function cleanup(adminDb, adminApp, clients) {
   const batch = adminDb.batch();
   for (const client of clients) {
     if (client.user) {
+      for (const ref of await adminDb.collection(`users/${client.user.uid}/scheduleLibraryValidationRecords`).listDocuments()) batch.delete(ref);
       for (const spec of collections) {
         const path = documentRef(client, client, spec).path;
         batch.delete(adminDb.doc(path));
+
       }
     }
   }
@@ -343,7 +366,8 @@ async function testScheduleRecordProtections(t, ownerA, ownerB) {
     }));
     assert.deepEqual(await getOwnerData(ownerA, dailyRecords), before);
 
-    await update(recordRef, { ...changes, reconciliation: reconciliation(1) });
+    const approval = await approve(ownerA, dailyRecords, { ...before, ...changes });
+    await update(recordRef, { ...changes, ...approval, reconciliation: reconciliation(1) });
     const reconciled = await getOwnerData(ownerA, dailyRecords);
     assert.deepEqual(reconciled.activities, changes.activities);
     assert.equal(reconciled.source, changes.source);
@@ -356,7 +380,8 @@ async function testScheduleRecordProtections(t, ownerA, ownerB) {
     }
     assert.deepEqual(await getOwnerData(ownerA, dailyRecords), reconciled);
 
-    await update(recordRef, { ...secondChange, reconciliation: reconciliation(2) });
+    const nextApproval = await approve(ownerA, dailyRecords, { ...reconciled, ...secondChange });
+    await update(recordRef, { ...secondChange, ...nextApproval, reconciliation: reconciliation(2) });
     const second = await getOwnerData(ownerA, dailyRecords);
     assert.deepEqual(second.activities, before.activities);
     assert.equal(second.reconciliation.revision, 2);
@@ -370,7 +395,8 @@ async function testScheduleRecordProtections(t, ownerA, ownerB) {
         `activity-${index}`, `Scheduled activity ${index}`, "08:00", "08:30", index
       ))
     );
-    await update(ref, { activities, reconciliation: reconciliation(1) });
+    const approval = await approve(ownerB, dailyRecords, { activities });
+    await update(ref, { activities, ...approval, reconciliation: reconciliation(1) });
 
     const edited = activities.map((entry, index) => index === activities.length - 1
       ? { ...entry, progress: { ...entry.progress, status: "completed", completionPercentage: 100 } }
@@ -407,7 +433,8 @@ async function testScheduleRecordProtections(t, ownerA, ownerB) {
       ...last,
       activity: { ...last.activity, title: "Reconciled activity title" },
     }];
-    await update(ref, { activities: reconciled, reconciliation: reconciliation(2) });
+    const nextApproval = await approve(ownerB, dailyRecords, { activities: reconciled });
+    await update(ref, { activities: reconciled, ...nextApproval, reconciliation: reconciliation(2) });
     const after = await getOwnerData(ownerB, dailyRecords);
     assert.deepEqual(after.activities, reconciled);
     assert.equal(after.reconciliation.revision, 2);

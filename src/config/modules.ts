@@ -11,7 +11,6 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   HeartHandshake,
-  LibraryBig,
 } from "lucide-react";
 
 import type { FeatureId } from "@/types/features";
@@ -360,38 +359,6 @@ export const modules = {
     ],
   },
 
-  library: {
-    id: "library",
-    title: "Knowledge worth keeping.",
-    eyebrow: "Resource library",
-    description:
-      "Explore practical educational resources and return to information that supports your development.",
-    philosophy:
-      "Learning becomes meaningful when we put it into practice.",
-    icon: LibraryBig,
-    capabilities: [
-      {
-        title: "Educational resources",
-        description:
-          "Explore organized information across wellness, personal growth and professional development.",
-      },
-      {
-        title: "Exercise library",
-        description:
-          "Discover movement instructions, modifications and safety considerations.",
-      },
-      {
-        title: "Mental wellness tools",
-        description:
-          "Revisit educational lessons, reflection exercises and practical techniques.",
-      },
-      {
-        title: "Saved resources",
-        description:
-          "Organize useful information for future reference.",
-      },
-    ],
-  },
 } satisfies Record<string, ModuleDefinition>;
 
 export type ModuleId = keyof typeof modules;

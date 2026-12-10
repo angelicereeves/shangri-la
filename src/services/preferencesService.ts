@@ -1,7 +1,9 @@
 import {
   getDoc,
+  getDocFromServer,
   updateDoc,
   serverTimestamp,
+  onSnapshot,
 } from "firebase/firestore";
 
 import {
@@ -21,6 +23,13 @@ import {
   notificationPreferencesSchema,
   privacyPreferencesSchema,
   featurePreferencesSchema,
+  appearancePreferencePatchSchema,
+  regionalPreferencePatchSchema,
+  wellnessPreferencePatchSchema,
+  dashboardPreferencePatchSchema,
+  notificationPreferencePatchSchema,
+  privacyPreferencePatchSchema,
+  featurePreferencePatchSchema,
 } from "@/lib/validation/preferences";
 
 import type {
@@ -58,12 +67,24 @@ export async function getUserPreferences(
     return null;
   }
 
-  const data = snapshot.data();
+  return parsePreferenceDocument(
+    snapshot.data({ serverTimestamps: "estimate" })
+  );
+}
 
-  return userPreferencesSchema.parse({
-    ...data,
-    updatedAt: toISOString(data.updatedAt),
-  });
+/**
+ * Refresh from Firestore without adopting a local pending write.
+ */
+export async function getCommittedUserPreferences(
+  uid: string
+): Promise<UserPreferences | null> {
+  const snapshot = await getDocFromServer(userPreferencesDocument(uid));
+
+  if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) {
+    throw new Error("Committed preferences are unavailable. Try again after reconnecting.");
+  }
+
+  return snapshot.exists() ? parsePreferenceDocument(snapshot.data()) : null;
 }
 
 /**
@@ -222,4 +243,215 @@ export async function setFeatureEnabled(
   await updatePreferenceFields(uid, {
     [`features.${feature}`]: enabled,
   });
+}
+
+/* =========================================================
+   Targeted preference updates
+========================================================= */
+
+type PreferenceCategory =
+  | "appearance"
+  | "regional"
+  | "wellness"
+  | "dashboard"
+  | "notifications"
+  | "privacy"
+  | "features";
+
+/**
+ * Convert a validated preference patch into Firestore
+ * field-path updates without replacing its parent map.
+ */
+async function updatePreferenceCategoryFields(
+  uid: string,
+  category: PreferenceCategory,
+  patch: object
+): Promise<void> {
+  const fields: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(patch)) {
+    fields[`${category}.${key}`] = value;
+  }
+
+  await updatePreferenceFields(uid, fields);
+}
+
+export async function patchAppearancePreferences(
+  uid: string,
+  patch: Partial<AppearancePreferences>
+): Promise<void> {
+  const validated =
+    appearancePreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "appearance",
+    validated
+  );
+}
+
+export async function patchRegionalPreferences(
+  uid: string,
+  patch: Partial<RegionalPreferences>
+): Promise<void> {
+  const validated =
+    regionalPreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "regional",
+    validated
+  );
+}
+
+export async function patchWellnessPreferences(
+  uid: string,
+  patch: Partial<WellnessPreferences>
+): Promise<void> {
+  const validated =
+    wellnessPreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "wellness",
+    validated
+  );
+}
+
+export async function patchDashboardPreferences(
+  uid: string,
+  patch: Partial<DashboardPreferences>
+): Promise<void> {
+  const validated =
+    dashboardPreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "dashboard",
+    validated
+  );
+}
+
+export async function patchNotificationPreferences(
+  uid: string,
+  patch: Partial<NotificationPreferences>
+): Promise<void> {
+  const validated =
+    notificationPreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "notifications",
+    validated
+  );
+}
+
+export async function patchPrivacyPreferences(
+  uid: string,
+  patch: Partial<PrivacyPreferences>
+): Promise<void> {
+  const validated =
+    privacyPreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "privacy",
+    validated
+  );
+}
+
+export async function patchFeaturePreferences(
+  uid: string,
+  patch: Partial<FeaturePreferences>
+): Promise<void> {
+  const validated =
+    featurePreferencePatchSchema.parse(patch);
+
+  await updatePreferenceCategoryFields(
+    uid,
+    "features",
+    validated
+  );
+}
+
+/* =========================================================
+   Real-time preference synchronization
+========================================================= */
+
+function parsePreferenceDocument(
+  data: Record<string, unknown>
+): UserPreferences {
+  return userPreferencesSchema.parse({
+    ...data,
+    updatedAt: toISOString(data.updatedAt),
+  });
+}
+
+/**
+ * Subscribe to committed preference changes.
+ *
+ * Pending local writes are ignored until acknowledged,
+ * preventing unresolved timestamps and rejected writes
+ * from becoming authoritative application state.
+ */
+export function subscribeToUserPreferences(
+  uid: string,
+  onPreferences: (preferences: UserPreferences) => void,
+  onError: (error: Error) => void
+): () => void {
+  let active = true;
+
+  const unsubscribe = onSnapshot(
+    userPreferencesDocument(uid),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (
+        !active ||
+        snapshot.metadata.hasPendingWrites ||
+        snapshot.metadata.fromCache
+      ) {
+        return;
+      }
+
+      if (!snapshot.exists()) {
+        onError(
+          new Error("User preferences are unavailable.")
+        );
+
+        return;
+      }
+
+      let preferences: UserPreferences;
+
+      try {
+        preferences = parsePreferenceDocument(
+          snapshot.data()
+        );
+      } catch (error) {
+        onError(
+          error instanceof Error
+            ? error
+            : new Error("Invalid user preferences.")
+        );
+
+        return;
+      }
+
+      onPreferences(preferences);
+    },
+    (error) => {
+      if (active) {
+        onError(error);
+      }
+    }
+  );
+
+  return () => {
+    if (!active) {
+      return;
+    }
+
+    active = false;
+    unsubscribe();
+  };
 }

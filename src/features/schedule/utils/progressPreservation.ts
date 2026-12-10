@@ -94,9 +94,15 @@ export function preserveActivityProgress(
     );
   }
 
+  const snapshot = structuredClone(next);
+  if (snapshot.link?.feature === "library") delete snapshot.link;
+  if (previous.activity.link?.feature === "library" && !snapshot.link) {
+    snapshot.link = structuredClone(previous.activity.link);
+  }
+
   return {
     activity: {
-      ...structuredClone(next),
+      ...snapshot,
 
       createdAt: previous.activity.createdAt,
     },

@@ -56,17 +56,51 @@ export const profileUpdateSchema = z
     firstName: firstNameSchema.optional(),
 
     photoURL: z.string().url().optional(),
-
-    onboardingStatus: z
-      .enum([
-        "not-started",
-        "in-progress",
-        "completed",
-      ])
-      .optional(),
   })
   .strict();
 
 export type ProfileUpdate = z.infer<
   typeof profileUpdateSchema
+>;
+/* =========================================================
+   Settings profile editing
+========================================================= */
+
+export const editableProfileSchema = z
+  .object({
+    displayName: displayNameSchema,
+    firstName: firstNameSchema,
+  })
+  .strict();
+
+export const editableProfilePatchSchema =
+  editableProfileSchema
+    .partial()
+    .superRefine((value, context) => {
+      const entries = Object.entries(value);
+
+      if (entries.length === 0) {
+        context.addIssue({
+          code: "custom",
+          message: "At least one profile field must be provided.",
+        });
+      }
+
+      for (const [key, fieldValue] of entries) {
+        if (fieldValue === undefined) {
+          context.addIssue({
+            code: "custom",
+            path: [key],
+            message: "Profile values cannot be undefined.",
+          });
+        }
+      }
+    });
+
+export type EditableProfile = z.infer<
+  typeof editableProfileSchema
+>;
+
+export type EditableProfilePatch = z.infer<
+  typeof editableProfilePatchSchema
 >;

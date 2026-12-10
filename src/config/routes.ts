@@ -35,12 +35,16 @@ export const ROUTES = {
 
   RELATIONSHIP: "/relationship",
 
-  LIBRARY: "/library",
 
   SETTINGS: {
     ROOT: "/settings",
     APPEARANCE: "/settings/appearance",
     PROFILE: "/settings/profile",
+    ACCOUNT: "/settings/account",
+    DASHBOARD: "/settings/dashboard",
+    WELLNESS: "/settings/wellness",
+    DATA: "/settings/data",
+    ABOUT: "/settings/about",
     PREFERENCES: "/settings/preferences",
     FEATURES: "/settings/features",
     PRIVACY: "/settings/privacy",

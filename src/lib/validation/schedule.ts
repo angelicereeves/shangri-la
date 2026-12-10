@@ -271,7 +271,10 @@ export const scheduleActivityTimingSchema = z
 
 export const scheduleActivityLinkSchema = z
   .object({
-    feature: z.enum(FEATURE_IDS),
+    feature: z.enum([
+      ...FEATURE_IDS,
+      "library",
+    ]),
 
     entityType: z
       .string()
@@ -364,7 +367,11 @@ const scheduleActivityInputObject = z
   .strict();
 
 export const createScheduleActivitySchema =
-  scheduleActivityInputObject.superRefine(
+  scheduleActivityInputObject.extend({
+    link: scheduleActivityLinkSchema
+      .refine((link) => link.feature !== "library", "Library is no longer available for new links.")
+      .optional(),
+  }).superRefine(
     (activity, context) => {
       if (
         activity.reminder?.enabled &&

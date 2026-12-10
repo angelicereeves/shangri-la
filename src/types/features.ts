@@ -9,7 +9,6 @@ export const FEATURE_IDS = [
   "journal",
   "insights",
   "relationship",
-  "library",
   "hydration",
   "sleep",
   "reading",
@@ -37,6 +36,5 @@ export interface FeatureDefinition {
     | "growth"
     | "productivity"
     | "reflection"
-    | "relationship"
-    | "resources";
+    | "relationship";
 }

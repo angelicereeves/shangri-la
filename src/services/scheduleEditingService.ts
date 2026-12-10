@@ -1,3 +1,5 @@
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   runTransaction,
   serverTimestamp,
@@ -630,11 +632,14 @@ export async function applyDateSpecificScheduleEdit(
                 .data().createdAt
             : serverTimestamp();
 
+        const approval = await approveScheduleLibraryWrite(uid, "scheduleOverrides", overrideReference.id, resultingOverride, overrideState.snapshot.data());
+
         transaction.set(
           overrideReference,
 
           prepareFirestoreData({
             ...resultingOverride,
+            ...approval,
 
             createdAt:
               originalCreatedAt,
@@ -680,11 +685,14 @@ export async function applyDateSpecificScheduleEdit(
           );
         }
 
+        const approval = await approveScheduleLibraryWrite(uid, "dailyRecords", recordReference.id, resultingRecord, recordState.snapshot.data());
+
         transaction.set(
           recordReference,
 
           prepareFirestoreData({
             ...resultingRecord,
+            ...approval,
 
             createdAt:
               recordState.snapshot

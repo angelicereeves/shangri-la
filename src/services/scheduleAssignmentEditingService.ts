@@ -1,3 +1,5 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
 import {
   doc,
   getDocFromServer,
@@ -147,7 +149,7 @@ function assertAssignableTemplate(
 
   const template =
     scheduleTemplateSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 

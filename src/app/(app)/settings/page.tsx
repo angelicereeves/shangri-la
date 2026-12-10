@@ -1,15 +1,7 @@
 "use client";
 
-import Link from "next/link";
-
 import {
-  ArrowRight,
   Palette,
-  UserRound,
-  SlidersHorizontal,
-  LayoutGrid,
-  ShieldCheck,
-  Bell,
   Settings,
   Globe,
   Leaf,
@@ -21,58 +13,13 @@ import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "@/hooks/useTheme";
 
 import { getInitials } from "@/lib/utils/profile";
-import { ROUTES } from "@/config/routes";
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+} from "@/config/settings";
 
-const settingsSections = [
-  {
-    title: "Your profile",
-    description:
-      "Manage your preferred name and personal account information.",
-    icon: UserRound,
-    href: ROUTES.SETTINGS.PROFILE,
-    available: false,
-  },
-  {
-    title: "Appearance",
-    description:
-      "Personalize your sanctuary with themes and motion preferences.",
-    icon: Palette,
-    href: ROUTES.SETTINGS.APPEARANCE,
-    available: true,
-  },
-  {
-    title: "Regional preferences",
-    description:
-      "Manage your timezone, time format, measurement system and regional preferences.",
-    icon: SlidersHorizontal,
-    href: ROUTES.SETTINGS.PREFERENCES,
-    available: false,
-  },
-  {
-    title: "Your features",
-    description:
-      "Choose which areas of Shangri-La are available in your personal experience.",
-    icon: LayoutGrid,
-    href: ROUTES.SETTINGS.FEATURES,
-    available: false,
-  },
-  {
-    title: "Privacy and connections",
-    description:
-      "Manage your privacy, connected accounts and sharing preferences.",
-    icon: ShieldCheck,
-    href: ROUTES.SETTINGS.PRIVACY,
-    available: false,
-  },
-  {
-    title: "Notifications",
-    description:
-      "Personalize reminders for routines, habits and personal development.",
-    icon: Bell,
-    href: ROUTES.SETTINGS.NOTIFICATIONS,
-    available: false,
-  },
-];
+import SettingsDirectoryCard from
+  "@/features/settings/components/SettingsDirectoryCard";
 
 export default function SettingsPage() {
   const { profile, preferences } = useAuth();
@@ -193,116 +140,43 @@ export default function SettingsPage() {
 
       {/* Settings directory */}
 
-      <section className="mt-9">
-        <p className="eyebrow">
-          Your experience
-        </p>
+      <div className="mt-10 space-y-10">
+        {SETTINGS_GROUPS.map((group) => (
+          <section
+            key={group.id}
+            aria-labelledby={`settings-${group.id}`}
+          >
+            <p className="eyebrow text-primary">
+              Your sanctuary
+            </p>
 
-        <h2 className="mt-3 text-2xl">
-          Personalization and preferences
-        </h2>
+            <h2
+              id={`settings-${group.id}`}
+              className="mt-3 text-2xl sm:text-3xl"
+            >
+              {group.title}
+            </h2>
 
-        <p className="mt-3 text-sm leading-6 text-muted">
-          Your sanctuary should evolve alongside you.
-          Manage your account and shape your experience
-          around what matters most.
-        </p>
+            <p className="mt-3 text-sm leading-6 text-muted">
+              {group.description}
+            </p>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          {settingsSections.map((section) => {
-            const Icon = section.icon;
-
-            const content = (
-              <>
-                <div className="flex items-start justify-between gap-4">
-                  <div
-                    className="
-                      flex size-12 shrink-0
-                      items-center justify-center
-                      rounded-2xl bg-primary-light
-                      text-primary transition-colors
-                      group-hover:bg-primary
-                      group-hover:text-white
-                    "
-                  >
-                    <Icon
-                      size={24}
-                      strokeWidth={1.7}
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  {section.available ? (
-                    <ArrowRight
-                      size={20}
-                      className="
-                        shrink-0 text-muted
-                        transition-transform
-                        group-hover:translate-x-1
-                        group-hover:text-primary
-                      "
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <span
-                      className="
-                        rounded-full bg-surface-secondary
-                        px-3 py-1 text-[10px]
-                        font-medium text-muted
-                      "
-                    >
-                      Coming soon
-                    </span>
-                  )}
-                </div>
-
-                <h3 className="mt-5 text-xl">
-                  {section.title}
-                </h3>
-
-                <p className="mt-3 flex-1 text-sm leading-6 text-muted">
-                  {section.description}
-                </p>
-
-                {section.available && (
-                  <span className="mt-5 text-sm font-semibold text-primary">
-                    Manage settings
-                  </span>
-                )}
-              </>
-            );
-
-            if (section.available) {
-              return (
-                <Link
-                  key={section.title}
-                  href={section.href}
-                  className="
-                    surface-card group flex
-                    min-w-0 flex-col p-6
-                    transition-colors
-                    hover:border-primary/40
-                  "
-                >
-                  {content}
-                </Link>
-              );
-            }
-
-            return (
-              <article
-                key={section.title}
-                className="
-                  surface-card flex
-                  min-w-0 flex-col p-6
-                "
-              >
-                {content}
-              </article>
-            );
-          })}
-        </div>
-      </section>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {SETTINGS_SECTIONS
+                .filter(
+                  (section) =>
+                    section.group === group.id
+                )
+                .map((section) => (
+                  <SettingsDirectoryCard
+                    key={section.id}
+                    section={section}
+                  />
+                ))}
+            </div>
+          </section>
+        ))}
+      </div>
 
       {/* Closing reminder */}
 

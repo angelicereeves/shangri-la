@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   verifyDailyScheduleInitialization: vi.fn(),
 }));
 
+vi.mock("@/services/scheduleLibraryApproval", () => ({ approveScheduleLibraryWrite: vi.fn() }));
+
 vi.mock("@/lib/firebase/client", () => ({ db: {} }));
 
 vi.mock("firebase/firestore", async (importOriginal) => {

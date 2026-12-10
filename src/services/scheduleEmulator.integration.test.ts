@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { deleteApp } from "firebase/app";
 import { createUserWithEmailAndPassword, deleteUser, type User } from "firebase/auth";
-import { getDocFromServer, getDocsFromServer, limit, query, terminate } from "firebase/firestore";
+import { doc, getDocFromServer, getDocsFromServer, limit, query, serverTimestamp, terminate, updateDoc, writeBatch } from "firebase/firestore";
 import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from "firebase-admin/app";
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,9 +32,11 @@ import { createScheduleAssignment } from "./scheduleAssignmentService";
 import { getDateSpecificScheduleEditPreview } from "./scheduleEditPreviewService";
 import { applyDateSpecificScheduleEdit } from "./scheduleEditingService";
 import { getScheduleEditingContext } from "./scheduleEditingContextService";
-import { getScheduleOverride } from "./scheduleOverrideService";
+import { createCustomDay, getScheduleOverride } from "./scheduleOverrideService";
 import { getScheduleRevisionSnapshot } from "./scheduleRevisionService";
-import { createScheduleTemplate } from "./scheduleTemplateService";
+import {
+  createScheduleTemplate, duplicateScheduleTemplate, saveScheduleTemplateDraft,
+} from "./scheduleTemplateService";
 
 const emulator = vi.hoisted(() => ({
   enabled: process.env.SCHEDULE_EMULATOR_TESTS === "1",
@@ -107,6 +109,93 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
     });
   }, 30_000);
 
+  it("protects new Library links while an existing template can be reordered, edited and duplicated", async () => {
+    const input = {
+      name: "Library history",
+      type: "custom" as const,
+      color: "emerald" as const,
+      icon: "calendar" as const,
+      activities: [activity],
+      archived: false,
+    };
+    const link = { feature: "library" as const, entityType: "resource", entityId: "historic", autoComplete: false };
+    const historical = { ...activity, link };
+    await expect(createScheduleTemplate(uid, { ...input, activities: [historical] }))
+      .rejects.toThrow("Library is no longer available");
+
+    const allActivities = Array.from({ length: 50 }, (_, index) =>
+      createTestScheduleActivity({ id: `legacy-activity-${index}`, sortOrder: index })
+    );
+    const template = await createScheduleTemplate(uid, { ...input, activities: allActivities });
+    const target = doc(db, "users", uid, "scheduleTemplates", template.id);
+    const revision = doc(db, "users", uid, "scheduleMetadata", "state");
+    const key = (await getDocFromServer(target)).data()!.libraryValidationId;
+    const approval = doc(db, "users", uid, "scheduleLibraryValidationRecords", key);
+    const currentRevision = (await getDocFromServer(revision)).data()!.revision;
+    const unauthorized = writeBatch(db);
+    unauthorized.update(target, { activities: [...allActivities.slice(0, -1), historical], version: 2, updatedAt: serverTimestamp() });
+    unauthorized.update(revision, { revision: currentRevision + 1, updatedAt: serverTimestamp() });
+    await expect(unauthorized.commit()).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(updateDoc(approval, { expiresAt: serverTimestamp() }))
+      .rejects.toMatchObject({ code: "permission-denied" });
+    await expect(getDocFromServer(approval)).rejects.toMatchObject({ code: "permission-denied" });
+
+    const legacy = allActivities.map((row) => ({ ...row, link }));
+    await adminDb.doc(target.path).update({ activities: legacy });
+    // The creation approval cannot authorize rewriting an existing document.
+    const tampered = writeBatch(db);
+    tampered.update(target, { activities: allActivities, version: 2, updatedAt: serverTimestamp() });
+    tampered.update(revision, { revision: currentRevision + 1, updatedAt: serverTimestamp() });
+    await expect(tampered.commit()).rejects.toMatchObject({ code: "permission-denied" });
+
+    const reordered = legacy.toReversed().map((row, index) => ({ ...row, title: `Edited ${index}`, sortOrder: index }));
+    const saved = await saveScheduleTemplateDraft(uid, template.id, { ...input, activities: reordered }, template.version);
+    expect(saved.activities).toEqual(reordered);
+
+    await expect(saveScheduleTemplateDraft(uid, template.id, {
+      ...input,
+      activities: reordered.map((row, index) => index === 49
+        ? { ...row, link: { ...link, entityId: "new-reference" } }
+        : row),
+    }, saved.version)).rejects.toThrow("Library is no longer available");
+
+    const duplicate = await duplicateScheduleTemplate(uid, template.id);
+    expect(duplicate.activities).toHaveLength(50);
+    expect(duplicate.activities.every((row) => row.link === undefined)).toBe(true);
+    expect((await getDocFromServer(target)).data()!.activities).toEqual(reordered);
+  }, 30_000);
+
+  it("denies authenticated raw Library links in override and daily-record lists", async () => {
+    const link = { feature: "library" as const, entityType: "resource", entityId: "retired", autoComplete: false };
+    const customActivity = { ...activity, link };
+    await expect(createCustomDay(uid, today, [customActivity]))
+      .rejects.toThrow("Library is no longer available");
+
+    const override = doc(db, "users", uid, "scheduleOverrides", today);
+    const revision = doc(db, "users", uid, "scheduleMetadata", "state");
+    const baseline = (await getDocFromServer(revision)).data()!;
+    const batch = writeBatch(db);
+    batch.set(override, {
+      id: today, userId: uid, dateKey: today, mode: "modify", addedActivities: [],
+      activityOverrides: [{ activityId: activity.id, action: "update", changes: { link } }],
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.update(revision, { revision: baseline.revision + 1, updatedAt: serverTimestamp() });
+    await expect(batch.commit()).rejects.toMatchObject({ code: "permission-denied" });
+
+    const record = await initialize();
+    const ref = dailyRecordDocument(uid, today);
+    const [row] = record.activities;
+    await expect(updateDoc(ref, {
+      activities: [{ ...row, activity: { ...row.activity, link } }],
+      reconciliation: { revision: 1, lastReconciledAt: new Date().toISOString(), lastEditScope: "this-day" },
+      updatedAt: serverTimestamp(),
+    })).rejects.toMatchObject({ code: "permission-denied" });
+    expect((await getDocFromServer(override)).exists()).toBe(false);
+    expect((await getDocFromServer(revision)).data()).toEqual(baseline);
+    expect(await getDailyRecord(uid, today)).toEqual(record);
+  }, 30_000);
+
   afterEach(async () => {
     if (!user) return;
 
@@ -115,6 +204,7 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
       const documents = (await Promise.all(scheduleCollections.map(
         (name) => root.collection(name).listDocuments()
       ))).flat();
+      documents.push(...await root.collection("scheduleLibraryValidationRecords").listDocuments());
       const batch = adminDb.batch();
       for (const document of documents) batch.delete(document);
       if (documents.length) await batch.commit();
@@ -256,6 +346,13 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
     const withProgress = await updateActivityProgress(uid, today, oldOccurrence, {
       status: "in-progress", actualDurationMinutes: 12, notes: "Keep today's progress",
     });
+    const legacyLink = { feature: "library", entityId: "historic", entityType: "resource", autoComplete: false };
+    await adminDb.doc(`users/${uid}/scheduleTemplates/${todayRecord.templateId}`).update({
+      activities: [{ ...activity, link: legacyLink }],
+    });
+    await adminDb.doc(dailyRecordDocument(uid, today).path).update({
+      activities: withProgress.activities.map((row) => ({ ...row, activity: { ...row.activity, link: legacyLink } })),
+    });
     const before = await getScheduleRevisionSnapshot(uid);
     const request: RecurringScheduleEditRequest = {
       dateKey: today,
@@ -289,6 +386,10 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
     expect(assignments.docs.find(({ id }) => id === result.futureAssignment.id)?.data().recurrence.startDate)
       .toBe(today);
     expect(stored?.activities[0].activity.title).toBe("Future morning walk");
+    expect(stored?.activities[0].activity.link).toEqual(legacyLink);
+    expect(result.revisedTemplate.activities[0].link).toBeUndefined();
+    expect(templates.docs.find(({ id }) => id === todayRecord.templateId)?.data().activities[0].link)
+      .toEqual(legacyLink);
     const newOccurrence = stored?.activities[0].activity.occurrenceId;
     expect(newOccurrence).toBeDefined();
     expect(newOccurrence).not.toBe(oldOccurrence);

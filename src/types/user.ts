@@ -77,6 +77,10 @@ export interface DashboardPreferences {
   showHabits: boolean;
   showGoals: boolean;
   showDailyReflection: boolean;
+  showSanctuaryOverview: boolean;
+  showModuleDirectory: boolean;
+  showAppearanceShortcut: boolean;
+  showClosingMessage: boolean;
 }
 
 export interface NotificationPreferences {

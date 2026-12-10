@@ -48,7 +48,7 @@ export const themes = [
     id: "golden",
     name: "Golden Paradise",
     description: "Radiant, optimistic and naturally energizing.",
-    primary: "#a16207",
+    primary: "#9a5d07",
     secondary: "#eab308",
     accent: "#fde047",
     preview: ["#422006", "#ca8a04", "#fde047"],

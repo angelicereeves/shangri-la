@@ -266,7 +266,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#10b981",
     background: "bg-emerald-500/15",
     foreground:
-      "text-emerald-700 [[data-theme=midnight]_&]:text-emerald-300",
+      "text-emerald-700 [[data-mode=dark]_&]:text-emerald-300",
     border: "border-l-emerald-500",
     swatch: "bg-emerald-500",
   },
@@ -276,7 +276,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#14b8a6",
     background: "bg-teal-500/15",
     foreground:
-      "text-teal-700 [[data-theme=midnight]_&]:text-teal-300",
+      "text-teal-700 [[data-mode=dark]_&]:text-teal-300",
     border: "border-l-teal-500",
     swatch: "bg-teal-500",
   },
@@ -286,7 +286,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#06b6d4",
     background: "bg-cyan-500/15",
     foreground:
-      "text-cyan-700 [[data-theme=midnight]_&]:text-cyan-300",
+      "text-cyan-700 [[data-mode=dark]_&]:text-cyan-300",
     border: "border-l-cyan-500",
     swatch: "bg-cyan-500",
   },
@@ -296,7 +296,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#0ea5e9",
     background: "bg-sky-500/15",
     foreground:
-      "text-sky-700 [[data-theme=midnight]_&]:text-sky-300",
+      "text-sky-700 [[data-mode=dark]_&]:text-sky-300",
     border: "border-l-sky-500",
     swatch: "bg-sky-500",
   },
@@ -306,7 +306,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#3b82f6",
     background: "bg-blue-500/15",
     foreground:
-      "text-blue-700 [[data-theme=midnight]_&]:text-blue-300",
+      "text-blue-700 [[data-mode=dark]_&]:text-blue-300",
     border: "border-l-blue-500",
     swatch: "bg-blue-500",
   },
@@ -316,7 +316,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#6366f1",
     background: "bg-indigo-500/15",
     foreground:
-      "text-indigo-700 [[data-theme=midnight]_&]:text-indigo-300",
+      "text-indigo-700 [[data-mode=dark]_&]:text-indigo-300",
     border: "border-l-indigo-500",
     swatch: "bg-indigo-500",
   },
@@ -326,7 +326,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#8b5cf6",
     background: "bg-violet-500/15",
     foreground:
-      "text-violet-700 [[data-theme=midnight]_&]:text-violet-300",
+      "text-violet-700 [[data-mode=dark]_&]:text-violet-300",
     border: "border-l-violet-500",
     swatch: "bg-violet-500",
   },
@@ -336,7 +336,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#a855f7",
     background: "bg-purple-500/15",
     foreground:
-      "text-purple-700 [[data-theme=midnight]_&]:text-purple-300",
+      "text-purple-700 [[data-mode=dark]_&]:text-purple-300",
     border: "border-l-purple-500",
     swatch: "bg-purple-500",
   },
@@ -346,7 +346,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#d946ef",
     background: "bg-fuchsia-500/15",
     foreground:
-      "text-fuchsia-700 [[data-theme=midnight]_&]:text-fuchsia-300",
+      "text-fuchsia-700 [[data-mode=dark]_&]:text-fuchsia-300",
     border: "border-l-fuchsia-500",
     swatch: "bg-fuchsia-500",
   },
@@ -356,7 +356,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#ec4899",
     background: "bg-pink-500/15",
     foreground:
-      "text-pink-700 [[data-theme=midnight]_&]:text-pink-300",
+      "text-pink-700 [[data-mode=dark]_&]:text-pink-300",
     border: "border-l-pink-500",
     swatch: "bg-pink-500",
   },
@@ -366,7 +366,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#f43f5e",
     background: "bg-rose-500/15",
     foreground:
-      "text-rose-700 [[data-theme=midnight]_&]:text-rose-300",
+      "text-rose-700 [[data-mode=dark]_&]:text-rose-300",
     border: "border-l-rose-500",
     swatch: "bg-rose-500",
   },
@@ -376,7 +376,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#ef4444",
     background: "bg-red-500/15",
     foreground:
-      "text-red-700 [[data-theme=midnight]_&]:text-red-300",
+      "text-red-700 [[data-mode=dark]_&]:text-red-300",
     border: "border-l-red-500",
     swatch: "bg-red-500",
   },
@@ -386,7 +386,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#f59e0b",
     background: "bg-amber-500/15",
     foreground:
-      "text-amber-800 [[data-theme=midnight]_&]:text-amber-300",
+      "text-amber-800 [[data-mode=dark]_&]:text-amber-300",
     border: "border-l-amber-500",
     swatch: "bg-amber-500",
   },
@@ -396,7 +396,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#eab308",
     background: "bg-yellow-500/15",
     foreground:
-      "text-yellow-800 [[data-theme=midnight]_&]:text-yellow-300",
+      "text-yellow-800 [[data-mode=dark]_&]:text-yellow-300",
     border: "border-l-yellow-500",
     swatch: "bg-yellow-500",
   },
@@ -406,7 +406,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#84cc16",
     background: "bg-lime-500/15",
     foreground:
-      "text-lime-800 [[data-theme=midnight]_&]:text-lime-300",
+      "text-lime-800 [[data-mode=dark]_&]:text-lime-300",
     border: "border-l-lime-500",
     swatch: "bg-lime-500",
   },
@@ -416,7 +416,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#22c55e",
     background: "bg-green-500/15",
     foreground:
-      "text-green-700 [[data-theme=midnight]_&]:text-green-300",
+      "text-green-700 [[data-mode=dark]_&]:text-green-300",
     border: "border-l-green-500",
     swatch: "bg-green-500",
   },
@@ -426,7 +426,7 @@ export const ACTIVITY_COLORS: Record<
     hex: "#64748b",
     background: "bg-slate-500/15",
     foreground:
-      "text-slate-700 [[data-theme=midnight]_&]:text-slate-300",
+      "text-slate-700 [[data-mode=dark]_&]:text-slate-300",
     border: "border-l-slate-500",
     swatch: "bg-slate-500",
   },

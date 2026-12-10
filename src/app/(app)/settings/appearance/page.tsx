@@ -12,6 +12,9 @@ import {
   LoaderCircle,
   Sparkles,
   Accessibility,
+  Sun,
+  Moon,
+  Monitor,
 } from "lucide-react";
 
 import PageHeader from "@/components/layout/PageHeader";
@@ -25,17 +28,48 @@ import {
 
 import { ROUTES } from "@/config/routes";
 
+import type { AppearanceMode } from "@/types/user";
+
+const appearanceModeOptions = [
+  {
+    id: "light",
+    name: "Light",
+    description: "Bright, fresh and uplifting.",
+    icon: Sun,
+  },
+  {
+    id: "dark",
+    name: "Dark",
+    description: "Calm, cozy and easy on the eyes.",
+    icon: Moon,
+  },
+  {
+    id: "system",
+    name: "System",
+    description: "Automatically match your device.",
+    icon: Monitor,
+  },
+] as const satisfies readonly {
+  id: AppearanceMode;
+  name: string;
+  description: string;
+  icon: typeof Sun;
+}[];
+
 export default function AppearanceSettingsPage() {
   const {
     activeTheme,
     activeThemeId,
     savedThemeId,
     isPreviewing,
+    appearanceMode,
+    resolvedAppearanceMode,
     reducedMotion,
     saving,
     previewTheme,
     cancelPreview,
     saveTheme,
+    saveAppearanceMode,
     saveReducedMotion,
   } = useTheme();
 
@@ -45,9 +79,13 @@ export default function AppearanceSettingsPage() {
 
   const [savingMotion, setSavingMotion] = useState(false);
 
+  const [savingMode, setSavingMode] =
+    useState<AppearanceMode | null>(null);
+
   const hasChanges = activeThemeId !== savedThemeId;
 
-  const busy = saving || savingMotion;
+  const busy =
+    saving || savingMotion || savingMode !== null;
 
   useEffect(() => {
     return () => {
@@ -96,6 +134,32 @@ export default function AppearanceSettingsPage() {
       );
     } finally {
       setSavingMotion(false);
+    }
+  }
+
+  async function handleAppearanceMode(
+    mode: AppearanceMode
+  ) {
+    if (busy || mode === appearanceMode) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    setSavingMode(mode);
+
+    try {
+      await saveAppearanceMode(mode);
+
+      setSuccess(
+        "Your appearance mode has been saved."
+      );
+    } catch {
+      setError(
+        "We could not save your appearance mode. Please try again."
+      );
+    } finally {
+      setSavingMode(null);
     }
   }
 
@@ -222,6 +286,132 @@ export default function AppearanceSettingsPage() {
         </div>
       </section>
 
+      {/* Appearance mode */}
+
+      <section
+        className="surface-card mt-7 p-6 sm:p-8"
+        aria-labelledby="appearance-mode-heading"
+      >
+        <p className="eyebrow">
+          Light and atmosphere
+        </p>
+
+        <h2
+          id="appearance-mode-heading"
+          className="mt-3 text-2xl sm:text-3xl"
+        >
+          Set the mood.
+        </h2>
+
+        <p className="mt-3 max-w-2xl text-sm leading-7 text-muted">
+          Choose how light or dark your sanctuary feels.
+          Every theme supports both appearances, so you
+          can keep your favorite colors in any mode.
+        </p>
+
+        <div
+          role="group"
+          aria-label="Appearance mode"
+          className="mt-7 grid gap-4 sm:grid-cols-3"
+        >
+          {appearanceModeOptions.map((option) => {
+            const Icon = option.icon;
+            const selected =
+              appearanceMode === option.id;
+
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={selected}
+                disabled={busy}
+                onClick={() =>
+                  handleAppearanceMode(option.id)
+                }
+                className={`
+                  relative flex flex-col items-start
+                  gap-4 rounded-2xl border-2 p-5
+                  text-left transition-colors
+                  disabled:opacity-60
+                  ${
+                    selected
+                      ? "border-primary bg-primary-light"
+                      : "border-border bg-surface hover:border-primary/40"
+                  }
+                `}
+              >
+                <div
+                  className="
+                    flex size-12 items-center
+                    justify-center rounded-xl
+                    bg-surface-secondary text-primary
+                  "
+                >
+                  <Icon
+                    size={24}
+                    strokeWidth={1.7}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <div>
+                  <h3 className="text-base font-semibold">
+                    {option.name}
+                  </h3>
+
+                  <p className="mt-2 text-sm leading-6 text-muted">
+                    {option.description}
+                  </p>
+                </div>
+
+                {savingMode === option.id ? (
+                  <LoaderCircle
+                    size={19}
+                    className="
+                      absolute right-4 top-4
+                      animate-spin text-primary
+                    "
+                    aria-hidden="true"
+                  />
+                ) : selected ? (
+                  <Check
+                    size={19}
+                    className="
+                      absolute right-4 top-4
+                      text-primary
+                    "
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          aria-live="polite"
+          className="
+            mt-5 flex flex-wrap items-center
+            gap-2 text-sm text-muted
+          "
+        >
+          <span>Current appearance:</span>
+
+          <span className="font-semibold capitalize text-foreground">
+            {resolvedAppearanceMode}
+          </span>
+
+          {appearanceMode === "system" && (
+            <span>— following your device settings</span>
+          )}
+        </div>
+
+        <p className="mt-3 text-xs leading-6 text-muted">
+          Appearance mode changes are saved automatically
+          and do not change your selected theme.
+        </p>
+      </section>
+
       {/* Theme selection */}
 
       <section className="surface-card mt-7 p-6 sm:p-8">
@@ -288,6 +478,7 @@ export default function AppearanceSettingsPage() {
                     backgroundColor: theme.preview[0],
                   }}
                   data-theme={theme.id}
+                  data-mode={resolvedAppearanceMode}
                   aria-hidden="true"
                 >
                   <div

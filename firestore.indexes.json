@@ -75,5 +75,17 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "scheduleLibraryValidationRecords",
+      "fieldPath": "lists",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "scheduleLibraryValidationRecords",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    }
+  ]
 }

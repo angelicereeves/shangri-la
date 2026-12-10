@@ -12,7 +12,6 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   HeartHandshake,
-  LibraryBig,
   Droplets,
   Moon,
   BookMarked,
@@ -65,7 +64,6 @@ const featureIcons: Record<
 
   relationship: HeartHandshake,
 
-  library: LibraryBig,
 
   hydration: Droplets,
 
@@ -116,12 +114,6 @@ const featureGroups: {
     title: "Relationships",
     description:
       "Make space for meaningful connections.",
-  },
-  {
-    id: "resources",
-    title: "Resources",
-    description:
-      "Access educational and personal development material.",
   },
 ];
 

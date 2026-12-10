@@ -81,6 +81,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme={DEFAULT_THEME}
+      data-mode="light"
       data-reduced-motion="false"
       data-scroll-behavior="smooth"
     >

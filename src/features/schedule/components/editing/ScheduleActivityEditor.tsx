@@ -701,7 +701,7 @@ function ActivityEditorForm({
         sortOrder:
           activity?.sortOrder ?? sortOrder,
 
-        ...(activity?.link
+        ...(activity?.link && activity.link.feature !== "library"
           ? { link: activity.link }
           : {}),
 

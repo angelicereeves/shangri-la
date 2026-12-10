@@ -85,14 +85,6 @@ export const features: FeatureDefinition[] = [
     category: "relationship",
   },
   {
-    id: "library",
-    name: "Library",
-    description:
-      "Explore educational content and helpful resources.",
-    enabledByDefault: true,
-    category: "resources",
-  },
-  {
     id: "hydration",
     name: "Hydration",
     description:

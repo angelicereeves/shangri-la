@@ -33,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   runTransaction: vi.fn(),
 }));
 
+vi.mock("@/services/scheduleLibraryApproval", () => ({ approveScheduleLibraryWrite: vi.fn() }));
+
 vi.mock("@/lib/firebase/client", async () => {
   const { initializeApp } = await import("firebase/app");
   const { getFirestore } = await import("firebase/firestore");
