@@ -112,7 +112,7 @@ import type { Goal } from "@/types/goals";
 
 const emulator = vi.hoisted(() => ({
   enabled: process.env.GOALS_EMULATOR_TESTS === "1",
-  projectId: "demo-shangri-la",
+  projectId: process.env.GOALS_TEST_PROJECT_ID ?? "demo-shangri-la",
   host: "127.0.0.1",
   authPort: Number(
     process.env.GOALS_TEST_AUTH_PORT ?? 9099,
@@ -1189,6 +1189,46 @@ describe.skipIf(!emulator.enabled)(
         configuration: { ...definition.configuration, enabled: false },
       });
       await expect(generate(paused.version)).rejects.toBeInstanceOf(GoalOccurrenceUnavailableError);
+    }, 30_000);
+
+    it("creates one new weekly occurrence at the next period boundary and preserves the previous one", async () => {
+      const definition = await createGoalRecurringDefinition(uid, {
+        configuration: {
+          frequency: "weekly",
+          startDateKey: "2024-02-26",
+          enabled: true,
+        },
+        template: { title: "Weekly boundary", startImmediately: true },
+      });
+
+      const generate = (dateKey: string, order: number) =>
+        generateGoalRecurringOccurrence(uid, definition.id, {
+          dateKey,
+          expectedVersion: definition.version,
+          order,
+        });
+
+      const previous = await generate("2024-03-03", 0);
+      expect(previous.created).toBe(true);
+
+      const next = await Promise.all([
+        generate("2024-03-04", 1),
+        generate("2024-03-04", 1),
+      ]);
+      expect(next.filter(({ created }) => created)).toHaveLength(1);
+      expect(next[0].goal).toEqual(next[1].goal);
+      expect(next[0].goal.id).not.toBe(previous.goal.id);
+      expect(next[0].occurrence.provenance).toMatchObject({
+        periodStartDateKey: "2024-03-04",
+        periodEndDateKey: "2024-03-10",
+      });
+
+      expect(await listGoalRecurringOccurrences(uid, definition.id)).toEqual([
+        next[0].occurrence,
+        previous.occurrence,
+      ]);
+      expect(await requireGoal(uid, previous.goal.id)).toEqual(previous.goal);
+      expect(await listGoals(uid)).toHaveLength(2);
     }, 30_000);
 
     it.each([

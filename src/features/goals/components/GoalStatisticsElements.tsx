@@ -67,8 +67,10 @@ export function StatisticsSection({
 }
 
 export function StatisticsProgressBar({
+  label,
   value,
 }: {
+  label: string;
   value: number;
 }) {
   const percentage = Math.max(0, Math.min(100, value));
@@ -76,7 +78,7 @@ export function StatisticsProgressBar({
   return (
     <div
       role="progressbar"
-      aria-label="Completion"
+      aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percentage}
@@ -128,6 +130,7 @@ export function DistributionChart({
           </div>
 
           <StatisticsProgressBar
+            label={labels?.[key] ?? key.replaceAll("_", " ")}
             value={count / total * 100}
           />
         </div>
