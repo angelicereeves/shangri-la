@@ -157,8 +157,16 @@ export interface ScheduleActivityTiming {
    Linked module integration
 ========================================================= */
 
+/**
+ * Retired feature identifiers remain supported in stored
+ * schedule links for historical compatibility.
+ */
+export type ScheduleLinkedFeatureId =
+  | FeatureId
+  | "library";
+
 export interface ScheduleActivityLink {
-  feature: FeatureId;
+  feature: ScheduleLinkedFeatureId;
 
   entityType?: string;
 

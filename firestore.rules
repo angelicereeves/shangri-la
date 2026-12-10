@@ -123,7 +123,6 @@ service cloud.firestore {
           'journal',
           'insights',
           'relationship',
-          'library',
           'hydration',
           'sleep',
           'reading',
@@ -164,7 +163,7 @@ service cloud.firestore {
         && data.journal is bool
         && data.insights is bool
         && data.relationship is bool
-        && data.library is bool
+        && (!('library' in data) || data.library is bool)
         && data.hydration is bool
         && data.sleep is bool
         && data.reading is bool

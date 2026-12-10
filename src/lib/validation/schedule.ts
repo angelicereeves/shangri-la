@@ -271,7 +271,10 @@ export const scheduleActivityTimingSchema = z
 
 export const scheduleActivityLinkSchema = z
   .object({
-    feature: z.enum(FEATURE_IDS),
+    feature: z.enum([
+      ...FEATURE_IDS,
+      "library",
+    ]),
 
     entityType: z
       .string()

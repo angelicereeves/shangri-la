@@ -8,7 +8,6 @@ export type NavigationGroupId =
   | "growth"
   | "reflection"
   | "together"
-  | "resources"
   | "account";
 
 export type NavigationItemId =
@@ -23,7 +22,6 @@ export type NavigationItemId =
   | "journal"
   | "insights"
   | "relationship"
-  | "library"
   | "settings";
 
 export type MobileNavigationId =

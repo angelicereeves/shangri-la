@@ -35,7 +35,6 @@ export const ROUTES = {
 
   RELATIONSHIP: "/relationship",
 
-  LIBRARY: "/library",
 
   SETTINGS: {
     ROOT: "/settings",
