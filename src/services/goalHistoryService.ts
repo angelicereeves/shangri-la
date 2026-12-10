@@ -1,7 +1,7 @@
 import {
-  getDocsFromServer,
   type CollectionReference,
 } from "firebase/firestore";
+import { getDocsFromServer } from "@/lib/firebase/goalStore";
 
 import { z } from "zod";
 

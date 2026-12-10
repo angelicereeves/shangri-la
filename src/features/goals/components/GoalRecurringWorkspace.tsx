@@ -1,6 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import type { GoalAssociations } from "@/types/goals";
+import { goalMeasurementConfigSchema } from "@/lib/validation/goalMeasurement";
+import { supportsGoalLinearPacing } from "@/lib/validation/goals";
+import { buildGoalMeasurement } from "../utils/goalFormMeasurement";
+import { createGoalMeasurementDraft } from "../utils/goalMeasurementDraft";
+import { useGoalDraftNavigationGuard } from "../hooks/useGoalDraftNavigationGuard";
+import GoalAssociationFields from "./GoalAssociationFields";
 import Link from "next/link";
 
 import {
@@ -32,19 +39,88 @@ import {
   resolveGoalOccurrencePeriod,
 } from "../recurrence/goalRecurrenceCalendar";
 
-import {
+import GoalMeasurementFields, {
+  initialMeasurementDraft,
+  type GoalMeasurementDraft,
   goalInputClass,
   goalLabelClass,
 } from "./GoalMeasurementFields";
 
+interface TemplateDraft {
+  title: string;
+  description: string;
+  measurement: GoalMeasurementDraft;
+  associations: GoalAssociations;
+  startImmediately: boolean;
+}
+
+const initialTemplate: TemplateDraft = {
+  title: "",
+  description: "",
+  measurement: initialMeasurementDraft,
+  associations: { visionIds: [], valueIds: [], aspirationIds: [], tags: [] },
+  startImmediately: true,
+};
+
+function RecurringTemplateFields({
+  draft,
+  onChange,
+}: {
+  draft: TemplateDraft;
+  onChange: (draft: TemplateDraft) => void;
+}) {
+  return (
+    <div className="min-w-0 space-y-4">
+      <label className={goalLabelClass}>
+        Title
+        <input
+          required
+          maxLength={200}
+          className={goalInputClass}
+          value={draft.title}
+          onChange={(event) => onChange({ ...draft, title: event.target.value })}
+        />
+      </label>
+      <label className={goalLabelClass}>
+        Description
+        <textarea
+          maxLength={5000}
+          className={goalInputClass}
+          value={draft.description}
+          onChange={(event) => onChange({ ...draft, description: event.target.value })}
+        />
+      </label>
+      <GoalMeasurementFields
+        value={draft.measurement}
+        onChange={(measurement) => onChange({ ...draft, measurement })}
+      />
+      <GoalAssociationFields
+        value={draft.associations}
+        onChange={(associations) => onChange({ ...draft, associations })}
+      />
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={draft.startImmediately}
+          onChange={(event) =>
+            onChange({ ...draft, startImmediately: event.target.checked })
+          }
+        />
+        Start generated goals immediately
+      </label>
+    </div>
+  );
+}
+
 interface Props {
   today: string;
-  nextOrder: number;
+  nextOrder: number | null;
   onGoalGenerated: () => void;
 }
 
 const buttonClass =
   "rounded-lg border border-current/20 px-3 py-2 text-sm font-medium disabled:opacity-40";
+const OCCURRENCE_PAGE_SIZE = 12;
 
 export default function GoalRecurringWorkspace({
   today,
@@ -54,8 +130,8 @@ export default function GoalRecurringWorkspace({
   const workspace = useGoalRecurringDefinitions();
 
   const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [templateDraft, setTemplateDraft] = useState(initialTemplate);
+  const [templateError, setTemplateError] = useState<string | null>(null);
   const [frequency, setFrequency] =
     useState<GoalRecurrenceFrequency>("weekly");
 
@@ -66,16 +142,17 @@ export default function GoalRecurringWorkspace({
   const [showArchived, setShowArchived] =
     useState(false);
 
-  const [editingId, setEditingId] =
-    useState<string | null>(null);
-
-  const [editedTitle, setEditedTitle] = useState("");
+  const [editingDefinition, setEditingDefinition] = useState<GoalRecurringDefinition | null>(null);
+  const [editDraft, setEditDraft] = useState<TemplateDraft | null>(null);
+  const [initialEditMeasurement, setInitialEditMeasurement] =
+    useState<GoalMeasurementDraft | null>(null);
 
   const [historyId, setHistoryId] =
     useState<string | null>(null);
 
   const [occurrences, setOccurrences] =
     useState<GoalRecurringOccurrence[]>([]);
+  const [hasMoreOccurrences, setHasMoreOccurrences] = useState(false);
 
   const [historyLoading, setHistoryLoading] =
     useState(false);
@@ -89,6 +166,22 @@ export default function GoalRecurringWorkspace({
   const busy =
     workspace.isSaving || historyLoading;
 
+  const editingId = editingDefinition?.id ?? null;
+  const canLeave = useGoalDraftNavigationGuard(
+    (creating && (
+      templateDraft !== initialTemplate ||
+      frequency !== "weekly" || startDateKey !== today || endDateKey !== ""
+    )) ||
+      (editingDefinition !== null && editDraft !== null && (
+        editDraft.title !== editingDefinition.template.title ||
+        editDraft.description !== (editingDefinition.template.description ?? "") ||
+        editDraft.measurement !== initialEditMeasurement ||
+        editDraft.associations !== editingDefinition.template.associations ||
+        editDraft.startImmediately !== editingDefinition.template.startImmediately
+      )),
+    workspace.isSaving,
+  );
+
   const definitions = workspace.definitions.filter(
     (definition) =>
       showArchived
@@ -99,47 +192,88 @@ export default function GoalRecurringWorkspace({
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
 
-    const result = await workspace.create({
-      configuration: {
-        frequency,
-        startDateKey,
-        endDateKey: endDateKey || undefined,
-        enabled: true,
-      },
+    setTemplateError(null);
 
-      template: {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        startImmediately: true,
-      },
-    });
+    try {
+      const result = await workspace.create({
+        configuration: {
+          frequency,
+          startDateKey,
+          endDateKey: endDateKey || undefined,
+          enabled: true,
+        },
+        template: {
+          ...templateDraft,
+          description: templateDraft.description.trim() || undefined,
+          measurement: buildGoalMeasurement(templateDraft.measurement),
+        },
+      });
 
-    if (result.status === "success") {
-      setCreating(false);
-      setTitle("");
-      setDescription("");
-      setEndDateKey("");
+      if (result.status === "success") {
+        setCreating(false);
+        setTemplateDraft(initialTemplate);
+        setFrequency("weekly");
+        setStartDateKey(today);
+        setEndDateKey("");
+      }
+    } catch (error) {
+      setTemplateError(error instanceof Error ? error.message : "Invalid goal template.");
     }
   }
 
-  async function handleEdit(
-    definition: GoalRecurringDefinition,
-  ) {
-    const result = await workspace.edit(definition, {
-      template: {
-        ...definition.template,
-        title: editedTitle.trim(),
-      },
+  function openEditor(definition: GoalRecurringDefinition) {
+    const { template } = definition;
+    const measurement = createGoalMeasurementDraft(template.measurement);
+    setInitialEditMeasurement(measurement);
+    setEditDraft({
+      title: template.title,
+      description: template.description ?? "",
+      measurement,
+      associations: template.associations,
+      startImmediately: template.startImmediately,
     });
+    setTemplateError(null);
+    setEditingDefinition(definition);
+  }
 
-    if (result.status === "success") {
-      setEditingId(null);
+  async function handleEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editingDefinition || !editDraft || !workspace.canManage) return;
+    const definition = editingDefinition;
+
+    setTemplateError(null);
+
+    try {
+      const measurement = editDraft.measurement === initialEditMeasurement
+        ? definition.template.measurement
+        : goalMeasurementConfigSchema.parse(buildGoalMeasurement(editDraft.measurement));
+
+      const result = await workspace.edit(definition, {
+        template: {
+          ...definition.template,
+          ...editDraft,
+          description: editDraft.description.trim() || undefined,
+          measurement,
+          planning: {
+            ...definition.template.planning,
+            linearPacingEnabled:
+              definition.template.planning.linearPacingEnabled &&
+              supportsGoalLinearPacing(measurement),
+          },
+        },
+      });
+
+      if (result.status === "success") setEditingDefinition(null);
+    } catch (error) {
+      setTemplateError(error instanceof Error ? error.message : "Invalid goal template.");
     }
   }
 
   async function handleGenerate(
     definition: GoalRecurringDefinition,
   ) {
+    if (nextOrder === null) return;
+
     const result = await workspace.generate(
       definition,
       today,
@@ -155,24 +289,33 @@ export default function GoalRecurringWorkspace({
 
   async function loadOccurrences(
     definition: GoalRecurringDefinition,
+    append = false,
   ) {
-    if (historyId === definition.id) {
+    if (historyId === definition.id && !append) {
       setHistoryId(null);
       return;
     }
 
     setHistoryId(definition.id);
-    setOccurrences([]);
+    if (!append) {
+      setOccurrences([]);
+      setHasMoreOccurrences(false);
+    }
     setHistoryError(null);
     setHistoryLoading(true);
 
     try {
-      setOccurrences(
-        await listGoalRecurringOccurrences(
-          definition.userId,
-          definition.id,
-        ),
-      );
+      const page = await listGoalRecurringOccurrences(definition.userId, definition.id, {
+        pageSize: OCCURRENCE_PAGE_SIZE + 1,
+        afterPeriodStartDateKey: append
+          ? occurrences.at(-1)?.provenance.periodStartDateKey
+          : undefined,
+      });
+      setHasMoreOccurrences(page.length > OCCURRENCE_PAGE_SIZE);
+      setOccurrences((previous) => [
+        ...(append ? previous : []),
+        ...page.slice(0, OCCURRENCE_PAGE_SIZE),
+      ]);
     } catch (error) {
       setHistoryError(
         error instanceof Error
@@ -202,6 +345,7 @@ export default function GoalRecurringWorkspace({
         <div className="flex gap-2">
           <button
             type="button"
+            aria-label="Refresh recurring definitions"
             className={buttonClass}
             disabled={busy}
             onClick={workspace.refresh}
@@ -212,8 +356,11 @@ export default function GoalRecurringWorkspace({
           <button
             type="button"
             className={`${buttonClass} flex items-center gap-2`}
-            disabled={!workspace.canManage || busy}
-            onClick={() => setCreating(true)}
+            disabled={!workspace.canManage || busy || editingId !== null}
+            onClick={() => {
+              setTemplateError(null);
+              setCreating(true);
+            }}
           >
             <Plus size={16} />
             New recurring goal
@@ -249,30 +396,11 @@ export default function GoalRecurringWorkspace({
             New recurring definition
           </h3>
 
-          <label className={goalLabelClass}>
-            Title
-            <input
-              required
-              maxLength={200}
-              className={goalInputClass}
-              value={title}
-              onChange={(event) =>
-                setTitle(event.target.value)
-              }
-            />
-          </label>
+          <fieldset disabled={busy}>
+            <RecurringTemplateFields draft={templateDraft} onChange={setTemplateDraft} />
+          </fieldset>
 
-          <label className={goalLabelClass}>
-            Description
-            <textarea
-              maxLength={5000}
-              className={goalInputClass}
-              value={description}
-              onChange={(event) =>
-                setDescription(event.target.value)
-              }
-            />
-          </label>
+          {templateError && <p role="alert" className="text-sm text-danger">{templateError}</p>}
 
           <label className={goalLabelClass}>
             Frequency
@@ -336,7 +464,15 @@ export default function GoalRecurringWorkspace({
               type="button"
               className={buttonClass}
               disabled={busy}
-              onClick={() => setCreating(false)}
+              onClick={() => {
+                if (canLeave()) {
+                  setCreating(false);
+                  setTemplateDraft(initialTemplate);
+                  setFrequency("weekly");
+                  setStartDateKey(today);
+                  setEndDateKey("");
+                }
+              }}
             >
               Cancel
             </button>
@@ -428,37 +564,30 @@ export default function GoalRecurringWorkspace({
                 </p>
               )}
 
-              {editingId === definition.id && (
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    className={goalInputClass}
-                    value={editedTitle}
-                    maxLength={200}
-                    onChange={(event) =>
-                      setEditedTitle(event.target.value)
-                    }
-                  />
+              {editingId === definition.id && editDraft && (
+                <form className="space-y-4" onSubmit={(event) => void handleEdit(event)}>
+                  <fieldset disabled={busy}>
+                    <RecurringTemplateFields draft={editDraft} onChange={setEditDraft} />
+                  </fieldset>
 
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={
-                      busy || !editedTitle.trim()
-                    }
-                    onClick={() => handleEdit(definition)}
-                  >
-                    Save
-                  </button>
+                  {templateError && <p role="alert" className="text-sm text-danger">{templateError}</p>}
 
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={busy}
-                    onClick={() => setEditingId(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" className={buttonClass} disabled={!workspace.canManage}>
+                      Save template
+                    </button>
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy}
+                      onClick={() => {
+                        if (canLeave()) setEditingDefinition(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
               )}
 
               <div className="flex flex-wrap gap-2">
@@ -467,7 +596,7 @@ export default function GoalRecurringWorkspace({
                     <button
                       type="button"
                       className={buttonClass}
-                      disabled={busy || !period}
+                      disabled={busy || !workspace.isReady || !period || nextOrder === null}
                       onClick={() =>
                         handleGenerate(definition)
                       }
@@ -478,13 +607,8 @@ export default function GoalRecurringWorkspace({
                     <button
                       type="button"
                       className={buttonClass}
-                      disabled={busy}
-                      onClick={() => {
-                        setEditedTitle(
-                          definition.template.title,
-                        );
-                        setEditingId(definition.id);
-                      }}
+                      disabled={busy || !workspace.isReady || creating || editingId !== null}
+                      onClick={() => openEditor(definition)}
                     >
                       Edit
                     </button>
@@ -492,7 +616,7 @@ export default function GoalRecurringWorkspace({
                     <button
                       type="button"
                       className={buttonClass}
-                      disabled={busy}
+                      disabled={busy || !workspace.isReady || editingId === definition.id}
                       onClick={() =>
                         workspace.edit(definition, {
                           configuration: {
@@ -513,7 +637,7 @@ export default function GoalRecurringWorkspace({
                 <button
                   type="button"
                   className={buttonClass}
-                  disabled={busy}
+                  disabled={busy || !workspace.isReady || editingId === definition.id}
                   onClick={() =>
                     workspace.changeArchival(
                       definition,
@@ -565,6 +689,16 @@ export default function GoalRecurringWorkspace({
                       {occurrence.provenance.periodEndDateKey}
                     </Link>
                   ))}
+                  {hasMoreOccurrences && (
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy}
+                      onClick={() => void loadOccurrences(definition, true)}
+                    >
+                      Load more occurrences
+                    </button>
+                  )}
                 </div>
               )}
             </article>

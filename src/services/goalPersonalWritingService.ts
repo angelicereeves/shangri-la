@@ -1,9 +1,7 @@
 import {
-  getDocsFromServer,
-  runTransaction,
+  type Transaction,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { getDocsFromServer } from "@/lib/firebase/goalStore";
 
 import {
   goalDocument,
@@ -47,8 +45,9 @@ import type {
 } from "@/types/goalHistory";
 
 import type { Goal } from "@/types/goals";
+import { goalProgressRecordSchema } from "@/lib/validation/goalProgressRecord";
 
-import { GoalConflictError } from "./goalService";
+import { GoalConflictError, runGoalVersionedTransaction } from "./goalService";
 
 /* =========================================================
    Personal writing contracts
@@ -115,6 +114,13 @@ export class GoalPersonalWritingNotFoundError extends Error {
   }
 }
 
+export class GoalProgressLinkError extends Error {
+  constructor() {
+    super("Choose an active progress record from this goal.");
+    this.name = "GoalProgressLinkError";
+  }
+}
+
 /* =========================================================
    Shared parent mutation
    ========================================================= */
@@ -143,6 +149,27 @@ function advanceParent(
 /* =========================================================
    Personal writing history events
    ========================================================= */
+
+async function validateCheckInProgressLink(
+  transaction: Transaction,
+  entry: GoalPersonalWritingEntity,
+  previous?: GoalPersonalWritingEntity,
+): Promise<void> {
+  const progressRecordId = "progressRecordId" in entry ? entry.progressRecordId : undefined;
+  if (!progressRecordId || (previous && "progressRecordId" in previous &&
+    previous.progressRecordId === progressRecordId)) {
+    return;
+  }
+
+  const snapshot = await transaction.get(
+    goalChildDocument(entry.userId, entry.goalId, "progressRecords", progressRecordId),
+  );
+  if (!snapshot.exists() || deserializeGoalDocument(
+    snapshot, goalProgressRecordSchema, entry.userId, entry.goalId,
+  ).status !== "effective") {
+    throw new GoalProgressLinkError();
+  }
+}
 
 function buildWritingEvent(
   kind: GoalPersonalWritingKind,
@@ -180,6 +207,9 @@ function buildWritingEvent(
         type: "check_in_recorded",
         category: "check_in",
         checkInId: entry.id,
+        ...("progressRecordId" in entry && entry.progressRecordId
+          ? { progressRecordId: entry.progressRecordId }
+          : {}),
       };
 
     case "reviews":
@@ -271,7 +301,7 @@ export async function createGoalPersonalWriting<
     "historyEvents",
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const [
       parentSnapshot,
       entrySnapshot,
@@ -316,6 +346,8 @@ export async function createGoalPersonalWriting<
       createdAt: recordedAt,
       updatedAt: recordedAt,
     });
+
+    await validateCheckInProgressLink(transaction, entry);
 
     const event = buildWritingEvent(
       kind,
@@ -384,7 +416,7 @@ async function mutateGoalPersonalWriting<
     entryId,
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const [parentSnapshot, entrySnapshot] =
       await Promise.all([
         transaction.get(parentReference),
@@ -452,6 +484,8 @@ async function mutateGoalPersonalWriting<
           }
         : {}),
     });
+
+    await validateCheckInProgressLink(transaction, candidate, current);
 
     if (
       JSON.stringify(

@@ -90,6 +90,7 @@ export function useGoalDetails(
   const query = useGoalQuery(
     requestKey,
     loader,
+    { keepDataOnRefresh: true },
   );
 
   const allMilestones =

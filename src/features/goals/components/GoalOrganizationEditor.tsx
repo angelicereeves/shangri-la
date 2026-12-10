@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useGoalDraftNavigationGuard } from "../hooks/useGoalDraftNavigationGuard";
 import { Save, X, LoaderCircle } from "lucide-react";
 
 import type {
@@ -39,7 +40,7 @@ export default function GoalOrganizationEditor({
 }: GoalOrganizationEditorProps) {
   const presentation = organizationPresentation[kind];
 
-  const [values, setValues] = useState<
+  const [initialValues] = useState<
     Record<string, string>
   >(() =>
     Object.fromEntries(
@@ -49,6 +50,15 @@ export default function GoalOrganizationEditor({
       ]),
     ),
   );
+  const [values, setValues] = useState(initialValues);
+  const canLeave = useGoalDraftNavigationGuard(
+    presentation.fields.some(({ key }) => values[key] !== initialValues[key]),
+    saving,
+  );
+
+  function cancel() {
+    if (canLeave()) onCancel();
+  }
 
   const [validationError, setValidationError] =
     useState<string | null>(null);
@@ -132,7 +142,7 @@ export default function GoalOrganizationEditor({
           type="button"
           aria-label="Close editor"
           disabled={saving}
-          onClick={onCancel}
+          onClick={cancel}
           className="rounded-lg p-2 text-muted hover:bg-primary/10"
         >
           <X className="h-5 w-5" />
@@ -217,7 +227,7 @@ export default function GoalOrganizationEditor({
         <button
           type="button"
           disabled={saving}
-          onClick={onCancel}
+          onClick={cancel}
           className="rounded-xl border border-primary/20 px-4 py-2.5 text-sm font-medium"
         >
           Cancel

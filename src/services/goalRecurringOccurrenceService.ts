@@ -1,4 +1,4 @@
-import { getDocFromServer } from "firebase/firestore";
+import { getDocFromServer } from "@/lib/firebase/goalStore";
 
 import {
   goalRecurringDefinitionDocument,
@@ -27,6 +27,7 @@ import {
 
 import {
   createGoalOccurrenceId,
+  createGoalOccurrenceIdForDate,
 } from "@/features/goals/recurrence/goalOccurrenceIdentity";
 
 import {
@@ -39,6 +40,7 @@ import {
   getGoalRecurringDefinition,
   GoalRecurringDefinitionNotFoundError,
 } from "./goalRecurringDefinitionService";
+import { resolveActiveGoalAssociations } from "./goalAssociationValidation";
 
 export interface GenerateGoalOccurrenceParameters {
   expectedVersion: number;
@@ -82,7 +84,7 @@ export async function getGoalRecurringOccurrence(
   if (
     occurrence.provenance.definitionId !== definitionId ||
     occurrence.id !==
-      createGoalOccurrenceId(occurrence.provenance)
+      createGoalOccurrenceIdForDate(occurrence.provenance.periodStartDateKey)
   ) {
     throw new Error("Invalid recurring occurrence identity.");
   }
@@ -178,7 +180,7 @@ export async function generateGoalRecurringOccurrence(
         order: parameters.order,
       },
       {
-        async prepare(transaction) {
+        async prepareInput(transaction) {
           const [
             definitionSnapshot,
             occurrenceSnapshot,
@@ -215,6 +217,13 @@ export async function generateGoalRecurringOccurrence(
           if (occurrenceSnapshot.exists()) {
             throw new GoalConflictError();
           }
+
+          return {
+            ...input,
+            associations: await resolveActiveGoalAssociations(
+              transaction, uid, current.template.associations,
+            ),
+          };
         },
 
         write(transaction, createdGoal) {

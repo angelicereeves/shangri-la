@@ -46,6 +46,7 @@ type EditorState =
 interface WorkspaceProps {
   goal: Goal;
   today: string;
+  parentReady: boolean;
   onParentChanged: () => void;
 }
 
@@ -61,6 +62,7 @@ function WritingCollection({
   goal,
   today,
   kind,
+  parentReady,
   onParentChanged,
   onBusyChange,
 }: CollectionProps) {
@@ -84,7 +86,7 @@ function WritingCollection({
   const [pending, setPending] = useState(false);
 
   const busy = workspace.isBusy || pending;
-  const canManage = workspace.canManage && !pending;
+  const canManage = parentReady && workspace.canManage && !pending;
   const interactionOpen = Boolean(editor || archiveTarget);
 
   const collection = showArchived
@@ -139,9 +141,6 @@ function WritingCollection({
       if (result.status !== "success") return false;
 
       setEditor(null);
-      setShowArchived(false);
-      setSearch("");
-      setPage(1);
       onBusyChange(false);
 
       return true;
@@ -230,6 +229,8 @@ function WritingCollection({
           kind={kind}
           entry={editor.type === "edit" ? editor.entry : undefined}
           today={today}
+          userId={goal.userId}
+          goalId={goal.id}
           saving={busy}
           canSubmit={canManage}
           error={workspace.mutationError}

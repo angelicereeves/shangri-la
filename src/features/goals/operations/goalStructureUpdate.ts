@@ -252,7 +252,8 @@ export function updateGoalStructure(
   }
 
   const updated = buildGoalStructureSnapshot({
-    goal: updatedGoal,
+    goal: original,
+    weightingMode: request.weightingMode,
     milestones: request.milestones,
     actions: request.actions,
   });

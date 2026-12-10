@@ -1,4 +1,4 @@
-import { runTransaction } from "firebase/firestore";
+import { runTransaction } from "@/lib/firebase/goalStore";
 
 import type {
   GoalMeasurementChangedEvent,
@@ -12,11 +12,9 @@ import {
   calculateGoalMeasurementProgress,
 } from "@/features/goals/calculation/goalMeasurementCalculation";
 
-import { db } from "@/lib/firebase/client";
-
 import {
   goalDocument,
-  newGoalChildDocument,
+  goalChildDocument,
 } from "@/lib/firebase/goalReferences";
 
 import {
@@ -153,25 +151,13 @@ export async function updateGoalMeasurement(
   const reference = goalDocument(uid, goalId);
 
   const measurementReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "measurementRevisions",
-    );
+    goalChildDocument(uid, goalId, "measurementRevisions", `revision-${parameters.expectedVersion + 1}`);
 
   const configurationReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "configurationRevisions",
-    );
+    goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedVersion + 1}`);
 
   const eventReference =
-    newGoalChildDocument(
-      uid,
-      goalId,
-      "historyEvents",
-    );
+    goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedVersion + 1}`);
 
   const timestamp = new Date().toISOString();
 
@@ -346,7 +332,7 @@ export async function updateGoalMeasurement(
     },
   };
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     await readTransactionGoal(
       transaction,
       reference,

@@ -1,12 +1,8 @@
 import {
-  getDocFromServer,
-  getDocsFromServer,
-  runTransaction,
   type Transaction,
   type DocumentReference,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { getDocFromServer, getDocsFromServer, runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   validateNewGoalAssociations,
@@ -15,8 +11,8 @@ import {
 import {
   goalsCollection,
   goalDocument,
+  goalChildDocument,
   newGoalDocument,
-  newGoalChildDocument,
 } from "@/lib/firebase/goalReferences";
 
 import {
@@ -220,10 +216,7 @@ export async function listGoals(
 ========================================================= */
 
 export interface GoalCreationTransactionExtension {
-  prepare(
-    transaction: Transaction,
-    goal: Goal,
-  ): Promise<void>;
+  prepareInput(transaction: Transaction): Promise<unknown>;
 
   write(
     transaction: Transaction,
@@ -240,60 +233,50 @@ export async function createGoal(
   const goalId = reference.id;
 
   const configurationReference =
-    newGoalChildDocument(
-      uid, goalId, "configurationRevisions",
-    );
+    goalChildDocument(uid, goalId, "configurationRevisions", "revision-1");
 
   const measurementReference =
-    newGoalChildDocument(
-      uid, goalId, "measurementRevisions",
-    );
+    goalChildDocument(uid, goalId, "measurementRevisions", "revision-1");
 
   const planningReference =
-    newGoalChildDocument(
-      uid, goalId, "planningRevisions",
-    );
+    goalChildDocument(uid, goalId, "planningRevisions", "revision-1");
 
   const structuralReference =
-    newGoalChildDocument(
-      uid, goalId, "structuralRevisions",
-    );
+    goalChildDocument(uid, goalId, "structuralRevisions", "revision-1");
 
   const eventReference =
-    newGoalChildDocument(
-      uid, goalId, "historyEvents",
-    );
+    goalChildDocument(uid, goalId, "historyEvents", "event-1");
 
   const timestamp = new Date().toISOString();
 
-  const result = planGoalCreation({
-    input: parameters.input,
+  return runTransaction(async (transaction) => {
+    const input = extension
+      ? await extension.prepareInput(transaction)
+      : parameters.input;
+    const result = planGoalCreation({
+      input,
+      metadata: {
+        userId: uid,
+        goalId,
+        operationId: eventReference.id,
+        configurationRevisionId: configurationReference.id,
+        measurementRevisionId: measurementReference.id,
+        planningRevisionId: planningReference.id,
+        structuralRevisionId: structuralReference.id,
+        historyEventId: eventReference.id,
+        timestamp,
+        effectiveDateKey: parameters.effectiveDateKey,
+        order: parameters.order,
+      },
+    });
 
-    metadata: {
-      userId: uid,
-      goalId,
-      operationId: eventReference.id,
-      configurationRevisionId: configurationReference.id,
-      measurementRevisionId: measurementReference.id,
-      planningRevisionId: planningReference.id,
-      structuralRevisionId: structuralReference.id,
-      historyEventId: eventReference.id,
-      timestamp,
-      effectiveDateKey: parameters.effectiveDateKey,
-      order: parameters.order,
-    },
-  });
+    if (result.status !== "success") {
+      throw new GoalOperationError(result.errorCode);
+    }
 
-  if (result.status !== "success") {
-    throw new GoalOperationError(result.errorCode);
-  }
-
-  return runTransaction(db, async (transaction) => {
-    await validateNewGoalAssociations(
-      transaction,
-      uid,
-      result.goal.associations,
-    );
+    if (!extension) {
+      await validateNewGoalAssociations(transaction, uid, result.goal.associations);
+    }
 
     await assertDocumentsAbsent(transaction, [
       reference,
@@ -303,8 +286,6 @@ export async function createGoal(
       structuralReference,
       eventReference,
     ]);
-
-    await extension?.prepare(transaction, result.goal);
 
     transaction.set(
       reference,
@@ -357,39 +338,32 @@ export async function updateGoal(
   const reference = goalDocument(uid, goalId);
 
   const revisionReference =
-    newGoalChildDocument(
-      uid, goalId, "configurationRevisions",
+    goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedVersion + 1}`);
+
+  const planningReference = goalChildDocument(uid, goalId, "planningRevisions", `revision-${parameters.expectedVersion + 1}`);
+
+  return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
+    const goal = await readTransactionGoal(
+      transaction,
+      reference,
+      uid,
+      parameters.expectedVersion,
     );
 
-  const planningReference = newGoalChildDocument(
-    uid,
-    goalId,
-    "planningRevisions",
-  );
+    const result = planGoalEdit({
+      goal,
+      input: parameters.input,
 
-  try {
-    return await runTransaction(db, async (transaction) => {
-      const goal = await readTransactionGoal(
-        transaction,
-        reference,
-        uid,
-        parameters.expectedVersion,
-      );
-
-      const result = planGoalEdit({
-        goal,
-        input: parameters.input,
-
-        metadata: {
-          userId: uid,
-          goalId,
-          operationId: revisionReference.id,
-          configurationRevisionId: revisionReference.id,
-          planningRevisionId: planningReference.id,
-          expectedVersion: parameters.expectedVersion,
-          timestamp: new Date().toISOString(),
-          effectiveDateKey: parameters.effectiveDateKey,
-        },
+      metadata: {
+        userId: uid,
+        goalId,
+        operationId: revisionReference.id,
+        configurationRevisionId: revisionReference.id,
+        planningRevisionId: planningReference.id,
+        expectedVersion: parameters.expectedVersion,
+        timestamp: new Date().toISOString(),
+        effectiveDateKey: parameters.effectiveDateKey,
+      },
     });
 
     if (result.status !== "success") {
@@ -442,7 +416,16 @@ export async function updateGoal(
     }
 
     return result.goal;
-    });
+  });
+}
+
+export async function runGoalVersionedTransaction<T>(
+  reference: DocumentReference,
+  expectedVersion: number,
+  operation: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  try {
+    return await runTransaction(operation);
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -450,21 +433,22 @@ export async function updateGoal(
       "code" in error &&
       (
         error.code === "permission-denied" ||
-        error.code === "aborted"
+        error.code === "aborted" ||
+        error.code === "already-exists"
       )
     ) {
-      let currentGoal: Goal | null = null;
+      let currentVersion: unknown;
 
       try {
-        currentGoal = await getGoal(uid, goalId);
+        currentVersion = (await getDocFromServer(reference)).data()?.version;
       } catch {
         // Preserve the original transaction error if
         // the current goal cannot be retrieved.
       }
 
       if (
-        currentGoal &&
-        currentGoal.version !== parameters.expectedVersion
+        typeof currentVersion === "number" &&
+        currentVersion !== expectedVersion
       ) {
         throw new GoalConflictError();
       }
@@ -487,11 +471,13 @@ async function persistGoalTransition(
   const reference = goalDocument(uid, goalId);
 
   const eventReference =
-    newGoalChildDocument(
-      uid, goalId, "historyEvents",
-    );
+    kind === "lifecycle"
+      ? goalChildDocument(
+          uid, goalId, "historyEvents", `lifecycle-${parameters.expectedVersion + 1}`,
+        )
+      : goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedVersion + 1}`);
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(reference, parameters.expectedVersion, async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       reference,

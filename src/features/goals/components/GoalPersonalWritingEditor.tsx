@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
+import { useGoalDraftNavigationGuard } from "../hooks/useGoalDraftNavigationGuard";
 import { Save, X, LoaderCircle } from "lucide-react";
 
 import type {
@@ -28,6 +29,10 @@ import {
   reviewPeriods,
 } from "./goalPersonalWritingPresentation";
 
+import { useGoalQuery } from "../hooks/useGoalQuery";
+import { listGoalProgressRecords } from "@/services/goalHistoryService";
+import { formatGoalDate } from "../utils/goalPresentation";
+
 const schemas = {
   reflections: {
     create: createGoalReflectionInputSchema,
@@ -47,6 +52,8 @@ interface Props {
   kind: GoalPersonalWritingKind;
   entry?: GoalPersonalWritingEntity;
   today: string;
+  userId: string;
+  goalId: string;
   saving: boolean;
   canSubmit: boolean;
   error: string | null;
@@ -58,6 +65,8 @@ export default function GoalPersonalWritingEditor({
   kind,
   entry,
   today,
+  userId,
+  goalId,
   saving,
   canSubmit,
   error,
@@ -66,7 +75,7 @@ export default function GoalPersonalWritingEditor({
 }: Props) {
   const presentation = writingPresentation[kind];
 
-  const [values, setValues] = useState<
+  const [initialValues] = useState<
     Record<string, string>
   >(() =>
     Object.fromEntries(
@@ -82,6 +91,29 @@ export default function GoalPersonalWritingEditor({
       ]),
     ),
   );
+  const [values, setValues] = useState(initialValues);
+  const [initialRecordId] = useState(
+    entry && "progressRecordId" in entry ? entry.progressRecordId ?? "" : "",
+  );
+  const [progressRecordId, setProgressRecordId] = useState(initialRecordId);
+  const loadRecords = useCallback(
+    (signal: AbortSignal) => listGoalProgressRecords(userId, goalId, { signal }),
+    [userId, goalId],
+  );
+  const records = useGoalQuery(kind === "checkIns" ? JSON.stringify([userId, goalId]) : null, loadRecords);
+  const eligibleRecords = (records.data ?? [])
+    .filter(({ status, id }) => status === "effective" || id === initialRecordId)
+    .reverse();
+
+  const canLeave = useGoalDraftNavigationGuard(
+    progressRecordId !== initialRecordId ||
+      presentation.fields.some(({ key }) => values[key] !== initialValues[key]),
+    saving,
+  );
+
+  function cancel() {
+    if (canLeave()) onCancel();
+  }
 
   const [validationError, setValidationError] =
     useState<string | null>(null);
@@ -125,6 +157,10 @@ export default function GoalPersonalWritingEditor({
           : value;
     }
 
+    if (kind === "checkIns" && (entry || progressRecordId)) {
+      input.progressRecordId = progressRecordId || undefined;
+    }
+
     const schema = schemas[kind][entry ? "edit" : "create"];
     const result = schema.safeParse(input);
 
@@ -166,7 +202,7 @@ export default function GoalPersonalWritingEditor({
           type="button"
           aria-label="Close editor"
           disabled={saving}
-          onClick={onCancel}
+          onClick={cancel}
           className="rounded-lg p-2 text-muted hover:bg-primary/10"
         >
           <X className="h-5 w-5" />
@@ -247,6 +283,40 @@ export default function GoalPersonalWritingEditor({
             )}
           </label>
         ))}
+        {kind === "checkIns" && (
+          <div className="space-y-2">
+            <label className={goalLabelClass}>
+              Linked progress record
+              <select
+                className={goalInputClass}
+                value={progressRecordId}
+                disabled={records.loading || records.error !== null}
+                onChange={(event) => {
+                  setProgressRecordId(event.target.value);
+                  setValidationError(null);
+                }}
+              >
+                <option value="">No linked record</option>
+                {progressRecordId && !eligibleRecords.some(({ id }) => id === progressRecordId) && (
+                  <option value={progressRecordId}>Current linked record</option>
+                )}
+                {eligibleRecords.map(({ id, sequence, effectiveDateKey, status }) => (
+                  <option key={id} value={id}>
+                    {formatGoalDate(effectiveDateKey)} · Record {sequence}
+                    {status === "voided" ? " (voided)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {records.loading && <p role="status" className="text-sm text-muted">Loading progress records…</p>}
+            {records.error && (
+              <div role="alert" className="flex items-center gap-2 text-sm text-danger">
+                Progress records could not be loaded.
+                <button type="button" className="underline" onClick={records.refresh}>Retry</button>
+              </div>
+            )}
+          </div>
+        )}
       </fieldset>
 
       {(validationError || error) && (
@@ -262,7 +332,7 @@ export default function GoalPersonalWritingEditor({
         <button
           type="button"
           disabled={saving}
-          onClick={onCancel}
+          onClick={cancel}
           className="rounded-xl border border-primary/20 px-4 py-2.5 text-sm"
         >
           Cancel

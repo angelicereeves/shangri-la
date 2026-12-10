@@ -110,60 +110,88 @@ export async function validateNewGoalAssociations(
   );
 
   for (const reference of added) {
-    const snapshot = await transaction.get(
-      goalOrganizationDocument(
-        uid,
-        reference.kind,
-        reference.id,
-      ),
-    );
-
-    if (!snapshot.exists()) {
-      throw new GoalAssociationReferenceError(
-        reference.kind,
-        reference.id,
-        "missing",
-      );
-    }
-
-    const entity = (() => {
-      switch (reference.kind) {
-        case "goalCategories":
-          return deserializeGoalDocument(
-            snapshot,
-            goalCategoryDocumentSchema,
-            uid,
-          );
-
-        case "goalVisions":
-          return deserializeGoalDocument(
-            snapshot,
-            goalVisionDocumentSchema,
-            uid,
-          );
-
-        case "goalValues":
-          return deserializeGoalDocument(
-            snapshot,
-            goalValueDocumentSchema,
-            uid,
-          );
-
-        case "goalAspirations":
-          return deserializeGoalDocument(
-            snapshot,
-            goalAspirationDocumentSchema,
-            uid,
-          );
-      }
-    })();
-
-    if (entity.archivedAt !== undefined) {
-      throw new GoalAssociationReferenceError(
-        reference.kind,
-        reference.id,
-        "archived",
-      );
+    if (!(await isActiveAssociation(transaction, uid, reference))) {
+      throw new GoalAssociationReferenceError(reference.kind, reference.id, "archived");
     }
   }
+}
+
+export async function resolveActiveGoalAssociations(
+  transaction: Transaction,
+  uid: string,
+  associations: GoalAssociations,
+): Promise<GoalAssociations> {
+  const active = new Set<string>();
+  for (const reference of collectReferences(associations)) {
+    if (await isActiveAssociation(transaction, uid, reference)) {
+      active.add(referenceKey(reference));
+    }
+  }
+
+  const includes = (kind: GoalOrganizationCollectionName, id: string) =>
+    active.has(referenceKey({ kind, id }));
+  const categoryId = associations.categoryId;
+  return {
+    ...associations,
+    categoryId: categoryId && includes("goalCategories", categoryId) ? categoryId : undefined,
+    visionIds: associations.visionIds.filter((id) => includes("goalVisions", id)),
+    valueIds: associations.valueIds.filter((id) => includes("goalValues", id)),
+    aspirationIds: associations.aspirationIds.filter((id) => includes("goalAspirations", id)),
+  };
+}
+
+async function isActiveAssociation(
+  transaction: Transaction,
+  uid: string,
+  reference: AssociationReference,
+): Promise<boolean> {
+  const snapshot = await transaction.get(
+    goalOrganizationDocument(
+      uid,
+      reference.kind,
+      reference.id,
+    ),
+  );
+
+  if (!snapshot.exists()) {
+    throw new GoalAssociationReferenceError(
+      reference.kind,
+      reference.id,
+      "missing",
+    );
+  }
+
+  const entity = (() => {
+    switch (reference.kind) {
+      case "goalCategories":
+        return deserializeGoalDocument(
+          snapshot,
+          goalCategoryDocumentSchema,
+          uid,
+        );
+
+      case "goalVisions":
+        return deserializeGoalDocument(
+          snapshot,
+          goalVisionDocumentSchema,
+          uid,
+        );
+
+      case "goalValues":
+        return deserializeGoalDocument(
+          snapshot,
+          goalValueDocumentSchema,
+          uid,
+        );
+
+      case "goalAspirations":
+        return deserializeGoalDocument(
+          snapshot,
+          goalAspirationDocumentSchema,
+          uid,
+        );
+    }
+  })();
+
+  return entity.archivedAt === undefined;
 }

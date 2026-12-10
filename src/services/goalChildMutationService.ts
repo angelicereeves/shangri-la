@@ -1,15 +1,18 @@
 import {
-  runTransaction,
   type DocumentReference,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   goalDocument,
   goalChildDocument,
   newGoalChildDocument,
 } from "@/lib/firebase/goalReferences";
+
+import {
+  estimateDocumentSize,
+  SAFE_DOCUMENT_SIZE_BYTES,
+} from "@/lib/firebase/serialization";
 
 import {
   serializeGoalData,
@@ -57,6 +60,7 @@ import {
 import {
   requireGoal,
   readTransactionGoal,
+  runGoalVersionedTransaction,
   assertDocumentsAbsent,
   GoalConflictError,
   GoalOperationError,
@@ -307,27 +311,19 @@ async function persistGoalChild(
           request.parameters.entityId,
         );
 
-  const structuralReference = newGoalChildDocument(
-    uid, goalId, "structuralRevisions",
-  );
+  const structuralReference = goalChildDocument(uid, goalId, "structuralRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const measurementReference = newGoalChildDocument(
-    uid, goalId, "measurementRevisions",
-  );
+  const measurementReference = goalChildDocument(uid, goalId, "measurementRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const configurationReference = newGoalChildDocument(
-    uid, goalId, "configurationRevisions",
-  );
+  const configurationReference = goalChildDocument(uid, goalId, "configurationRevisions", `revision-${parameters.expectedGoalVersion + 1}`);
 
-  const eventReference = newGoalChildDocument(
-    uid, goalId, "historyEvents",
-  );
+  const eventReference = goalChildDocument(uid, goalId, "historyEvents", `event-${parameters.expectedGoalVersion + 1}`);
 
   const evidenceReference = newGoalChildDocument(
     uid, goalId, "derivationEvidence",
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,
@@ -867,7 +863,7 @@ export async function reorderGoalChildren(
     goalChildDocument(uid, goalId, collectionName, id),
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,
@@ -1095,21 +1091,13 @@ export async function updateGoalMilestoneWeighting(
       ),
     );
 
-  const structuralReference = newGoalChildDocument(
-    uid, goalId, "structuralRevisions",
-  );
+  const structuralReference = goalChildDocument(uid, goalId, "structuralRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const measurementReference = newGoalChildDocument(
-    uid, goalId, "measurementRevisions",
-  );
+  const measurementReference = goalChildDocument(uid, goalId, "measurementRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const configurationReference = newGoalChildDocument(
-    uid, goalId, "configurationRevisions",
-  );
+  const configurationReference = goalChildDocument(uid, goalId, "configurationRevisions", `revision-${expectedGoalVersion + 1}`);
 
-  const eventReference = newGoalChildDocument(
-    uid, goalId, "historyEvents",
-  );
+  const eventReference = goalChildDocument(uid, goalId, "historyEvents", `event-${expectedGoalVersion + 1}`);
 
   const evidenceReference = newGoalChildDocument(
     uid, goalId, "derivationEvidence",
@@ -1119,7 +1107,7 @@ export async function updateGoalMilestoneWeighting(
      Execute atomic weighting transaction
   ------------------------------------------------------- */
 
-  return runTransaction(db, async (transaction) => {
+  return runGoalVersionedTransaction(parentReference, expectedGoalVersion, async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,
@@ -1375,40 +1363,40 @@ export async function updateGoalMilestoneWeighting(
       });
     }
 
-    await assertDocumentsAbsent(
-      transaction,
-      immutableWrites.map(
-        (write) => write.reference,
-      ),
-    );
+    const writes = [
+      { reference: parentReference, data: serializeGoalDocument(update.goal, goalDocumentSchema) },
+      ...milestoneWrites.map(({ reference, data }) => ({
+        reference,
+        data: serializeGoalDocument(data, goalMilestoneDocumentSchema),
+      })),
+      ...immutableWrites.map(({ reference, data }) => ({ reference, data: serializeGoalData(data) })),
+    ];
 
-    /* -----------------------------------------------------
-       Commit all documents atomically
-    ----------------------------------------------------- */
-
-    transaction.set(
-      parentReference,
-      serializeGoalDocument(
-        update.goal,
-        goalDocumentSchema,
-      ),
-    );
-
-    for (const write of milestoneWrites) {
-      transaction.set(
-        write.reference,
-        serializeGoalDocument(
-          write.data,
-          goalMilestoneDocumentSchema,
-        ),
-      );
+    if (writes.length > 500) {
+      throw new GoalOperationError("milestone_weighting_transaction_limit_exceeded");
     }
 
-    for (const write of immutableWrites) {
-      transaction.set(
-        write.reference,
-        serializeGoalData(write.data),
-      );
+    // Serialized data size excludes Firestore's encoding and index overhead.
+    // Keep headroom beneath the 1 MiB document and 10 MiB request limits.
+    let transactionBytes = 0;
+    for (const { reference, data } of writes) {
+      const bytes = estimateDocumentSize(data) + new TextEncoder().encode(reference.path).byteLength;
+      if (bytes > SAFE_DOCUMENT_SIZE_BYTES) {
+        throw new GoalOperationError("milestone_weighting_document_size_exceeded");
+      }
+      transactionBytes += bytes;
+    }
+    if (transactionBytes > 5 * 1024 * 1024) {
+      throw new GoalOperationError("milestone_weighting_request_size_exceeded");
+    }
+
+    await assertDocumentsAbsent(
+      transaction,
+      immutableWrites.map(({ reference }) => reference),
+    );
+
+    for (const { reference, data } of writes) {
+      transaction.set(reference, data);
     }
 
     return update.goal;

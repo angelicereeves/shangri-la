@@ -68,6 +68,7 @@ const checkInFields = {
   confidenceRating: goalRatingSchema.optional(),
   wins: optionalWritingTextSchema,
   challenges: optionalWritingTextSchema,
+  progressRecordId: goalEntityIdSchema.optional(),
 };
 
 export const createGoalCheckInInputSchema =
@@ -80,7 +81,6 @@ export const goalCheckInDocumentSchema =
   z.strictObject({
     ...personalWritingDocumentFields,
     ...checkInFields,
-    progressRecordId: goalEntityIdSchema.optional(),
   }).superRefine(validateGoalEntityTimestamps);
 
 /* =========================================================

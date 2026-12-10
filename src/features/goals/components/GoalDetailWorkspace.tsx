@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
+import { useNavigationGuard } from "@/hooks/useNavigationGuard";
 
 import {
   ArrowLeft,
@@ -75,6 +76,7 @@ function AuthenticatedGoalDetailWorkspace({
 
   const goal = workspace.goal;
   const { dateKey } = useRegionalClock();
+  const { requestNavigation } = useNavigationGuard();
 
   function openEditForm(goal: Goal) {
     workspace.clearMutationError();
@@ -178,13 +180,13 @@ function AuthenticatedGoalDetailWorkspace({
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <Link
+        <GuardedLink
           href="/goals"
           className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-primary"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to goals
-        </Link>
+        </GuardedLink>
 
         <button
           type="button"
@@ -220,7 +222,22 @@ function AuthenticatedGoalDetailWorkspace({
         </div>
       )}
 
-      {workspace.loading ? (
+      {goal && workspace.loading && (
+        <p role="status" className="text-sm text-muted">
+          Refreshing goal…
+        </p>
+      )}
+
+      {goal && workspace.error && (
+        <div role="alert" className="rounded-xl border border-danger/20 p-4 text-sm">
+          <p>Unable to refresh goal. {workspace.error}</p>
+          <button type="button" className="mt-2 text-primary" onClick={workspace.refresh}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {!goal && workspace.loading ? (
         <div
           role="status"
           className="flex min-h-64 items-center justify-center gap-3 text-sm text-muted"
@@ -228,7 +245,7 @@ function AuthenticatedGoalDetailWorkspace({
           <LoaderCircle className="h-5 w-5 animate-spin text-primary" />
           Loading goal...
         </div>
-      ) : workspace.error || !goal ? (
+      ) : !goal ? (
         <section className="rounded-2xl border border-primary/15 p-8 text-center">
           <h1 className="text-lg font-semibold">
             Unable to load goal
@@ -324,7 +341,7 @@ function AuthenticatedGoalDetailWorkspace({
                 <button
                   type="button"
                   disabled={!workspace.canEdit}
-                  onClick={() => openEditForm(goal)}
+                  onClick={() => void requestNavigation(() => openEditForm(goal))}
                   className={buttonClass}
                 >
                   <Pencil className="h-4 w-4" />
@@ -338,7 +355,7 @@ function AuthenticatedGoalDetailWorkspace({
                 <button
                   key={action}
                   type="button"
-                  disabled={workspace.isBusy}
+                  disabled={workspace.isBusy || !workspace.isReady}
                   onClick={() => openLifecycle(goal, action)}
                   className={`${buttonClass} ${
                     action === "complete" ||
@@ -357,7 +374,11 @@ function AuthenticatedGoalDetailWorkspace({
 
           <GoalDetailNavigation
             activeView={activeView}
-            onChange={setActiveView}
+            onChange={(view) => {
+              if (view !== activeView) {
+                void requestNavigation(() => setActiveView(view));
+              }
+            }}
           />
 
           {activeView === "overview" && (
@@ -413,6 +434,7 @@ function AuthenticatedGoalDetailWorkspace({
             <GoalPersonalWritingWorkspace
               goal={goal}
               today={dateKey}
+              parentReady={workspace.isReady && !workspace.isBusy}
               onParentChanged={workspace.refresh}
             />
           )}

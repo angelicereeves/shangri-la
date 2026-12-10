@@ -298,7 +298,7 @@ export default function GoalsStatistics({
           value={formatStatisticPercentage(
             statistics.averageProgress,
           )}
-          description={`${statistics.measurableGoals} measurable goals`}
+          description={`${statistics.measurableGoals} measurable ${statistics.measurableGoals === 1 ? "goal" : "goals"}`}
           icon={<TrendingUp className="h-5 w-5" />}
         />
       </div>
@@ -471,6 +471,7 @@ export default function GoalsStatistics({
                   </div>
 
                   <StatisticsProgressBar
+                    label={`${item.label} completion`}
                     value={percentage ?? 0}
                   />
                 </div>
@@ -507,7 +508,10 @@ export default function GoalsStatistics({
                 </div>
 
                 {progress !== null ? (
-                  <StatisticsProgressBar value={progress} />
+                  <StatisticsProgressBar
+                    label={`${goal.title} progress`}
+                    value={progress}
+                  />
                 ) : (
                   <p className="text-xs text-muted">
                     Progress unavailable

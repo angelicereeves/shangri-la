@@ -1,6 +1,12 @@
 "use client";
 
 import {
+  createGoalPersonalWriting,
+  updateGoalPersonalWriting,
+  transitionGoalPersonalWritingArchival,
+} from "@/services/goalMutationApi";
+
+import {
   useCallback,
   useMemo,
 } from "react";
@@ -11,9 +17,6 @@ import type { Goal } from "@/types/goals";
 
 import {
   listGoalPersonalWriting,
-  createGoalPersonalWriting,
-  updateGoalPersonalWriting,
-  transitionGoalPersonalWritingArchival,
   type GoalPersonalWritingKind,
   type GoalPersonalWritingEntity,
 } from "@/services/goalPersonalWritingService";
@@ -64,12 +67,13 @@ export function useGoalPersonalWriting<
     [uid, goalId, kind],
   );
 
-  const query = useGoalQuery(scopeKey, loader);
+  const query = useGoalQuery(scopeKey, loader, { keepDataOnRefresh: true });
+  const refresh = query.refresh;
 
   const refreshAfterMutation = useCallback(() => {
-    query.refresh();
+    refresh();
     onParentChanged();
-  }, [query.refresh, onParentChanged]);
+  }, [refresh, onParentChanged]);
 
   const mutation = useGoalMutation(
     scopeKey,

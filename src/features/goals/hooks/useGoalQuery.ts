@@ -12,6 +12,7 @@ import {
 
 interface GoalQuerySnapshot<T> {
   requestKey: string;
+  scopeKey: string;
   data: T;
 }
 
@@ -31,6 +32,7 @@ type GoalQueryLoader<T> = (
 export function useGoalQuery<T>(
   scopeKey: string | null,
   loader: GoalQueryLoader<T>,
+  { keepDataOnRefresh = false } = {},
 ) {
   const [refreshVersion, setRefreshVersion] =
     useState(0);
@@ -56,7 +58,7 @@ export function useGoalQuery<T>(
   }, []);
 
   useEffect(() => {
-    if (requestKey === null) {
+    if (requestKey === null || scopeKey === null) {
       return;
     }
 
@@ -64,6 +66,7 @@ export function useGoalQuery<T>(
     const { signal } = controller;
 
     const currentRequestKey = requestKey;
+    const currentScopeKey = scopeKey;
 
     async function load() {
       try {
@@ -75,6 +78,7 @@ export function useGoalQuery<T>(
 
         setSnapshot({
           requestKey: currentRequestKey,
+          scopeKey: currentScopeKey,
           data,
         });
 
@@ -99,7 +103,7 @@ export function useGoalQuery<T>(
     return () => {
       controller.abort();
     };
-  }, [requestKey, loader]);
+  }, [requestKey, scopeKey, loader]);
 
   const currentSnapshot =
     requestKey !== null &&
@@ -113,13 +117,14 @@ export function useGoalQuery<T>(
       ? failure
       : null;
 
-  const data =
-    currentFailure === null
-      ? currentSnapshot?.data ?? null
+  const isReady = currentSnapshot !== null && currentFailure === null;
+  const retainedSnapshot =
+    keepDataOnRefresh && scopeKey !== null && snapshot?.scopeKey === scopeKey
+      ? snapshot
       : null;
 
   return {
-    data,
+    data: isReady ? currentSnapshot.data : retainedSnapshot?.data ?? null,
 
     loading:
       requestKey !== null &&
@@ -129,8 +134,7 @@ export function useGoalQuery<T>(
     error:
       currentFailure?.message ?? null,
 
-    isReady: currentSnapshot !== null &&
-      currentFailure === null,
+    isReady,
 
     refresh,
   };
