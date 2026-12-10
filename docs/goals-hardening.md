@@ -71,21 +71,48 @@ Firestore now checks the identity, version counters, and envelope of new or chan
 
 Chrome QA restored a voided progress record to 60% and verified all four revisions after reload. It also created a vision, a personal value with a color, and an aspiration, archived and restored the aspiration, then saved and reloaded a goal linked to all three. The application has no supported Chrome clock override for rollover, so the calendar-boundary test runs against isolated Auth and Firestore emulators.
 
-## Remaining work and merge decision
+## Authoritative Goals writes
+
+The Goals UI sends an operation and its expected version to the Node.js mutation route. The route verifies the Firebase ID token, derives the account ID, validates the operation envelope, and runs the existing Goals services inside a Firebase Admin transaction. Reads that those services previously performed before their local transaction now join the Admin transaction. The transaction is confined to the verified account's Goals collections.
+
+Existing goals are checked against the persisted configuration, measurement, planning, and structural revision histories. The server validates historical references and rebuilds the measurement projection with the existing replay logic before allowing another mutation. Changes then use the existing lifecycle, measurement, structure, and progress operations to compute their results. Firestore rules deny direct browser writes to goals, their children and history, organization records, and recurrence definitions and occurrences. Owner reads still work.
+
+Goal and recurring-template creates and edits validate new association references within the same transaction. Each list still supports 50 entries. Recurring generation filters the template's archived associations inside that transaction and commits the occurrence mapping and new goal together. The original template and prior occurrences remain intact.
+
+Existing valid histories keep their original document IDs and data schema. A regression test edits a goal whose initial revision uses a legacy ID. The server rejects malformed historical state or a noncanonical projection without rewriting saved data. If deployment finds data that was already inconsistent, recover it from a known-good export or review its history before applying a repair. No bulk rewrite is required for valid data.
+
+## Deferred UI and scale work
 
 The branch is a hardening increment. The following items still require verification or implementation and have no approved deferral.
 
 | Priority | Remaining issue | Register coverage |
 | --- | --- | --- |
-| Blocker | Rules independently validate projection envelopes and structural allocation containers. An authenticated owner can still submit a well-shaped projection with a semantically invalid state, or an immutable structural snapshot with invalid child relationships. That account's history replay or reporting can reject the goal or show incorrect results. Rules cannot replay unbounded history or validate arbitrary arrays under their expression and access limits. Decide whether to move authoritative history and projection mutations behind a trusted service that validates and computes the resulting state, with a compatibility plan for existing histories. | H03, H20, H26, H28 |
-| Blocker | Rules enforce list size, uniqueness, and occurrence membership in the template. An authenticated owner's direct writes can still store invalid vision, value, or aspiration references on their own documents. Occurrence writes can also omit active list entries or retain archived list entries that are still present in the template. This can leave dangling links, omit intended associations, or block later generation. Owner-scoped reads still protect other accounts' records. Each of the three lists supports 50 references, beyond the rules' per-operation and atomic-write document access limits. Decide whether to route association writes through a trusted transaction, or adopt a normalized membership model with a migration that preserves existing limits and links. | H13, H20, H32, H37 |
 | Medium | Exhaustive keyboard navigation, validation of every appearance input, and large-list performance remain deferred. The basic create, link, archive, and restore paths have direct coverage. Use representative large datasets and a separate keyboard pass before changing selection or paging behavior. Organization, recurring definitions, and writing still fetch whole collections. | H15–H19, H22–H24, H29, H36 |
 | Medium | Check-in record selector pagination and distinct writing-link edit history remain deferred. The supported link and clear operations have emulator coverage. Separate link-edit events require a product decision about which relationship changes belong in activity reporting. | H25–H31 |
 | Medium | Broader recurrence provenance and activity reporting remain deferred beyond the calendar, concurrency, and archive regression tests. Recurrence-specific events need product semantics, and the calendar boundary is covered at the service layer because Chrome exposes no test clock. | H32–H38 |
 
-Draft PR #5 targets `feature/goals`. The two integrity blockers above remain open. Merge into `feature/goals` after closing them, then review and merge `feature/goals` into `main` through a separate PR. Deploy the updated client and Firestore rules together. The rules must accept filtered recurring associations when the new client begins generating occurrences, and older clients should reload before writing Goals data.
+Draft PR #5 targets `feature/goals`. A separate PR from `feature/goals` into `main` brings the completed module into the main branch.
 
-## Verification results
+## Deployment order
+
+1. Deploy the Node.js route with the matching Firebase Admin project ID and application default credentials. Verify the authenticated endpoint against the intended Firebase project. Use the existing Auth and Firestore emulator environment variables only for development.
+2. Release the client that uses the route. If the route and client ship as one Next.js deployment, publish them together.
+3. Apply the read-only Goals rules in the same rollout window. Verify an authenticated mutation through the route and denial of a direct Firestore write. Older browser sessions must reload before making Goals changes. Keep the direct-write restrictions in place during an application rollback.
+
+## Server cutover verification
+
+The Goals integration suite exercises the same authenticated HTTP operation wrapper as the app. It covers legitimate edits and structural mutations, invalid saved history and projections, the 50-per-list limit, archived-link filtering and concurrent generation, and legacy revision IDs. The standalone rules suite checks owner reads, anonymous and cross-account denial, and direct client write denial across Goals paths.
+
+| Check | Result |
+| --- | --- |
+| TypeScript, ESLint with zero warnings, production build, and diff whitespace | Passed |
+| Full Vitest with Goals and Schedule emulator suites enabled | 21,206 passed, 25 skipped across 196 files |
+| Goals HTTP integration | 34 passed, included in the full Vitest run |
+| Standalone Goals Firestore rules checks | 334 passed |
+
+Windows skipped the 25 direct file-symlink tests because creating file symlinks returned `EPERM`. Next.js and Firebase verification ran on isolated ports, with fresh emulator data.
+
+## Verification before the server cutover
 
 | Check | Result |
 | --- | --- |
@@ -99,19 +126,22 @@ Draft PR #5 targets `feature/goals`. The two integrity blockers above remain ope
 
 The Chromium run used the same isolated emulators. The test registered a demo account and set its onboarding status in the emulator so that the smoke test focused on Goals. The dev server ran from a scratch copy with the two emulator port overrides.
 
-## Reproducing verification
+## Reproducing server-backed verification
 
-The repository's regular emulator scripts use Auth on 9099 and Firestore on 8085. With a fresh demo emulator running at those addresses, execute:
+Run a separate Auth and Firestore emulator pair with the current rules and indexes, no data import, and unused loopback ports. Start a separate Next.js dev server with `FIREBASE_AUTH_EMULATOR_HOST` and `FIRESTORE_EMULATOR_HOST` pointing to that pair and `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true`. Configure both test suites to use those same emulator ports. This example uses a POSIX shell and an isolated API on port 17300:
 
 ```sh
 npm run typecheck
 npm run lint -- --max-warnings=0
+export GOALS_TEST_AUTH_PORT=19099 GOALS_TEST_FIRESTORE_PORT=18085
+export SCHEDULE_TEST_AUTH_PORT=19099 SCHEDULE_TEST_FIRESTORE_PORT=18085
+export GOALS_TEST_API_URL=http://127.0.0.1:17300/api/goals/mutations
 GOALS_EMULATOR_TESTS=1 SCHEDULE_EMULATOR_TESTS=1 npm test
 node scripts/test-goals-security.mjs
 npm run build
 ```
 
-The build requires the public Firebase variables documented in `.env.example`. The emulator tests accept `GOALS_TEST_AUTH_PORT` and `GOALS_TEST_FIRESTORE_PORT` overrides. The Schedule emulator suite uses the corresponding `SCHEDULE_TEST_AUTH_PORT` and `SCHEDULE_TEST_FIRESTORE_PORT` variables.
+The build requires the public Firebase variables documented in `.env.example`. Use demo public values for local verification. The standalone rules test requires an explicit isolated Firestore port.
 
 ## Baseline source inventory
 

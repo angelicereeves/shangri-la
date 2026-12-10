@@ -1,9 +1,7 @@
 import {
-  runTransaction,
   type DocumentReference,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   goalDocument,
@@ -325,7 +323,7 @@ async function persistGoalChild(
     uid, goalId, "derivationEvidence",
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,
@@ -865,7 +863,7 @@ export async function reorderGoalChildren(
     goalChildDocument(uid, goalId, collectionName, id),
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,

@@ -1,9 +1,7 @@
 import {
-  runTransaction,
   type DocumentReference,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   goalDocument,
@@ -276,7 +274,7 @@ export async function persistGoalProgress(
           uid, goalId, "progressText",
         );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const goal = await readTransactionGoal(
       transaction,
       parentReference,

@@ -1,6 +1,13 @@
 "use client";
 
 import {
+  createGoalOrganizationEntity,
+  updateGoalOrganizationEntity,
+  transitionGoalOrganizationArchival,
+  reorderGoalOrganizationEntities,
+} from "@/services/goalMutationApi";
+
+import {
   useCallback,
   useMemo,
 } from "react";
@@ -13,10 +20,6 @@ import {
 
 import {
   listGoalOrganizationEntities,
-  createGoalOrganizationEntity,
-  updateGoalOrganizationEntity,
-  transitionGoalOrganizationArchival,
-  reorderGoalOrganizationEntities,
   type GoalOrganizationKind,
   type GoalOrganizationEntity,
 } from "@/services/goalOrganizationService";

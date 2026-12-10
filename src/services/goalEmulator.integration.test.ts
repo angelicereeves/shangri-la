@@ -9,7 +9,9 @@ import {
 } from "firebase/auth";
 
 import {
+  doc,
   getDocsFromServer,
+  setDoc,
   terminate,
 } from "firebase/firestore";
 
@@ -45,44 +47,23 @@ import {
 } from "@/features/goals/testing/measurementCompatibilityFixtures";
 
 import {
-  createGoal,
   requireGoal,
   listGoals,
-  updateGoal,
-  transitionGoalLifecycle,
-  transitionGoalArchival,
   GoalConflictError,
 } from "./goalService";
 
 import {
-  createGoalMilestone,
-  mutateGoalMilestone,
-  createGoalAction,
-  mutateGoalAction,
-  updateGoalMilestoneWeighting,
-} from "./goalChildMutationService";
-
-import {
-  createGoalPersonalWriting,
   listGoalPersonalWriting,
-  updateGoalPersonalWriting,
-  transitionGoalPersonalWritingArchival,
 } from "./goalPersonalWritingService";
 import {
-  createGoalOrganizationEntity,
   listGoalOrganizationEntities,
-  reorderGoalOrganizationEntities,
-  transitionGoalOrganizationArchival,
 } from "./goalOrganizationService";
 import {
-  createGoalRecurringDefinition,
   getGoalRecurringDefinition,
   listGoalRecurringDefinitionRevisions,
   listGoalRecurringOccurrences,
-  updateGoalRecurringDefinition,
 } from "./goalRecurringDefinitionService";
 import {
-  generateGoalRecurringOccurrence,
   GoalOccurrenceUnavailableError,
 } from "./goalRecurringOccurrenceService";
 
@@ -98,14 +79,9 @@ import {
   listGoalPlanningRevisions,
 } from "./goalHistoryService";
 
-import {
-  recordGoalProgress,
-  correctGoalProgress,
-  voidGoalProgress,
-  restoreGoalProgress,
-} from "./goalProgressService";
-
 import type { Goal } from "@/types/goals";
+import { goalMutation } from "./goalMutationApi";
+import type { GoalProgressWriteParameters } from "./goalProgressService";
 
 /* =========================================================
    Emulator configuration
@@ -113,6 +89,7 @@ import type { Goal } from "@/types/goals";
 
 const emulator = vi.hoisted(() => ({
   enabled: process.env.GOALS_EMULATOR_TESTS === "1",
+  apiUrl: process.env.GOALS_TEST_API_URL,
   projectId: process.env.GOALS_TEST_PROJECT_ID ?? "demo-shangri-la",
   host: "127.0.0.1",
   authPort: Number(
@@ -122,6 +99,38 @@ const emulator = vi.hoisted(() => ({
     process.env.GOALS_TEST_FIRESTORE_PORT ?? 8085,
   ),
 }));
+
+const createGoal = goalMutation("createGoal", emulator.apiUrl);
+const updateGoal = goalMutation("updateGoal", emulator.apiUrl);
+const transitionGoalLifecycle = goalMutation("transitionGoalLifecycle", emulator.apiUrl);
+const transitionGoalArchival = goalMutation("transitionGoalArchival", emulator.apiUrl);
+const createGoalMilestone = goalMutation("createGoalMilestone", emulator.apiUrl);
+const mutateGoalMilestone = goalMutation("mutateGoalMilestone", emulator.apiUrl);
+const createGoalAction = goalMutation("createGoalAction", emulator.apiUrl);
+const mutateGoalAction = goalMutation("mutateGoalAction", emulator.apiUrl);
+const reorderGoalChildren = goalMutation("reorderGoalChildren", emulator.apiUrl);
+const updateGoalMeasurement = goalMutation("updateGoalMeasurement", emulator.apiUrl);
+const updateGoalMilestoneWeighting = goalMutation("updateGoalMilestoneWeighting", emulator.apiUrl);
+const createGoalPersonalWriting = goalMutation("createGoalPersonalWriting", emulator.apiUrl);
+const updateGoalPersonalWriting = goalMutation("updateGoalPersonalWriting", emulator.apiUrl);
+const transitionGoalPersonalWritingArchival = goalMutation("transitionGoalPersonalWritingArchival", emulator.apiUrl);
+const createGoalOrganizationEntity = goalMutation("createGoalOrganizationEntity", emulator.apiUrl);
+const updateGoalOrganizationEntity = goalMutation("updateGoalOrganizationEntity", emulator.apiUrl);
+const reorderGoalOrganizationEntities = goalMutation("reorderGoalOrganizationEntities", emulator.apiUrl);
+const transitionGoalOrganizationArchival = goalMutation("transitionGoalOrganizationArchival", emulator.apiUrl);
+const createGoalRecurringDefinition = goalMutation("createGoalRecurringDefinition", emulator.apiUrl);
+const updateGoalRecurringDefinition = goalMutation("updateGoalRecurringDefinition", emulator.apiUrl);
+const transitionGoalRecurringDefinitionArchival = goalMutation("transitionGoalRecurringDefinitionArchival", emulator.apiUrl);
+const generateGoalRecurringOccurrence = goalMutation("generateGoalRecurringOccurrence", emulator.apiUrl);
+const persistGoalProgress = goalMutation("persistGoalProgress", emulator.apiUrl);
+const recordGoalProgress = (uid: string, goalId: string, parameters: GoalProgressWriteParameters) =>
+  persistGoalProgress(uid, goalId, "create", parameters);
+const correctGoalProgress = (uid: string, goalId: string, parameters: GoalProgressWriteParameters) =>
+  persistGoalProgress(uid, goalId, "correct", parameters);
+const voidGoalProgress = (uid: string, goalId: string, parameters: GoalProgressWriteParameters) =>
+  persistGoalProgress(uid, goalId, "void", parameters);
+const restoreGoalProgress = (uid: string, goalId: string, parameters: GoalProgressWriteParameters) =>
+  persistGoalProgress(uid, goalId, "restore", parameters);
 
 vi.mock("@/lib/firebase/client", async () => {
   if (!emulator.enabled) {
@@ -186,6 +195,7 @@ describe.skipIf(!emulator.enabled)(
     let today: string;
 
     beforeAll(() => {
+      if (!emulator.apiUrl) throw new Error("Set GOALS_TEST_API_URL to the isolated Next.js Goals mutation endpoint.");
       vi.stubEnv(
         "FIREBASE_AUTH_EMULATOR_HOST",
         `${emulator.host}:${emulator.authPort}`,
@@ -908,6 +918,133 @@ describe.skipIf(!emulator.enabled)(
       const history = await listGoalConfigurationRevisions(uid, goal.id);
       expect(history.map(({ id }) => id)).toEqual([legacy.id, "revision-2"]);
       expect(history.at(-1)?.title).toBe(updated.title);
+    }, 30_000);
+
+    it("rejects malformed saved structure and a forged saved projection before appending history", async () => {
+      const goal = await makeGoal({ measurement: { type: "percentage", startingPercentage: 0 } });
+      const root = adminDb.doc(`users/${uid}/goals/${goal.id}`);
+      const structure = root.collection("structuralRevisions").doc("revision-1");
+      const saved = (await structure.get()).data()!;
+      await structure.update({ milestones: [{ milestoneId: "broken" }] });
+      await expect(updateGoal(uid, goal.id, mutation(goal, { title: "Blocked title" })))
+        .rejects.toThrow();
+      expect((await root.get()).data()?.version).toBe(goal.version);
+
+      await structure.set(saved);
+      await root.update({
+        "measurementProjection.state.currentPercentage": 6500,
+      });
+      await expect(updateGoal(uid, goal.id, mutation(goal, { title: "Blocked title" })))
+        .rejects.toMatchObject({ errorCode: "invalid_persisted_goal_projection" });
+      expect((await root.get()).data()?.version).toBe(goal.version);
+    }, 30_000);
+
+    it("edits measurement and reorders children through the server", async () => {
+      const measurement = {
+        type: "numerical", mode: "increase", unit: "pages",
+        decimalPlaces: 0, baseline: 0, target: 10,
+      };
+      const goal = await makeGoal({ measurement, startImmediately: true });
+      const updated = await updateGoalMeasurement(uid, goal.id, {
+        expectedVersion: goal.version,
+        configuration: { ...measurement, target: 20 },
+        effectiveDateKey: today,
+      });
+      expect(updated.measurementRevision).toBe(goal.measurementRevision + 1);
+      expect(updated.measurement).toMatchObject({ target: 20 });
+
+      const first = await createGoalMilestone(uid, goal.id, childCreation(updated, {
+        goalId: goal.id, title: "First",
+      }));
+      const second = await createGoalMilestone(uid, goal.id, {
+        ...childCreation(first.goal, { goalId: goal.id, title: "Second" }), order: 1,
+      });
+      await reorderGoalChildren(uid, goal.id, {
+        expectedGoalVersion: second.goal.version,
+        kind: "milestone",
+        orderedIds: [second.entity.id, first.entity.id],
+      });
+      expect((await loadGoalChildren(uid, goal.id)).milestones.map(({ title }) => title))
+        .toEqual(["Second", "First"]);
+    }, 30_000);
+
+    it("edits organization data and restores a recurring definition through the server", async () => {
+      const vision = await createGoalOrganizationEntity(uid, "goalVisions", {
+        input: { title: "Initial vision", statement: "Build a routine" }, order: 0,
+      });
+      const edited = await updateGoalOrganizationEntity(uid, "goalVisions", vision.id, {
+        input: { title: "Revised vision" }, expectedVersion: vision.version,
+      });
+      expect(edited.title).toBe("Revised vision");
+      const definition = await createGoalRecurringDefinition(uid, {
+        configuration: { frequency: "weekly", enabled: true, startDateKey: today },
+        template: { title: "Linked goal", associations: { visionIds: [edited.id] } },
+      });
+      const archived = await transitionGoalRecurringDefinitionArchival(uid, definition.id, definition.version, true);
+      expect(archived.archivedAt).toBeDefined();
+      const restored = await transitionGoalRecurringDefinitionArchival(uid, definition.id, archived.version, false);
+      expect(restored.archivedAt).toBeUndefined();
+      expect(restored.template).toEqual(definition.template);
+    }, 30_000);
+
+    it("rejects invalid association targets on create, edit, and recurring definition writes", async () => {
+      const goal = await makeGoal();
+      const draft = { startImmediately: true, title: "Invalid links" };
+      for (const field of ["visionIds", "valueIds", "aspirationIds"] as const) {
+        const associations = { [field]: ["missing-association"] };
+        await expect(makeGoal({ ...draft, associations })).rejects.toThrow(/no longer available/i);
+        await expect(updateGoal(uid, goal.id, mutation(goal, { associations })))
+          .rejects.toThrow(/no longer available/i);
+        await expect(createGoalRecurringDefinition(uid, {
+          configuration: { frequency: "weekly", enabled: true, startDateKey: today },
+          template: { ...draft, associations },
+        })).rejects.toThrow(/no longer available/i);
+      }
+      expect(await listGoals(uid)).toEqual([goal]);
+      expect(await requireGoal(uid, goal.id)).toEqual(goal);
+    }, 30_000);
+
+    it("keeps all 50 references per list when saving through the authenticated route", async () => {
+      const destinations = [
+        ["goalVisions", "visionIds", { title: "Vision", statement: "Build a routine" }],
+        ["goalValues", "valueIds", { name: "Value", meaning: "Keep going" }],
+        ["goalAspirations", "aspirationIds", { title: "Aspiration" }],
+      ] as const;
+      const timestamp = new Date().toISOString();
+      const associations: Record<string, string[]> = {};
+      const batch = adminDb.batch();
+      for (const [collectionName, field, content] of destinations) {
+        associations[field] = Array.from({ length: 50 }, (_, order) => {
+          const entry = adminDb.collection(`users/${uid}/${collectionName}`).doc();
+          batch.set(entry, {
+            ...content, id: entry.id, userId: uid,
+            createdAt: timestamp, updatedAt: timestamp, version: 1, order,
+          });
+          return entry.id;
+        });
+      }
+      await batch.commit();
+      const goal = await makeGoal({ associations });
+      expect(goal.associations).toMatchObject(associations);
+      expect((await requireGoal(uid, goal.id)).associations).toEqual(goal.associations);
+    }, 60_000);
+
+    it("uses verified token identity and rejects direct client writes", async () => {
+      const goal = await makeGoal();
+      const reference = doc(db, "users", uid, "goals", goal.id);
+      await expect(setDoc(reference, { ...goal, title: "Direct write" }))
+        .rejects.toMatchObject({ code: "permission-denied" });
+      const payload = JSON.stringify({
+        action: "createGoal", args: [{ input: { title: "Rejected spoof" }, effectiveDateKey: today, order: 0 }],
+        uid: "another-account",
+      });
+      const response = await fetch(emulator.apiUrl!, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await user!.getIdToken()}` },
+        body: payload,
+      });
+      expect(response.status).toBe(400);
+      expect(await listGoals(uid)).toEqual([goal]);
     }, 30_000);
 
     it("serializes organization creation and reordering against the same collection", async () => {

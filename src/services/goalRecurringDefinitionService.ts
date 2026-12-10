@@ -1,14 +1,10 @@
 import {
-  getDocFromServer,
-  getDocsFromServer,
   limit,
   orderBy,
   query,
-  runTransaction,
   startAfter,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { getDocFromServer, getDocsFromServer, runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   goalRecurringDefinitionsCollection,
@@ -184,7 +180,7 @@ export async function createGoalRecurringDefinition(
       revision.id,
     );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const [existing, existingRevision] =
       await Promise.all([
         transaction.get(reference),

@@ -1,4 +1,4 @@
-import { getDocFromServer } from "firebase/firestore";
+import { getDocFromServer } from "@/lib/firebase/goalStore";
 
 import {
   goalRecurringDefinitionDocument,

@@ -1,19 +1,19 @@
 "use client";
 
+import {
+  createGoalRecurringDefinition,
+  updateGoalRecurringDefinition,
+  transitionGoalRecurringDefinitionArchival,
+  generateGoalRecurringOccurrence,
+} from "@/services/goalMutationApi";
+
 import { useCallback } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
 
 import {
-  createGoalRecurringDefinition,
   listGoalRecurringDefinitions,
-  updateGoalRecurringDefinition,
-  transitionGoalRecurringDefinitionArchival,
 } from "@/services/goalRecurringDefinitionService";
-
-import {
-  generateGoalRecurringOccurrence,
-} from "@/services/goalRecurringOccurrenceService";
 
 import type {
   GoalRecurringDefinition,

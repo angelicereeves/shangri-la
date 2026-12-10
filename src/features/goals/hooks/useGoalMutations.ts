@@ -1,32 +1,29 @@
 "use client";
 
-import { useAuth } from "@/hooks/useAuth";
-
 import {
   updateGoalMeasurement,
-} from "@/services/goalMeasurementEditingService";
-
-import { useRegionalClock } from "@/hooks/useRegionalClock";
-
-import {
   createGoal,
   updateGoal,
   transitionGoalLifecycle,
   transitionGoalArchival,
-} from "@/services/goalService";
-
-import {
   createGoalMilestone,
   mutateGoalMilestone,
   createGoalAction,
   mutateGoalAction,
   reorderGoalChildren,
   updateGoalMilestoneWeighting,
+  persistGoalProgress,
+} from "@/services/goalMutationApi";
+
+import { useAuth } from "@/hooks/useAuth";
+
+import { useRegionalClock } from "@/hooks/useRegionalClock";
+
+import {
   type GoalMilestoneWeightingParameters,
 } from "@/services/goalChildMutationService";
 
 import {
-  persistGoalProgress,
   type GoalProgressWriteType,
 } from "@/services/goalProgressService";
 

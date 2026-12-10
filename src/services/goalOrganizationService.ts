@@ -1,11 +1,9 @@
 import {
   doc,
-  getDocFromServer,
-  getDocsFromServer,
-  runTransaction,
   type Transaction,
   type DocumentReference,
 } from "firebase/firestore";
+import { getDocFromServer, getDocsFromServer, runTransaction } from "@/lib/firebase/goalStore";
 
 import { db } from "@/lib/firebase/client";
 
@@ -413,7 +411,7 @@ export async function updateGoalOrganizationEntity<
     entityId,
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const entity = await readTransactionEntity(
       transaction,
       reference,

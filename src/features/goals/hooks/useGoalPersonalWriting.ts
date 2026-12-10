@@ -1,6 +1,12 @@
 "use client";
 
 import {
+  createGoalPersonalWriting,
+  updateGoalPersonalWriting,
+  transitionGoalPersonalWritingArchival,
+} from "@/services/goalMutationApi";
+
+import {
   useCallback,
   useMemo,
 } from "react";
@@ -11,9 +17,6 @@ import type { Goal } from "@/types/goals";
 
 import {
   listGoalPersonalWriting,
-  createGoalPersonalWriting,
-  updateGoalPersonalWriting,
-  transitionGoalPersonalWritingArchival,
   type GoalPersonalWritingKind,
   type GoalPersonalWritingEntity,
 } from "@/services/goalPersonalWritingService";

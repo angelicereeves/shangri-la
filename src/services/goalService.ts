@@ -1,12 +1,8 @@
 import {
-  getDocFromServer,
-  getDocsFromServer,
-  runTransaction,
   type Transaction,
   type DocumentReference,
 } from "firebase/firestore";
-
-import { db } from "@/lib/firebase/client";
+import { getDocFromServer, getDocsFromServer, runTransaction } from "@/lib/firebase/goalStore";
 
 import {
   validateNewGoalAssociations,
@@ -253,7 +249,7 @@ export async function createGoal(
 
   const timestamp = new Date().toISOString();
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     const input = extension
       ? await extension.prepareInput(transaction)
       : parameters.input;
@@ -429,7 +425,7 @@ export async function runGoalVersionedTransaction<T>(
   operation: (transaction: Transaction) => Promise<T>,
 ): Promise<T> {
   try {
-    return await runTransaction(db, operation);
+    return await runTransaction(operation);
   } catch (error) {
     if (
       typeof error === "object" &&

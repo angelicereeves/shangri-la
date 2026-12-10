@@ -1,4 +1,4 @@
-import { runTransaction } from "firebase/firestore";
+import { runTransaction } from "@/lib/firebase/goalStore";
 
 import type {
   GoalMeasurementChangedEvent,
@@ -11,8 +11,6 @@ import {
 import {
   calculateGoalMeasurementProgress,
 } from "@/features/goals/calculation/goalMeasurementCalculation";
-
-import { db } from "@/lib/firebase/client";
 
 import {
   goalDocument,
@@ -334,7 +332,7 @@ export async function updateGoalMeasurement(
     },
   };
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(async (transaction) => {
     await readTransactionGoal(
       transaction,
       reference,

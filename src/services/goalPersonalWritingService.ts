@@ -1,7 +1,7 @@
 import {
-  getDocsFromServer,
   type Transaction,
 } from "firebase/firestore";
+import { getDocsFromServer } from "@/lib/firebase/goalStore";
 
 import {
   goalDocument,
@@ -114,6 +114,13 @@ export class GoalPersonalWritingNotFoundError extends Error {
   }
 }
 
+export class GoalProgressLinkError extends Error {
+  constructor() {
+    super("Choose an active progress record from this goal.");
+    this.name = "GoalProgressLinkError";
+  }
+}
+
 /* =========================================================
    Shared parent mutation
    ========================================================= */
@@ -160,7 +167,7 @@ async function validateCheckInProgressLink(
   if (!snapshot.exists() || deserializeGoalDocument(
     snapshot, goalProgressRecordSchema, entry.userId, entry.goalId,
   ).status !== "effective") {
-    throw new Error("Choose an active progress record from this goal.");
+    throw new GoalProgressLinkError();
   }
 }
 
