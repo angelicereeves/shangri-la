@@ -163,3 +163,13 @@ Existing user data must be preserved during future migrations.
 
 Comprehensive hardening should be performed before merging
 the Settings feature into the production integration branch.
+
+
+## Settings hardening follow-up
+
+- Preference updates reconcile through committed snapshots. Explicit refresh reads the server, and stale async work is guarded against authentication session replacement. Initial offline bootstrap, listener recovery, and two-tab and reconnection behavior still need end-to-end coverage. The bootstrap path can display cached values before the committed listener resolves.
+- Firestore checks cover owner-only preferences, independent field changes, malformed nested privacy and notification updates, and legacy Library preference retention. Deploy the application and preference rules together. The rules accept unchanged legacy maps on unrelated writes.
+- Appearance regressions cover token contrast for all 16 palettes, including Golden Light. Chrome covered Emerald Light and Dark, saved Dark across reload, and previewed Midnight Dark. Verify System changes, reduced motion, initial paint, full keyboard flow, cross-module layouts and persistence across sign-out in a separate browser pass.
+- Schedule activity create, edit and duplication guard retired Library links while historical records remain readable. Full Schedule document writes still need a historical comparison at the persistence boundary. An authenticated owner can submit new retired references through a full template payload or direct Firestore writes. Such a reference points to an unavailable feature and remains within that account. Schedule rules cannot iterate arbitrary nested activity lists, so a complete guard needs an authoritative write boundary or a data model that supports per-activity validation.
+- Export checks cover authentication, ownership, request size, cancellation, category validation and response headers. Production mail delivery, revoked and expired credentials, account changes in a live browser, and browser attachment download still need coverage. Export remains read-only and Goals export remains deferred.
+- Account deletion, profile photos, notification delivery, translations, onboarding appearance selection and new wellness or module functionality stay deferred per product scope.

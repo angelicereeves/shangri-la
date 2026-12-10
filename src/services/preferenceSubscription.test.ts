@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   onSnapshot: vi.fn(),
   unsubscribe: vi.fn(),
   getDoc: vi.fn(),
+  getDocFromServer: vi.fn(),
   updateDoc: vi.fn(),
   serverTimestamp: vi.fn(),
   userPreferencesDocument: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("firebase/firestore", () => ({
   onSnapshot: mocks.onSnapshot,
   getDoc: mocks.getDoc,
+  getDocFromServer: mocks.getDocFromServer,
   updateDoc: mocks.updateDoc,
   serverTimestamp: mocks.serverTimestamp,
   Timestamp: class {},
@@ -28,6 +30,7 @@ vi.mock("@/lib/firebase/references", () => ({
 }));
 
 import {
+  getCommittedUserPreferences,
   subscribeToUserPreferences,
 } from "@/services/preferencesService";
 
@@ -378,5 +381,24 @@ describe("Real-time preference subscriptions", () => {
     expect(
       subscription.onError
     ).not.toHaveBeenCalled();
+  });
+});
+
+describe("committed preference refresh", () => {
+  it.each([{ cached: true }, { pending: true }])(
+    "rejects a non-authoritative snapshot with metadata %o",
+    async (options) => {
+      mocks.getDocFromServer.mockResolvedValue(createSnapshot(createPreferences(), options));
+      await expect(getCommittedUserPreferences(uid)).rejects.toThrow("Committed preferences");
+      expect(mocks.getDoc).not.toHaveBeenCalled();
+    }
+  );
+
+  it("returns committed preferences from the server", async () => {
+    mocks.getDocFromServer.mockResolvedValue(createSnapshot());
+    await expect(getCommittedUserPreferences(uid)).resolves.toMatchObject({
+      appearance: { theme: "emerald" },
+    });
+    expect(mocks.getDocFromServer).toHaveBeenCalledWith(documentReference);
   });
 });

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import type { ReactNode } from "react";
+import type { User } from "firebase/auth";
 
 import {
   DEFAULT_THEME,
@@ -53,7 +54,7 @@ interface ThemeProviderProps {
 }
 
 interface ThemePreview {
-  uid: string;
+  user: User;
   themeId: ThemeId;
 }
 
@@ -132,7 +133,7 @@ export function ThemeProvider({
     : DEFAULT_THEME;
 
   const previewThemeId =
-    user && preview?.uid === user.uid
+    user && preview?.user === user
       ? preview.themeId
       : null;
 
@@ -211,7 +212,7 @@ export function ThemeProvider({
       }
 
       setPreview({
-        uid: user.uid,
+        user,
         themeId,
       });
     },
@@ -255,26 +256,28 @@ export function ThemeProvider({
       setSaving(true);
 
       setPreview({
-        uid,
+        user,
         themeId,
       });
 
       try {
         await updateUserTheme(uid, themeId);
 
-        if (auth.currentUser?.uid === uid) {
-          await refreshPreferences();
+        if (auth.currentUser === user) {
+          await refreshPreferences().catch(() => {
+            // The committed snapshot listener still applies an acknowledged write.
+          });
         }
 
         setPreview((current) =>
-          current?.uid === uid &&
+          current?.user === user &&
           current.themeId === themeId
             ? null
             : current
         );
       } catch (error) {
         setPreview((current) =>
-          current?.uid === uid &&
+          current?.user === user &&
           current.themeId === themeId
             ? null
             : current
@@ -322,8 +325,10 @@ export function ThemeProvider({
           reducedMotion: enabled,
         });
 
-        if (auth.currentUser?.uid === uid) {
-          await refreshPreferences();
+        if (auth.currentUser === user) {
+          await refreshPreferences().catch(() => {
+            // The committed snapshot listener still applies an acknowledged write.
+          });
         }
       } finally {
         activeSave.current = false;
@@ -378,8 +383,10 @@ export function ThemeProvider({
           mode,
         });
 
-        if (auth.currentUser?.uid === uid) {
-          await refreshPreferences();
+        if (auth.currentUser === user) {
+          await refreshPreferences().catch(() => {
+            // The committed snapshot listener still applies an acknowledged write.
+          });
         }
       } finally {
         activeSave.current = false;

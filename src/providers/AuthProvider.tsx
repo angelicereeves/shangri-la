@@ -45,6 +45,7 @@ import type {
 
 import {
   getUserPreferences,
+  getCommittedUserPreferences,
   subscribeToUserPreferences,
 } from "@/services/preferencesService";
 
@@ -126,6 +127,10 @@ export function AuthProvider({
         getUserPreferences(currentUser.uid),
       ]);
 
+      if (version !== sessionVersion.current || auth.currentUser !== currentUser) {
+        return;
+      }
+
       let resolvedProfile = userProfile;
       let resolvedPreferences = userPreferences;
 
@@ -149,7 +154,7 @@ export function AuthProvider({
       // the current user's session.
       if (
         version !== sessionVersion.current ||
-        auth.currentUser?.uid !== currentUser.uid
+        auth.currentUser !== currentUser
       ) {
         return;
       }
@@ -258,8 +263,7 @@ export function AuthProvider({
         } catch (authError) {
           if (
             mounted &&
-            auth.currentUser?.uid ===
-              currentUser?.uid
+            auth.currentUser === currentUser
           ) {
             setError(
               getAuthErrorMessage(authError)
@@ -269,8 +273,7 @@ export function AuthProvider({
           if (
             mounted &&
             !activeOperation.current &&
-            auth.currentUser?.uid ===
-              currentUser?.uid
+            auth.currentUser === currentUser
           ) {
             setLoading(false);
             setInitializing(false);
@@ -306,10 +309,8 @@ export function AuthProvider({
   // REAL-TIME USER PREFERENCES
   // ========================================
 
-  const preferenceUid = user?.uid;
-
   useEffect(() => {
-    if (!preferenceUid) {
+    if (!user) {
       return;
     }
 
@@ -319,10 +320,10 @@ export function AuthProvider({
     const isCurrentSession = () =>
       active &&
       version === sessionVersion.current &&
-      auth.currentUser?.uid === preferenceUid;
+      auth.currentUser === user;
 
     const unsubscribe = subscribeToUserPreferences(
-      preferenceUid,
+      user.uid,
       (updatedPreferences) => {
         if (!isCurrentSession()) {
           return;
@@ -348,7 +349,7 @@ export function AuthProvider({
       active = false;
       unsubscribe();
     };
-  }, [preferenceUid]);
+  }, [user]);
 
   // ========================================
   // REGISTER
@@ -629,7 +630,7 @@ export function AuthProvider({
 
       if (
         version === sessionVersion.current &&
-        auth.currentUser?.uid === currentUser.uid
+        auth.currentUser === currentUser
       ) {
         setProfile(updatedProfile);
       }
@@ -645,7 +646,7 @@ export function AuthProvider({
     async (updates: EditableProfilePatch) => {
       const currentUser = auth.currentUser;
 
-      if (!currentUser || user?.uid !== currentUser.uid) {
+      if (!currentUser || user !== currentUser) {
         throw new Error(
           "You must be signed in to edit your profile."
         );
@@ -671,7 +672,7 @@ export function AuthProvider({
 
       const isCurrentSession = () =>
         version === sessionVersion.current &&
-        auth.currentUser?.uid === uid;
+        auth.currentUser === currentUser;
 
       try {
         await updateEditableProfile(uid, updates);
@@ -720,13 +721,13 @@ export function AuthProvider({
         ++preferenceRefreshVersion.current;
 
       const updatedPreferences =
-        await getUserPreferences(currentUser.uid);
+        await getCommittedUserPreferences(currentUser.uid);
 
       if (
         version === sessionVersion.current &&
         revision === preferenceRevision.current &&
         refreshVersion === preferenceRefreshVersion.current &&
-        auth.currentUser?.uid === currentUser.uid
+        auth.currentUser === currentUser
       ) {
         if (!updatedPreferences) {
           throw new Error(

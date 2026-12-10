@@ -1,5 +1,6 @@
 import {
   getDoc,
+  getDocFromServer,
   updateDoc,
   serverTimestamp,
   onSnapshot,
@@ -69,6 +70,21 @@ export async function getUserPreferences(
   return parsePreferenceDocument(
     snapshot.data({ serverTimestamps: "estimate" })
   );
+}
+
+/**
+ * Refresh from Firestore without adopting a local pending write.
+ */
+export async function getCommittedUserPreferences(
+  uid: string
+): Promise<UserPreferences | null> {
+  const snapshot = await getDocFromServer(userPreferencesDocument(uid));
+
+  if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) {
+    throw new Error("Committed preferences are unavailable. Try again after reconnecting.");
+  }
+
+  return snapshot.exists() ? parsePreferenceDocument(snapshot.data()) : null;
 }
 
 /**

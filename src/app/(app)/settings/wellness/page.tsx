@@ -49,8 +49,6 @@ function WellnessEditor({
   wellness: WellnessPreferences;
   imperial: boolean;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const mutation = useSettingsMutation();
 
   const [hydrationDraft, setHydrationDraft] =
@@ -124,7 +122,6 @@ function WellnessEditor({
           result.data
         );
 
-        await refreshPreferences();
       },
       {
         successMessage:

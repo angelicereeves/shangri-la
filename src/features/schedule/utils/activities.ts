@@ -143,6 +143,18 @@ export function updateScheduleActivity(
   const validatedChanges =
     updateScheduleActivitySchema.parse(changes);
 
+  if (validatedChanges.link?.feature === "library") {
+    const { feature, entityType, entityId, autoComplete } = validatedChanges.link;
+    if (
+      activity.link?.feature !== feature ||
+      activity.link.entityType !== entityType ||
+      activity.link.entityId !== entityId ||
+      activity.link.autoComplete !== autoComplete
+    ) {
+      throw new Error("Library is no longer available for new links.");
+    }
+  }
+
   const updatedActivity: ScheduleActivity = {
     ...activity,
     ...validatedChanges,
@@ -184,6 +196,10 @@ export function duplicateScheduleActivity(
     createdAt: now,
     updatedAt: now,
   };
+
+  if (duplicate.link?.feature === "library") {
+    delete duplicate.link;
+  }
 
   return prepareFirestoreData(
     scheduleActivitySchema.parse(duplicate)

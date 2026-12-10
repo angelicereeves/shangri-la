@@ -87,7 +87,8 @@ function registerDocument(
 async function exportCollection(
   userReference: DocumentReference,
   collectionName: string,
-  budget: ExportBudget
+  budget: ExportBudget,
+  signal?: AbortSignal
 ): Promise<ExportedCollection> {
   const collection =
     userReference.collection(collectionName);
@@ -99,6 +100,7 @@ async function exportCollection(
     | undefined;
 
   while (true) {
+    signal?.throwIfAborted();
     let query = collection
       .orderBy(FieldPath.documentId())
       .limit(DATA_EXPORT_LIMITS.PAGE_SIZE);
@@ -108,6 +110,7 @@ async function exportCollection(
     }
 
     const snapshot = await query.get();
+    signal?.throwIfAborted();
 
     if (snapshot.empty) {
       break;
@@ -156,7 +159,8 @@ async function exportCollection(
 
 export async function exportUserData(
   uid: string,
-  input: unknown
+  input: unknown,
+  signal?: AbortSignal
 ): Promise<UserDataExport> {
   if (
     typeof uid !== "string" ||
@@ -193,8 +197,10 @@ export async function exportUserData(
     .collection(COLLECTIONS.USERS)
     .doc(uid);
 
+  signal?.throwIfAborted();
   const profileSnapshot =
     await userReference.get();
+  signal?.throwIfAborted();
 
   if (
     !profileSnapshot.exists ||
@@ -235,7 +241,8 @@ export async function exportUserData(
       const collection = await exportCollection(
         userReference,
         collectionName,
-        budget
+        budget,
+        signal
       );
 
       collections.push(collection);

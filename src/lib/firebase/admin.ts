@@ -2,7 +2,6 @@ import "server-only";
 
 import {
   applicationDefault,
-  getApp,
   getApps,
   initializeApp,
 } from "firebase-admin/app";
@@ -10,11 +9,15 @@ import {
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
-function initializeFirebaseAdmin() {
-  if (getApps().length > 0) {
-    return getApp();
+function getExistingAdminApp(projectId: string) {
+  const app = getApps().find((candidate) => candidate.name === "[DEFAULT]");
+  if (app && app.options.projectId !== projectId) {
+    throw new Error("The existing Firebase Admin app is configured for another project.");
   }
+  return app;
+}
 
+function initializeFirebaseAdmin() {
   const clientEmulatorModeRequested =
     process.env.NODE_ENV === "development" &&
     process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
@@ -99,7 +102,7 @@ function initializeFirebaseAdmin() {
       }
     }
 
-    return initializeApp({
+    return getExistingAdminApp(projectId) ?? initializeApp({
       projectId,
     });
   }
@@ -112,7 +115,7 @@ function initializeFirebaseAdmin() {
     );
   }
 
-  return initializeApp({
+  return getExistingAdminApp(projectId) ?? initializeApp({
     credential: applicationDefault(),
     projectId,
   });

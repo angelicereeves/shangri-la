@@ -4,6 +4,12 @@ import { FEATURE_IDS } from "@/types/features";
 import { createDefaultPreferences } from "@/config/defaultPreferences";
 import { featurePreferencesSchema } from "@/lib/validation/preferences";
 import { scheduleActivityLinkSchema } from "@/lib/validation/schedule";
+import { createTestScheduleActivity } from "@/features/schedule/testing/fixtures";
+import {
+  createScheduleActivity,
+  duplicateScheduleActivity,
+  updateScheduleActivity,
+} from "@/features/schedule/utils/activities";
 import { ROUTES } from "@/config/routes";
 
 describe("Library module removal", () => {
@@ -116,6 +122,33 @@ describe("Library module removal", () => {
 
     expect(scheduleActivityLinkSchema.parse(link))
       .toEqual(link);
+  });
+
+  it("preserves existing links during edits and excludes them from new activities", () => {
+    const activity = createTestScheduleActivity({
+      link: { feature: "library", entityType: "resource", entityId: "historical-resource", autoComplete: false },
+    });
+    const input = {
+      title: activity.title,
+      category: activity.category,
+      color: activity.color,
+      icon: activity.icon,
+      timing: activity.timing,
+      priority: activity.priority,
+      optional: activity.optional,
+      sortOrder: activity.sortOrder,
+      link: activity.link,
+    };
+
+    expect(() => createScheduleActivity(input)).toThrow("Library is no longer available");
+    expect(() =>
+      updateScheduleActivity(activity, {
+        link: { feature: "library", entityType: "resource", entityId: "another-resource", autoComplete: false },
+      })
+    ).toThrow("Library is no longer available");
+    expect(updateScheduleActivity(activity, { title: "Edited", link: activity.link }).link)
+      .toEqual(activity.link);
+    expect(duplicateScheduleActivity(activity).link).toBeUndefined();
   });
 
   it("continues accepting active Schedule feature links", () => {
