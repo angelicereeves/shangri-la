@@ -73,7 +73,7 @@ export default function GoalsNavigation({
             onClick={() => onChange(id)}
             className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
               active
-                ? "bg-primary text-white shadow-sm"
+                ? "bg-primary text-on-primary shadow-sm"
                 : "text-muted hover:bg-primary/10 hover:text-primary"
             }`}
           >

@@ -91,7 +91,7 @@ export default function GoalsOverview({
             type="button"
             disabled={!onCreate || busy}
             onClick={onCreate}
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             Create your first goal

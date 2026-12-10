@@ -180,7 +180,7 @@ export default function GoalsManage({
           type="button"
           disabled={busy || !onCreate}
           onClick={onCreate}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           New goal
@@ -289,7 +289,7 @@ export default function GoalsManage({
               }
               className={`rounded-full px-4 py-2 text-xs font-medium ${
                 filters.archive === value
-                  ? "bg-primary text-white"
+                  ? "bg-primary text-on-primary"
                   : "border border-primary/15 text-muted"
               }`}
             >

@@ -3,6 +3,10 @@
 import {
   Palette,
   Sparkles,
+  Sun,
+  Moon,
+  Monitor,
+  Check,
 } from "lucide-react";
 
 import ThemeSelector from "../../../../ui/ThemeSelector";
@@ -13,6 +17,33 @@ import { getTheme } from "@/config/themes";
 
 import type { ThemeId } from "@/config/themes";
 
+import type { AppearanceMode } from "@/types/user";
+
+import { useTheme } from "@/hooks/useTheme";
+import type { HexColor } from "@/lib/appearance/accentColor";
+import { MidnightAccentPicker } from "@/components/appearance/MidnightAccentPicker";
+
+const modeOptions = [
+  {
+    id: "light",
+    name: "Light",
+    description: "Bright and refreshing.",
+    icon: Sun,
+  },
+  {
+    id: "dark",
+    name: "Dark",
+    description: "Calm and comfortable.",
+    icon: Moon,
+  },
+  {
+    id: "system",
+    name: "System",
+    description: "Follow your device.",
+    icon: Monitor,
+  },
+] as const;
+
 import type {
   OnboardingStepProps,
 } from "./types";
@@ -20,14 +51,27 @@ import type {
 interface ThemeStepProps
   extends OnboardingStepProps {
   onThemeSelect: (themeId: ThemeId) => void;
+  onModeSelect: (mode: AppearanceMode) => void;
+  onAccentSelect: (color: HexColor | null) => void;
 }
 
 export default function ThemeStep({
   data,
   onThemeSelect,
+  onModeSelect,
+  onAccentSelect,
   disabled = false,
 }: ThemeStepProps) {
   const selectedTheme = getTheme(data.theme);
+
+  const {
+    appearanceMode,
+    midnightAccent,
+    resolvedAppearanceMode,
+  } = useTheme();
+
+  const selectedMode =
+    data.appearanceMode ?? appearanceMode;
 
   return (
     <div>
@@ -39,11 +83,110 @@ export default function ThemeStep({
         optional
       />
 
+      <section
+        className="mb-8"
+        aria-labelledby="onboarding-mode-heading"
+      >
+        <h2
+          id="onboarding-mode-heading"
+          className="text-xl"
+        >
+          Set the mood.
+        </h2>
+
+        <p className="mt-2 text-sm leading-6 text-muted">
+          Choose how light or dark your sanctuary feels.
+          Every theme works with every appearance mode.
+        </p>
+
+        <div
+          role="group"
+          aria-label="Appearance mode"
+          className="mt-4 grid gap-3 sm:grid-cols-3"
+        >
+          {modeOptions.map((option) => {
+            const Icon = option.icon;
+            const selected = selectedMode === option.id;
+
+            return (
+              <button
+                key={option.id}
+                type="button"
+                disabled={disabled}
+                aria-pressed={selected}
+                onClick={() => onModeSelect(option.id)}
+                className={
+                  "relative flex min-w-0 flex-col items-start gap-3 " +
+                  "rounded-2xl border-2 p-4 text-left transition-colors " +
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 " +
+                  "focus-visible:outline-primary disabled:opacity-60 " +
+                  (selected
+                    ? "border-primary bg-primary-light"
+                    : "border-border bg-surface hover:border-primary/40")
+                }
+              >
+                <Icon
+                  size={24}
+                  className="text-primary"
+                  aria-hidden="true"
+                />
+
+                <span className="font-semibold">
+                  {option.name}
+                </span>
+
+                <span className="text-xs leading-5 text-muted">
+                  {option.description}
+                </span>
+
+                {selected && (
+                  <Check
+                    size={18}
+                    className="absolute right-4 top-4 text-primary"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <p
+          aria-live="polite"
+          className="mt-3 text-xs text-muted"
+        >
+          Currently previewing:{" "}
+          <span className="font-semibold capitalize text-foreground">
+            {resolvedAppearanceMode}
+          </span>
+          {selectedMode === "system" && " — following your device"}
+        </p>
+      </section>
+
+      <h2 className="mb-4 text-xl">
+        Choose your paradise.
+      </h2>
+
       <ThemeSelector
         selectedTheme={data.theme}
         onSelect={onThemeSelect}
         disabled={disabled}
       />
+
+      {data.theme === "midnight" && (
+        <div className="mt-7">
+          <MidnightAccentPicker
+            value={
+              data.midnightAccent === undefined
+                ? midnightAccent
+                : data.midnightAccent
+            }
+            mode={resolvedAppearanceMode}
+            onChange={onAccentSelect}
+            disabled={disabled}
+          />
+        </div>
+      )}
 
       <div
         className="
@@ -56,8 +199,8 @@ export default function ThemeStep({
           className="
             flex size-11 shrink-0
             items-center justify-center
-            rounded-xl bg-primary-dark
-            text-white
+            rounded-xl bg-primary
+            text-on-primary
           "
         >
           <Sparkles
@@ -72,9 +215,10 @@ export default function ThemeStep({
           </p>
 
           <p className="mt-1 text-xs leading-5 text-muted">
-            Your current selection. You can
-            change your appearance whenever
-            you like in Settings.
+            Your current selection is a live preview.
+            Your appearance preferences will be applied
+            when you complete onboarding. You can change
+            them anytime in Settings.
           </p>
         </div>
       </div>

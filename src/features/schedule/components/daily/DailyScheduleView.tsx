@@ -310,7 +310,7 @@ function OperationConfirmation({
           onClick={() => {
             void onContinue();
           }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary hover:opacity-90 disabled:opacity-50"
         >
           {submitting ? (
             <>

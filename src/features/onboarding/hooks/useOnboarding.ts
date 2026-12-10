@@ -43,6 +43,9 @@ import type {
   ThemeId,
 } from "@/config/themes";
 
+import type { AppearanceMode } from "@/types/user";
+import type { HexColor } from "@/lib/appearance/accentColor";
+
 function onboardingErrorMessage(error: unknown): string {
   return error instanceof OnboardingConflictError
     ? error.message
@@ -60,7 +63,7 @@ export function useOnboarding() {
   } = useAuth();
 
   const {
-    previewTheme,
+    previewAppearance,
     cancelPreview,
   } = useTheme();
 
@@ -191,8 +194,10 @@ export function useOnboarding() {
           return;
         }
 
-        previewTheme(
-          restoredProgress.data.theme
+        previewAppearance(
+          restoredProgress.data.theme,
+          restoredProgress.data.appearanceMode,
+          restoredProgress.data.midnightAccent
         );
       } catch (loadError) {
         if (isCurrentSession(session)) {
@@ -217,7 +222,7 @@ export function useOnboarding() {
     uid,
     retryCount,
     isCurrentSession,
-    previewTheme,
+    previewAppearance,
     cancelPreview,
     refreshProfile,
     refreshPreferences,
@@ -284,13 +289,63 @@ export function useOnboarding() {
         return;
       }
 
-      previewTheme(themeId);
+      if (!progress) {
+        return;
+      }
+
+      previewAppearance(
+        themeId,
+        progress.data.appearanceMode,
+        progress.data.midnightAccent
+      );
 
       updateData({
         theme: themeId,
       });
     },
-    [previewTheme, updateData]
+    [previewAppearance, progress, updateData]
+  );
+
+  const selectAppearanceMode = useCallback(
+    (mode: AppearanceMode) => {
+      if (activeOperation.current || !progress) {
+        return;
+      }
+
+      previewAppearance(
+        progress.data.theme,
+        mode,
+        progress.data.midnightAccent
+      );
+
+      updateData({
+        appearanceMode: mode,
+      });
+    },
+    [previewAppearance, progress, updateData]
+  );
+
+  const selectMidnightAccent = useCallback(
+    (color: HexColor | null) => {
+      if (
+        activeOperation.current ||
+        !progress ||
+        progress.data.theme !== "midnight"
+      ) {
+        return;
+      }
+
+      previewAppearance(
+        progress.data.theme,
+        progress.data.appearanceMode,
+        color
+      );
+
+      updateData({
+        midnightAccent: color,
+      });
+    },
+    [previewAppearance, progress, updateData]
   );
 
   // ========================================
@@ -453,7 +508,11 @@ export function useOnboarding() {
       lastSavedProgress.current =
         updatedProgress;
 
-      previewTheme(validData.theme);
+      previewAppearance(
+        validData.theme,
+        validData.appearanceMode,
+        validData.midnightAccent
+      );
 
       setDirection(-1);
       setProgress(updatedProgress);
@@ -474,7 +533,7 @@ export function useOnboarding() {
   }, [
     uid,
     progress,
-    previewTheme,
+    previewAppearance,
     isCurrentSession,
   ]);
 
@@ -716,6 +775,10 @@ export function useOnboarding() {
     updateData,
 
     selectTheme,
+
+    selectAppearanceMode,
+
+    selectMidnightAccent,
 
     goNext,
 

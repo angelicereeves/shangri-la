@@ -220,7 +220,7 @@ function OrganizationCollection({
               Boolean(editor || archiveTarget)
             }
             onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             New {presentation.singular}
@@ -281,7 +281,7 @@ function OrganizationCollection({
               type="button"
               disabled={!canManage}
               onClick={() => void confirmArchive()}
-              className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-50"
             >
               {busy ? "Archiving..." : "Archive"}
             </button>
@@ -334,7 +334,7 @@ function OrganizationCollection({
               onClick={() => setShowArchived(archived)}
               className={`rounded-full px-4 py-2 text-xs font-medium ${
                 showArchived === archived
-                  ? "bg-primary text-white"
+                  ? "bg-primary text-on-primary"
                   : "border border-primary/15 text-muted"
               }`}
             >
@@ -483,7 +483,7 @@ export default function GoalOrganizationWorkspace() {
             onClick={() => setKind(item)}
             className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-medium transition-colors disabled:opacity-60 ${
               kind === item
-                ? "bg-primary text-white shadow-sm"
+                ? "bg-primary text-on-primary shadow-sm"
                 : "text-muted hover:bg-primary/10 hover:text-primary"
             }`}
           >

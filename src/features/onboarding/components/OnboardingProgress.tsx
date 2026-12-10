@@ -100,7 +100,7 @@ export default function OnboardingProgress({
 
                     ${
                       isCurrent
-                        ? "border-accent bg-accent text-slate-950"
+                        ? "border-accent bg-accent text-on-accent"
                         : isCompleted
                           ? "border-white/20 bg-white/20 text-white"
                           : "border-white/15 text-white/45"

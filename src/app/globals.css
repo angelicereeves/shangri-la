@@ -49,6 +49,8 @@
 ======================================== */
 
 :root {
+  --on-primary: #ffffff;
+  --on-accent: #121212;
   --button-primary-foreground: #ffffff;
   --button-primary-hover-foreground: #ffffff;
   --badge-foreground: var(--primary-dark);
@@ -82,6 +84,8 @@
   --shadow-floating: 0 16px 60px rgb(0 0 0 / 0.48);
   --shadow-mobile-nav: 0 -8px 30px rgb(0 0 0 / 0.3);
 
+  --on-primary: #121212;
+  --on-accent: #121212;
   --button-primary-hover-foreground: #121212;
   --badge-foreground: var(--primary);
   --text-gradient: linear-gradient(
@@ -112,6 +116,8 @@
 
   --color-secondary: var(--secondary);
   --color-accent: var(--accent);
+  --color-on-primary: var(--on-primary);
+  --color-on-accent: var(--on-accent);
 
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -211,7 +217,7 @@ button:disabled {
 
   border-radius: 12px;
   background: var(--primary-dark);
-  color: white;
+  color: var(--button-primary-foreground);
 }
 
 .skip-link:focus {

@@ -29,6 +29,8 @@ import {
 import { ROUTES } from "@/config/routes";
 
 import type { AppearanceMode } from "@/types/user";
+import type { HexColor } from "@/lib/appearance/accentColor";
+import { MidnightAccentPicker } from "@/components/appearance/MidnightAccentPicker";
 
 const appearanceModeOptions = [
   {
@@ -61,14 +63,17 @@ export default function AppearanceSettingsPage() {
     activeTheme,
     activeThemeId,
     savedThemeId,
+    savedMidnightAccent,
+    midnightAccent,
     isPreviewing,
     appearanceMode,
     resolvedAppearanceMode,
     reducedMotion,
     saving,
     previewTheme,
+    previewMidnightAccent,
     cancelPreview,
-    saveTheme,
+    saveAppearance,
     saveAppearanceMode,
     saveReducedMotion,
   } = useTheme();
@@ -82,7 +87,9 @@ export default function AppearanceSettingsPage() {
   const [savingMode, setSavingMode] =
     useState<AppearanceMode | null>(null);
 
-  const hasChanges = activeThemeId !== savedThemeId;
+  const hasChanges =
+    activeThemeId !== savedThemeId ||
+    midnightAccent !== savedMidnightAccent;
 
   const busy =
     saving || savingMotion || savingMode !== null;
@@ -104,17 +111,34 @@ export default function AppearanceSettingsPage() {
     previewTheme(themeId);
   }
 
+  function handleAccentSelect(color: HexColor | null) {
+    if (busy) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    previewMidnightAccent(color);
+  }
+
   async function handleSaveTheme() {
+    if (busy || !hasChanges) {
+      return;
+    }
+
     setError(null);
     setSuccess(null);
 
     try {
-      await saveTheme(activeThemeId);
+      await saveAppearance(
+        activeThemeId,
+        midnightAccent
+      );
 
       setSuccess("Your appearance has been saved.");
     } catch {
       setError(
-        "We could not save your theme. Please try again."
+        "We could not save your appearance. Please try again."
       );
     }
   }
@@ -655,7 +679,19 @@ export default function AppearanceSettingsPage() {
           })}
         </div>
 
-        {/* Theme actions */}
+        {activeThemeId === "midnight" && (
+          <div className="mt-8">
+            <MidnightAccentPicker
+              key={String(isPreviewing)}
+              value={midnightAccent}
+              mode={resolvedAppearanceMode}
+              onChange={handleAccentSelect}
+              disabled={busy}
+            />
+          </div>
+        )}
+
+       {/* Theme actions */}
 
         <div
           className="
@@ -671,7 +707,7 @@ export default function AppearanceSettingsPage() {
               </p>
             ) : (
               <p className="text-sm text-muted">
-                Your selected theme is saved.
+                Your appearance preferences are saved.
               </p>
             )}
           </div>

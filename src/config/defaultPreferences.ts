@@ -22,6 +22,7 @@ export function createDefaultPreferences():
   return {
     appearance: {
       theme: DEFAULT_THEME,
+      midnightAccent: null,
       mode: "light",
       reducedMotion: false,
     },

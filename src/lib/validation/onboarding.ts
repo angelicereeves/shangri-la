@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { midnightAccentSchema } from "./preferences";
+
 import {
   isValidTheme,
   type ThemeId,
@@ -107,6 +109,9 @@ export const onboardingDataSchema = z.object({
     isValidTheme,
     "Please select a valid theme."
   ),
+
+  appearanceMode: z.enum(["light", "dark", "system"]).optional(),
+  midnightAccent: midnightAccentSchema,
 
   intentions: z
     .array(intentionSchema)

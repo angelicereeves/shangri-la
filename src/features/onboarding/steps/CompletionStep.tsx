@@ -25,6 +25,12 @@ import {
 
 import OnboardingStepHeader from "../components/OnboardingStepHeader";
 
+import { useTheme } from "@/hooks/useTheme";
+
+import {
+  MIDNIGHT_ACCENT_PRESETS,
+} from "@/lib/appearance/accentColor";
+
 import type {
   OnboardingStepProps,
 } from "./types";
@@ -70,6 +76,18 @@ export default function CompletionStep({
   data,
 }: OnboardingStepProps) {
   const theme = getTheme(data.theme);
+
+  const { midnightAccent } = useTheme();
+
+  const selectedAccent =
+    data.midnightAccent === undefined
+      ? midnightAccent
+      : data.midnightAccent;
+
+  const accentName =
+    MIDNIGHT_ACCENT_PRESETS.find(
+      (preset) => preset.color === selectedAccent
+    )?.name ?? "Custom color";
 
   const selectedIntentions =
     intentions.filter((intention) =>
@@ -170,6 +188,31 @@ export default function CompletionStep({
             <h3 className="mt-2 text-lg">
               {theme.name}
             </h3>
+
+            <p className="mt-2 text-sm capitalize text-muted">
+              {data.appearanceMode
+                ? data.appearanceMode + " appearance"
+                : "Keep existing appearance mode"}
+            </p>
+
+            {data.theme === "midnight" && (
+              <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+                <span
+                  aria-hidden="true"
+                  className="size-5 shrink-0 rounded-full border border-border"
+                  style={{
+                    backgroundColor:
+                      selectedAccent ?? "#71717A",
+                  }}
+                />
+
+                <span>
+                  {selectedAccent === null
+                    ? "Original monochrome"
+                    : accentName + " accent · " + selectedAccent}
+                </span>
+              </div>
+            )}
 
             <div
               aria-hidden="true"
@@ -299,7 +342,7 @@ export default function CompletionStep({
               (intention) => (
                 <span
                   key={intention.id}
-                  className="rounded-full border border-primary/15 bg-primary-light px-4 py-2 text-xs font-medium text-primary-dark"
+                  className="rounded-full border border-primary/15 bg-primary-light px-4 py-2 text-xs font-medium text-foreground"
                 >
                   {intention.title}
                 </span>

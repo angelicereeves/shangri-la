@@ -236,7 +236,7 @@ export default function GoalOrganizationEditor({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary disabled:opacity-50"
         >
           {saving ? (
             <LoaderCircle className="h-4 w-4 animate-spin" />

@@ -109,7 +109,7 @@ export default function IntentionsStep({
         <div className="flex items-center gap-3">
           <span
             aria-live="polite"
-            className="rounded-full bg-primary-light px-4 py-2 text-xs font-semibold text-primary-dark"
+            className="rounded-full bg-primary-light px-4 py-2 text-xs font-semibold text-foreground"
           >
             {data.intentions.length} selected
           </span>

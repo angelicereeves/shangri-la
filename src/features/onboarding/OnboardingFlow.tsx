@@ -66,6 +66,8 @@ export default function OnboardingFlow() {
     retry,
     updateData,
     selectTheme,
+    selectAppearanceMode,
+    selectMidnightAccent,
     goNext,
     goBack,
     skipStep,
@@ -191,6 +193,8 @@ export default function OnboardingFlow() {
         <ThemeStep
           {...stepProps}
           onThemeSelect={selectTheme}
+          onModeSelect={selectAppearanceMode}
+          onAccentSelect={selectMidnightAccent}
         />
       );
       break;

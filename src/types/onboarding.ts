@@ -1,4 +1,5 @@
 import type { ThemeId } from "@/config/themes";
+import type { AppearanceMode } from "./user";
 
 import type {
   ISODateTime,
@@ -134,6 +135,9 @@ export interface OnboardingData {
   firstName: string;
 
   theme: ThemeId;
+
+  appearanceMode?: AppearanceMode;
+  midnightAccent?: import("@/lib/appearance/accentColor").HexColor | null;
 
   intentions: IntentionId[];
 

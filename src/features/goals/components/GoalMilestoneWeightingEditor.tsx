@@ -416,7 +416,7 @@ export default function GoalMilestoneWeightingEditor({
           type="button"
           disabled={disabled || !valid}
           onClick={() => void save()}
-          className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-50"
         >
           {saving ? "Saving..." : "Save weighting"}
         </button>

@@ -31,6 +31,13 @@ import {
   resolveAppearanceMode,
 } from "@/lib/appearance/appearanceMode";
 
+import {
+  createMidnightAccentPalette,
+  normalizeAccentColor,
+  readableForeground,
+  type HexColor,
+} from "@/lib/appearance/accentColor";
+
 import { useAuth } from "@/hooks/useAuth";
 
 import { auth } from "@/lib/firebase/client";
@@ -56,6 +63,8 @@ interface ThemeProviderProps {
 interface ThemePreview {
   user: User;
   themeId: ThemeId;
+  mode?: AppearanceMode;
+  midnightAccent?: HexColor | null;
 }
 
 /* =========================================================
@@ -142,17 +151,46 @@ export function ThemeProvider({
 
   const activeTheme = getTheme(activeThemeId);
 
-  const appearanceMode = user
+  const savedAppearanceMode = user
     ? normalizeAppearanceMode(
         preferences?.appearance.mode
       )
     : DEFAULT_APPEARANCE_MODE;
+
+  const previewAppearanceMode =
+    user && preview?.user === user
+      ? preview.mode
+      : undefined;
+
+  const appearanceMode =
+    previewAppearanceMode ?? savedAppearanceMode;
 
   const resolvedAppearanceMode =
     resolveAppearanceMode(
       appearanceMode,
       systemPrefersDark
     );
+
+  const savedMidnightAccent = user
+    ? normalizeAccentColor(
+        preferences?.appearance.midnightAccent
+      )
+    : null;
+
+  const previewMidnightAccentValue =
+    user && preview?.user === user
+      ? preview.midnightAccent
+      : undefined;
+
+  const midnightAccent =
+    previewMidnightAccentValue !== undefined
+      ? previewMidnightAccentValue
+      : savedMidnightAccent;
+
+  const activeMidnightAccent =
+    activeThemeId === "midnight"
+      ? midnightAccent
+      : null;
 
   const reducedMotion =
     user
@@ -172,6 +210,58 @@ export function ThemeProvider({
     root.dataset.theme = activeThemeId;
 
     root.dataset.mode = resolvedAppearanceMode;
+
+    const accentProperties = [
+      "--primary",
+      "--primary-dark",
+      "--primary-light",
+      "--primary-soft",
+      "--secondary",
+      "--accent",
+      "--on-primary",
+      "--on-accent",
+      "--button-primary-foreground",
+      "--button-primary-hover-foreground",
+      "--badge-foreground",
+    ];
+
+    for (const property of accentProperties) {
+      root.style.removeProperty(property);
+    }
+
+    if (activeMidnightAccent !== null) {
+      const surfaces: readonly HexColor[] =
+        resolvedAppearanceMode === "dark"
+          ? ["#121212", "#1C1C1C", "#272727"]
+          : ["#F4F4F5", "#FFFFFF", "#E9E9EC"];
+
+      const palette = createMidnightAccentPalette(
+        activeMidnightAccent,
+        resolvedAppearanceMode,
+        surfaces
+      );
+
+      const properties = {
+        "--primary": palette.primary,
+        "--primary-dark": palette.primaryDark,
+        "--primary-light": palette.primaryLight,
+        "--primary-soft": palette.primarySoft,
+        "--secondary": palette.secondary,
+        "--accent": palette.accent,
+        "--on-primary": palette.onPrimary,
+        "--on-accent": palette.onAccent,
+        "--button-primary-foreground":
+          readableForeground(palette.primaryDark),
+        "--button-primary-hover-foreground":
+          palette.onPrimary,
+        "--badge-foreground":
+          readableForeground(palette.primaryLight),
+      };
+
+      for (const [property, value] of Object.entries(properties)) {
+        root.style.setProperty(property, value);
+      }
+    }
 
     root.dataset.reducedMotion =
       reducedMotion ? "true" : "false";
@@ -195,6 +285,7 @@ export function ThemeProvider({
     activeThemeId,
     resolvedAppearanceMode,
     reducedMotion,
+    activeMidnightAccent,
   ]);
 
   // ========================================
@@ -211,10 +302,14 @@ export function ThemeProvider({
         throw new Error("Invalid theme.");
       }
 
-      setPreview({
-        user,
+      if (auth.currentUser !== user) {
+        return;
+      }
+
+      setPreview((current) => ({
+        ...(current?.user === user ? current : { user }),
         themeId,
-      });
+      }));
     },
     [user]
   );
@@ -222,6 +317,70 @@ export function ThemeProvider({
   // ========================================
   // CANCEL THE CURRENT PREVIEW
   // ========================================
+
+  const previewAppearance = useCallback(
+    (
+      themeId: ThemeId,
+      mode?: AppearanceMode,
+      midnightAccent?: HexColor | null
+    ) => {
+      if (!user || auth.currentUser !== user) {
+        return;
+      }
+
+      if (!isValidTheme(themeId)) {
+        throw new Error("Invalid theme.");
+      }
+
+      if (mode !== undefined && !isAppearanceMode(mode)) {
+        throw new Error("Invalid appearance mode.");
+      }
+
+      const normalizedAccent =
+        normalizeAccentColor(midnightAccent);
+
+      if (
+        midnightAccent !== undefined &&
+        midnightAccent !== null &&
+        normalizedAccent === null
+      ) {
+        throw new Error("Invalid Midnight accent color.");
+      }
+
+      setPreview({
+        user,
+        themeId,
+        mode,
+        midnightAccent:
+          midnightAccent === undefined
+            ? undefined
+            : normalizedAccent,
+      });
+    },
+    [user]
+  );
+
+  const previewMidnightAccent = useCallback(
+    (color: HexColor | null) => {
+      if (!user || auth.currentUser !== user) {
+        return;
+      }
+
+      const normalized = normalizeAccentColor(color);
+
+      if (color !== null && normalized === null) {
+        throw new Error("Invalid Midnight accent color.");
+      }
+
+      setPreview((current) => ({
+        ...(current?.user === user
+          ? current
+          : { user, themeId: savedThemeId }),
+        midnightAccent: normalized,
+      }));
+    },
+    [user, savedThemeId]
+  );
 
   const cancelPreview = useCallback(() => {
     setPreview(null);
@@ -400,19 +559,151 @@ export function ThemeProvider({
     ]
   );
 
+  const saveMidnightAccent = useCallback(
+    async (color: HexColor | null) => {
+      if (
+        !user ||
+        !preferences ||
+        auth.currentUser !== user
+      ) {
+        throw new Error("User preferences are unavailable.");
+      }
+
+      const normalized = normalizeAccentColor(color);
+
+      if (color !== null && normalized === null) {
+        throw new Error("Invalid Midnight accent color.");
+      }
+
+      if (activeSave.current) {
+        throw new Error(
+          "An appearance update is already in progress."
+        );
+      }
+
+      activeSave.current = true;
+      setSaving(true);
+
+      try {
+        await patchAppearancePreferences(user.uid, {
+          midnightAccent: normalized,
+        });
+
+        if (auth.currentUser === user) {
+          await refreshPreferences().catch(() => {
+            // The committed snapshot listener remains authoritative.
+          });
+        }
+
+        setPreview((current) => {
+          if (
+            current?.user !== user ||
+            current.midnightAccent !== normalized
+          ) {
+            return current;
+          }
+
+          return {
+            ...current,
+            midnightAccent: undefined,
+          };
+        });
+      } finally {
+        activeSave.current = false;
+        setSaving(false);
+      }
+    },
+    [user, preferences, refreshPreferences]
+  );
+
+  const saveAppearance = useCallback(
+    async (
+      themeId: ThemeId,
+      color: HexColor | null
+    ) => {
+      if (
+        !user ||
+        !preferences ||
+        auth.currentUser !== user
+      ) {
+        throw new Error("User preferences are unavailable.");
+      }
+
+      if (!isValidTheme(themeId)) {
+        throw new Error("Invalid theme.");
+      }
+
+      const normalized = normalizeAccentColor(color);
+
+      if (color !== null && normalized === null) {
+        throw new Error("Invalid Midnight accent color.");
+      }
+
+      if (activeSave.current) {
+        throw new Error(
+          "An appearance update is already in progress."
+        );
+      }
+
+      activeSave.current = true;
+      setSaving(true);
+
+      try {
+        await patchAppearancePreferences(user.uid, {
+          theme: themeId,
+          midnightAccent: normalized,
+        });
+
+        if (auth.currentUser === user) {
+          await refreshPreferences().catch(() => {
+            // The committed snapshot listener remains authoritative.
+          });
+        }
+
+        setPreview((current) =>
+          current?.user === user &&
+          current.themeId === themeId &&
+          (
+            current.midnightAccent === undefined ||
+            current.midnightAccent === normalized
+          )
+            ? null
+            : current
+        );
+      } finally {
+        activeSave.current = false;
+        setSaving(false);
+      }
+    },
+    [user, preferences, refreshPreferences]
+  );
+
+  const resetMidnightAccent = useCallback(
+    () => saveMidnightAccent(null),
+    [saveMidnightAccent]
+  );
+
   const value: ThemeContextValue = {
     activeTheme,
     activeThemeId,
     savedThemeId,
     previewThemeId,
     isPreviewing,
+    savedMidnightAccent,
+    midnightAccent,
+    activeMidnightAccent,
     appearanceMode,
     resolvedAppearanceMode,
     reducedMotion,
     saving,
     previewTheme,
+    previewAppearance,
+    previewMidnightAccent,
+    saveMidnightAccent,
+    resetMidnightAccent,
     cancelPreview,
     saveTheme,
+    saveAppearance,
     saveAppearanceMode,
     saveReducedMotion,
   };

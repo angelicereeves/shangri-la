@@ -973,7 +973,7 @@ export default function HabitCreateForm({
           <button
             type="submit"
             disabled={saving}
-            className="flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 font-medium text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {saving ? (
               <>

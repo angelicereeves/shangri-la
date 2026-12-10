@@ -400,6 +400,14 @@ export async function finishOnboarding(
       transaction.update(preferencesRef, {
         "appearance.theme": data.theme,
 
+        ...(data.midnightAccent !== undefined
+          ? { "appearance.midnightAccent": data.midnightAccent }
+          : {}),
+
+        ...(data.appearanceMode !== undefined
+          ? { "appearance.mode": data.appearanceMode }
+          : {}),
+
         features: data.features,
 
         regional: data.regional,

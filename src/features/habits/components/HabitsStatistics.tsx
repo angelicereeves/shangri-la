@@ -299,7 +299,7 @@ export default function HabitsStatistics({
             <button
               type="button"
               onClick={onCreate}
-              className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+              className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-medium text-on-primary transition-opacity hover:opacity-90"
             >
               <Sprout className="h-4 w-4" />
 
