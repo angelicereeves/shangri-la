@@ -1,3 +1,7 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   getDoc,
   getDocs,
@@ -88,7 +92,7 @@ function deserializeOverride(
 
   const override =
     scheduleOverrideSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -324,10 +328,13 @@ async function mutateScheduleOverride(
          Save the override
       --------------------------------------------------- */
 
+      const approval = await approveScheduleLibraryWrite(uid, "scheduleOverrides", reference.id, override, snapshot.data());
+
       transaction.set(
         reference,
         prepareFirestoreData({
           ...override,
+          ...approval,
 
           createdAt: snapshot.exists()
             ? snapshot.data()!.createdAt

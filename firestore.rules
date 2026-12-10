@@ -326,6 +326,26 @@ service cloud.firestore {
       && (!('showClosingMessage' in data) || data.showClosingMessage is bool);
     }
 
+    function validNotifications(data) {
+      return data is map
+        && data.keys().hasOnly([
+          'enabled', 'scheduleReminders', 'habitReminders',
+          'hydrationReminders', 'journalReminders', 'weeklyReviewReminders'
+        ])
+        && data.enabled is bool
+        && data.scheduleReminders is bool
+        && data.habitReminders is bool
+        && data.hydrationReminders is bool
+        && data.journalReminders is bool
+        && data.weeklyReviewReminders is bool;
+    }
+
+    function validPrivacy(data) {
+      return data is map
+        && data.keys().hasOnly(['allowConnectionRequests'])
+        && data.allowConnectionRequests is bool;
+    }
+
     function validPreferences(data) {
       return data.keys().hasAll([
         'appearance',
@@ -468,6 +488,32 @@ service cloud.firestore {
         );
     }
 
+    function onboardingStepReached(step, completed) {
+      return step == 'welcome'
+        || (step == 'theme' && completed.hasAll(['welcome']))
+        || (step == 'intentions' && completed.hasAll(['welcome', 'theme']))
+        || (step == 'features' && completed.hasAll(['welcome', 'theme', 'intentions']))
+        || (step == 'preferences' && completed.hasAll(['welcome', 'theme', 'intentions', 'features']))
+        || (step == 'completion' && completed.hasAll(['welcome', 'theme', 'intentions', 'features', 'preferences']));
+    }
+
+    function validProfileOnboardingChange(userId, previous, next) {
+      let changed = next.diff(previous).affectedKeys();
+      return !changed.hasAny(['onboardingStatus', 'onboardingVersion'])
+        || (
+          previous.onboardingStatus == 'not-started'
+          && next.onboardingStatus == 'in-progress'
+          && !changed.hasAny(['onboardingVersion'])
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/onboarding/current)
+        )
+        || (
+          previous.onboardingStatus != 'completed'
+          && next.onboardingStatus == 'completed'
+          && next.onboardingVersion == 1
+          && getAfter(/databases/$(database)/documents/users/$(userId)/onboarding/current).data.completedAt == request.time
+        );
+    }
+
     function validOnboarding(data) {
       return data.keys().hasAll([
         'version',
@@ -497,6 +543,8 @@ service cloud.firestore {
       && validCompletedSteps(
         data.completedSteps
       )
+
+      && onboardingStepReached(data.currentStep, data.completedSteps)
 
       && validOnboardingData(data.data)
 
@@ -602,6 +650,8 @@ service cloud.firestore {
             'lastLoginAt'
           ])
 
+        && validProfileOnboardingChange(userId, resource.data, request.resource.data)
+
         && request.resource.data.updatedAt
           == request.time;
 
@@ -618,14 +668,22 @@ service cloud.firestore {
 
         allow list: if false;
 
-        allow create, update:
-          if isOwner(userId)
-
+        allow create: if isOwner(userId)
           && preferenceId == 'general'
+          && validPreferences(request.resource.data)
+          && validNotifications(request.resource.data.notifications)
+          && validPrivacy(request.resource.data.privacy)
+          && !('library' in request.resource.data.features);
 
-          && validPreferences(
-            request.resource.data
-          );
+        allow update: if isOwner(userId)
+          && preferenceId == 'general'
+          && validPreferences(request.resource.data)
+          && (request.resource.data.notifications == resource.data.notifications
+            || validNotifications(request.resource.data.notifications))
+          && (request.resource.data.privacy == resource.data.privacy
+            || validPrivacy(request.resource.data.privacy))
+          && (!('library' in request.resource.data.features)
+            || request.resource.data.features.library == resource.data.features.get('library', null));
 
         allow delete: if false;
       }
@@ -653,7 +711,9 @@ service cloud.firestore {
             == request.time
 
           && !('completedAt'
-            in request.resource.data);
+            in request.resource.data)
+          && request.resource.data.currentStep == 'welcome'
+          && request.resource.data.completedSteps.size() == 0;
 
         allow update: if isOwner(userId)
 
@@ -669,7 +729,27 @@ service cloud.firestore {
             == resource.data.version
 
           && request.resource.data.startedAt
-            == resource.data.startedAt;
+            == resource.data.startedAt
+
+          && request.resource.data.completedSteps.hasAll(
+            resource.data.completedSteps.removeAll(['schedule'])
+          )
+
+          && request.resource.data.completedSteps.toSet()
+            .difference(resource.data.completedSteps.toSet())
+            .hasOnly([
+              resource.data.currentStep == 'schedule'
+                ? 'completion'
+                : resource.data.currentStep
+            ])
+
+          && (
+            !('completedAt' in request.resource.data)
+            || (
+              getAfter(/databases/$(database)/documents/users/$(userId)).data.onboardingStatus == 'completed'
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.onboardingVersion == 1
+            )
+          );
 
         allow delete: if false;
       }
@@ -885,8 +965,13 @@ service cloud.firestore {
           'version',
           'sourceTemplateId',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1186,8 +1271,13 @@ service cloud.firestore {
           'customActivities',
           'reason',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1334,8 +1424,13 @@ service cloud.firestore {
           'notes',
           'finalizedAt',
           'createdAt',
+          'libraryValidationId',
           'updatedAt'
         ])
+
+        && (!('libraryValidationId' in data)
+          || (data.libraryValidationId is string
+            && data.libraryValidationId.matches('[A-Za-z0-9]{20}')))
 
         && scheduleValidOwnership(data, uid, id)
 
@@ -1490,6 +1585,7 @@ service cloud.firestore {
         .hasOnly([
           'activities',
           'notes',
+          'libraryValidationId',
           'updatedAt',
           'finalizedAt'
         ])
@@ -1523,6 +1619,7 @@ service cloud.firestore {
           'activities',
           'removedActivities',
           'reconciliation',
+          'libraryValidationId',
           'updatedAt'
         ])
 
@@ -1581,6 +1678,46 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The server compares links by activity identity. Rules bind its
+    // approval to this document version and the exact lists being written.
+    function scheduleLibraryApprovalDocumentMatches(uid, collection, id, key, previousUpdatedAt, lists) {
+      let approval = get(/databases/$(database)/documents/users/$(uid)/scheduleLibraryValidationRecords/$(key)).data;
+      return approval.collection == collection
+        && approval.id == id
+        && approval.expiresAt > request.time
+        && approval.baseUpdatedAt == previousUpdatedAt
+        && approval.lists == lists;
+    }
+
+    function scheduleLibraryApprovalMatches(uid, collection, id, previousUpdatedAt, lists) {
+      let key = request.resource.data.get('libraryValidationId', '');
+      return key is string && key.matches('[A-Za-z0-9]{20}')
+        && scheduleLibraryApprovalDocumentMatches(uid, collection, id, key, previousUpdatedAt, lists);
+    }
+
+    function scheduleTemplateLists(data) {
+      return {'activities': data.activities};
+    }
+
+    function scheduleOverrideLists(data) {
+      return {
+        'addedActivities': data.addedActivities,
+        'customActivities': data.get('customActivities', []),
+        'activityOverrides': data.activityOverrides
+      };
+    }
+
+    function scheduleDailyLists(data) {
+      return {
+        'activities': data.activities,
+        'removedActivities': data.get('removedActivities', [])
+      };
+    }
+
+    match /users/{uid}/scheduleLibraryValidationRecords/{id} {
+      allow read, write: if false;
+    }
+
     // ========================================
     // SCHEDULE TEMPLATE PERMISSIONS
     // ========================================
@@ -1601,6 +1738,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'scheduleTemplates', id, null,
+          scheduleTemplateLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1615,6 +1757,14 @@ service cloud.firestore {
           request.resource.data,
           uid,
           id
+        )
+
+        && (
+          scheduleTemplateLists(resource.data) == scheduleTemplateLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'scheduleTemplates', id, resource.data.updatedAt,
+            scheduleTemplateLists(request.resource.data)
+          )
         )
 
         && scheduleUpdateTimestamps(
@@ -1718,6 +1868,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'scheduleOverrides', id, null,
+          scheduleOverrideLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1741,6 +1896,14 @@ service cloud.firestore {
           request.resource.data,
           uid,
           id
+        )
+
+        && (
+          scheduleOverrideLists(resource.data) == scheduleOverrideLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'scheduleOverrides', id, resource.data.updatedAt,
+            scheduleOverrideLists(request.resource.data)
+          )
         )
 
         && scheduleUpdateTimestamps(
@@ -1786,6 +1949,11 @@ service cloud.firestore {
           id
         )
 
+        && scheduleLibraryApprovalMatches(
+          uid, 'dailyRecords', id, null,
+          scheduleDailyLists(request.resource.data)
+        )
+
         && scheduleCreateTimestamps(
           request.resource.data
         )
@@ -1829,9 +1997,15 @@ service cloud.firestore {
             request.resource.data
           )
 
-          || scheduleValidReconciledUpdate(
-            resource.data,
-            request.resource.data
+          || (
+            scheduleValidReconciledUpdate(resource.data, request.resource.data)
+            && (
+          scheduleDailyLists(resource.data) == scheduleDailyLists(request.resource.data)
+          || scheduleLibraryApprovalMatches(
+            uid, 'dailyRecords', id, resource.data.updatedAt,
+            scheduleDailyLists(request.resource.data)
+          )
+        )
           )
         );
 

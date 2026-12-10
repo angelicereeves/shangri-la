@@ -3,6 +3,8 @@ import {
   ServerAuthenticationError,
 } from "@/lib/firebase/serverAuth";
 
+import { readDataExportRequest } from "@/services/server/readDataExportRequest";
+
 import {
   exportUserData,
 } from "@/services/server/userDataExportService";
@@ -70,30 +72,8 @@ export async function POST(
     const uid =
       await requireAuthenticatedUser(request);
 
-    let input: unknown;
-
-    try {
-      const body = await request.text();
-
-      if (
-        Buffer.byteLength(body, "utf8") > 4096
-      ) {
-        return errorResponse(
-          "INVALID_REQUEST",
-          "The export request is too large."
-        );
-      }
-
-      input = JSON.parse(body);
-    } catch {
-      return errorResponse(
-        "INVALID_REQUEST",
-        "The export request must contain valid JSON."
-      );
-    }
-
-    const result =
-      await exportUserData(uid, input);
+    const input = await readDataExportRequest(request);
+    const result = await exportUserData(uid, input, request.signal);
 
     const date =
       result.manifest.exportedAt.slice(0, 10);
@@ -118,6 +98,10 @@ export async function POST(
       }
     );
   } catch (error) {
+    if (request.signal.aborted) {
+      return new Response(null, { status: 499, headers: responseHeaders });
+    }
+
     if (
       error instanceof ServerAuthenticationError
     ) {

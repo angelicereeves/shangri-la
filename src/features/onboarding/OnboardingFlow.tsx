@@ -265,6 +265,9 @@ export default function OnboardingFlow() {
       {error && (
         <div className="mb-6">
           <FormAlert message={error} />
+          <button type="button" className="button-secondary mt-3" onClick={retry} disabled={saving || exiting}>
+            Reload saved progress
+          </button>
         </div>
       )}
 

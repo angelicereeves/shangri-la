@@ -1,3 +1,5 @@
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   runTransaction,
   serverTimestamp,
@@ -1176,11 +1178,14 @@ export async function applyRecurringScheduleEdit(
          Create the revised template
       --------------------------------------------------- */
 
+      const approval = await approveScheduleLibraryWrite(uid, "scheduleTemplates", revisedTemplateReference.id, revisedTemplate);
+
       transaction.set(
         revisedTemplateReference,
 
         prepareFirestoreData({
           ...revisedTemplate,
+          ...approval,
 
           createdAt:
             serverTimestamp(),
@@ -1235,11 +1240,14 @@ export async function applyRecurringScheduleEdit(
 
         recordState.snapshot.exists()
       ) {
+        const approval = await approveScheduleLibraryWrite(uid, "dailyRecords", recordReference.id, resultingRecord, recordState.snapshot.data());
+
         transaction.set(
           recordReference,
 
           prepareFirestoreData({
             ...resultingRecord,
+            ...approval,
 
             createdAt:
               recordState.snapshot

@@ -1,3 +1,7 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   getDoc,
   getDocFromServer,
@@ -97,7 +101,7 @@ function deserializeDailyRecord(
 
   const record =
     dailyScheduleRecordSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -468,11 +472,14 @@ export async function initializeDailyRecord(
         initialRecord
       );
 
+      const approval = await approveScheduleLibraryWrite(uid, "dailyRecords", reference.id, initialRecord);
+
       transaction.set(
         reference,
 
         prepareFirestoreData({
           ...initialRecord,
+          ...approval,
 
           createdAt:
             serverTimestamp(),
@@ -606,11 +613,15 @@ async function mutateDailyRecord(
         updatedRecord
       );
 
+      const approval = snapshot.exists() ? {} :
+        await approveScheduleLibraryWrite(uid, "dailyRecords", reference.id, updatedRecord);
+
       transaction.set(
         reference,
 
         prepareFirestoreData({
           ...updatedRecord,
+          ...approval,
 
           createdAt:
             snapshot.exists()

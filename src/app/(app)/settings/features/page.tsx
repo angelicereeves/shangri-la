@@ -43,8 +43,6 @@ function FeatureEditor({
 }: {
   preferences: FeaturePreferences;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const mutation = useSettingsMutation();
 
   const enabledModules = MAIN_MODULE_IDS.filter(
@@ -72,7 +70,6 @@ function FeatureEditor({
           [feature]: enabled,
         });
 
-        await refreshPreferences();
       },
       {
         successMessage:

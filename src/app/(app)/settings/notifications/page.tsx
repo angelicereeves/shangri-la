@@ -79,8 +79,6 @@ function NotificationEditor({
 }: {
   notifications: NotificationPreferences;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const mutation = useSettingsMutation();
 
   const selectedCount = REMINDER_OPTIONS.filter(
@@ -97,7 +95,6 @@ function NotificationEditor({
           patch
         );
 
-        await refreshPreferences();
       },
       {
         successMessage:

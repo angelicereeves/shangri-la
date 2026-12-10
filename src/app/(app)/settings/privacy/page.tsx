@@ -44,8 +44,6 @@ function PrivacyEditor({
 }: {
   privacy: PrivacyPreferences;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const mutation = useSettingsMutation();
 
   async function saveConnectionPreference(
@@ -57,7 +55,6 @@ function PrivacyEditor({
           allowConnectionRequests: checked,
         });
 
-        await refreshPreferences();
       },
       {
         successMessage:

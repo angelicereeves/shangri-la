@@ -52,8 +52,6 @@ function RegionalEditor({
 }: {
   regional: RegionalPreferences;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const clock = useRegionalClock();
 
   const mutation = useSettingsMutation();
@@ -79,7 +77,6 @@ function RegionalEditor({
           validated
         );
 
-        await refreshPreferences();
       },
       {
         successMessage:

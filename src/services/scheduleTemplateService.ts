@@ -1,3 +1,7 @@
+import { scheduleRecordWithoutApproval } from "@/lib/validation/scheduleLibraryWrites";
+
+import { approveScheduleLibraryWrite } from "@/services/scheduleLibraryApproval";
+
 import {
   doc,
   getDocFromServer,
@@ -94,7 +98,7 @@ function deserializeTemplate(
 
   const template =
     scheduleTemplateSchema.parse({
-      ...data,
+      ...scheduleRecordWithoutApproval(data),
 
       id: snapshot.id,
 
@@ -251,11 +255,14 @@ export async function createScheduleTemplate(
         );
       }
 
+      const approval = await approveScheduleLibraryWrite(uid, "scheduleTemplates", reference.id, template);
+
       transaction.set(
         reference,
 
         prepareFirestoreData({
           ...template,
+          ...approval,
 
           createdAt: serverTimestamp(),
 
@@ -391,11 +398,14 @@ async function mutateScheduleTemplate(
         updatedTemplate
       );
 
+      const approval = await approveScheduleLibraryWrite(uid, "scheduleTemplates", reference.id, updatedTemplate, snapshot.data());
+
       transaction.set(
         reference,
 
         prepareFirestoreData({
           ...updatedTemplate,
+          ...approval,
 
           createdAt:
             snapshot.data()!.createdAt,

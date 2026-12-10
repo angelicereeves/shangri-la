@@ -48,8 +48,6 @@ function DashboardEditor({
 }: {
   dashboard: DashboardPreferences;
 }) {
-  const { refreshPreferences } = useAuth();
-
   const mutation = useSettingsMutation();
 
   const visibleSections =
@@ -74,7 +72,6 @@ function DashboardEditor({
           patch
         );
 
-        await refreshPreferences();
       },
       {
         successMessage:

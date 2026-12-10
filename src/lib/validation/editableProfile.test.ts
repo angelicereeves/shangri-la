@@ -153,12 +153,12 @@ describe("Editable profile validation", () => {
     expect(input.firstName).toBe("  Example  ");
   });
 
-  it("preserves the existing onboarding update contract", () => {
+  it("rejects onboarding completion in generic profile updates", () => {
     expect(
       profileUpdateSchema.safeParse({
         onboardingStatus: "completed",
       }).success
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("preserves the existing profile photo contract", () => {

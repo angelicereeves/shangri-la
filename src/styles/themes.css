@@ -172,7 +172,7 @@
 [data-theme="golden"] {
   color-scheme: light;
 
-  --primary: #a16207;
+  --primary: #9a5d07;
   --primary-dark: #854d0e;
   --secondary: #eab308;
   --accent: #fde047;
@@ -193,7 +193,7 @@
     #422006 0%,
     #713f12 35%,
     #854d0e 70%,
-    #a16207 100%
+    #9a5d07 100%
   );
 }
 
