@@ -16,6 +16,9 @@ import {
 
 import firebaseConfig, {
   useFirebaseEmulators,
+  emulatorProjectId,
+  authEmulatorPort,
+  firestoreEmulatorPort,
 } from "./config";
 
 const app = getApps().some(
@@ -40,7 +43,7 @@ if (
   useFirebaseEmulators &&
   !emulatorState.__shangriLaEmulatorsConnected
 ) {
-  if (app.options.projectId !== "demo-shangri-la") {
+  if (app.options.projectId !== emulatorProjectId) {
     throw new Error(
       "Firebase emulator mode requires the isolated demo project."
     );
@@ -48,7 +51,7 @@ if (
 
   connectAuthEmulator(
     auth,
-    "http://127.0.0.1:9099",
+    `http://127.0.0.1:${authEmulatorPort}`,
     {
       disableWarnings: false,
     }
@@ -57,7 +60,7 @@ if (
   connectFirestoreEmulator(
     db,
     "127.0.0.1",
-    8085
+    firestoreEmulatorPort
   );
 
   emulatorState.__shangriLaEmulatorsConnected = true;

@@ -15,8 +15,13 @@ function initializeFirebaseAdmin() {
     return getApp();
   }
 
+  const clientEmulatorModeRequested =
+    process.env.NODE_ENV === "development" &&
+    process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
+
   const usingEmulators = Boolean(
-    process.env.FIRESTORE_EMULATOR_HOST ||
+    clientEmulatorModeRequested ||
+      process.env.FIRESTORE_EMULATOR_HOST ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST
   );
 
@@ -36,8 +41,66 @@ function initializeFirebaseAdmin() {
       );
     }
 
+    const projectId =
+      process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_PROJECT_ID ??
+      "demo-shangri-la";
+
+    if (!/^demo-[a-z0-9-]+$/.test(projectId)) {
+      throw new Error(
+        "Firebase Admin emulator mode requires a demo project ID."
+      );
+    }
+
+    const hosts = [
+      process.env.FIRESTORE_EMULATOR_HOST,
+      process.env.FIREBASE_AUTH_EMULATOR_HOST,
+    ];
+
+    for (const host of hosts) {
+      const match = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(
+        host ?? ""
+      );
+
+      const port = match ? Number(match[2]) : 0;
+
+      if (
+        !match ||
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535
+      ) {
+        throw new Error(
+          "Firebase Admin emulators require valid localhost addresses."
+        );
+      }
+    }
+
+    if (
+      process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true"
+    ) {
+      const expectedAuthPort = Number(
+        process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_PORT ??
+        "9099"
+      );
+
+      const expectedFirestorePort = Number(
+        process.env.NEXT_PUBLIC_FIREBASE_FIRESTORE_EMULATOR_PORT ??
+        "8085"
+      );
+
+      if (
+        Number(hosts[0]?.split(":")[1]) !== expectedFirestorePort ||
+        Number(hosts[1]?.split(":")[1]) !== expectedAuthPort ||
+        expectedAuthPort === expectedFirestorePort
+      ) {
+        throw new Error(
+          "Firebase client and Admin emulator ports must match."
+        );
+      }
+    }
+
     return initializeApp({
-      projectId: "demo-shangri-la",
+      projectId,
     });
   }
 
