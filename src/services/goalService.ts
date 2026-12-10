@@ -220,10 +220,7 @@ export async function listGoals(
 ========================================================= */
 
 export interface GoalCreationTransactionExtension {
-  prepare(
-    transaction: Transaction,
-    goal: Goal,
-  ): Promise<void>;
+  prepareInput(transaction: Transaction): Promise<unknown>;
 
   write(
     transaction: Transaction,
@@ -256,34 +253,34 @@ export async function createGoal(
 
   const timestamp = new Date().toISOString();
 
-  const result = planGoalCreation({
-    input: parameters.input,
-
-    metadata: {
-      userId: uid,
-      goalId,
-      operationId: eventReference.id,
-      configurationRevisionId: configurationReference.id,
-      measurementRevisionId: measurementReference.id,
-      planningRevisionId: planningReference.id,
-      structuralRevisionId: structuralReference.id,
-      historyEventId: eventReference.id,
-      timestamp,
-      effectiveDateKey: parameters.effectiveDateKey,
-      order: parameters.order,
-    },
-  });
-
-  if (result.status !== "success") {
-    throw new GoalOperationError(result.errorCode);
-  }
-
   return runTransaction(db, async (transaction) => {
-    await validateNewGoalAssociations(
-      transaction,
-      uid,
-      result.goal.associations,
-    );
+    const input = extension
+      ? await extension.prepareInput(transaction)
+      : parameters.input;
+    const result = planGoalCreation({
+      input,
+      metadata: {
+        userId: uid,
+        goalId,
+        operationId: eventReference.id,
+        configurationRevisionId: configurationReference.id,
+        measurementRevisionId: measurementReference.id,
+        planningRevisionId: planningReference.id,
+        structuralRevisionId: structuralReference.id,
+        historyEventId: eventReference.id,
+        timestamp,
+        effectiveDateKey: parameters.effectiveDateKey,
+        order: parameters.order,
+      },
+    });
+
+    if (result.status !== "success") {
+      throw new GoalOperationError(result.errorCode);
+    }
+
+    if (!extension) {
+      await validateNewGoalAssociations(transaction, uid, result.goal.associations);
+    }
 
     await assertDocumentsAbsent(transaction, [
       reference,
@@ -293,8 +290,6 @@ export async function createGoal(
       structuralReference,
       eventReference,
     ]);
-
-    await extension?.prepare(transaction, result.goal);
 
     transaction.set(
       reference,

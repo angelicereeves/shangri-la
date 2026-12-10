@@ -248,6 +248,12 @@ function makeGoal(uid, id, overrides = {}) {
 
     measurementProjection: {
       status: "ready",
+      goalId: id,
+      measurementRevision: 1,
+      historyVersion: 1,
+      state: { type: "completion", isComplete: false },
+      latestEffectiveRecordId: null,
+      calculatedAt: timestamp,
     },
 
     version: 1,
@@ -395,7 +401,9 @@ function makeCommitRevision(goal, collection) {
     },
     measurementRevisions: { type: "measurement", configuration: goal.measurement },
     planningRevisions: { type: "planning", configuration: goal.planning },
-    structuralRevisions: { type: "structure", milestones: [], actions: [] },
+    structuralRevisions: {
+      type: "structure", structuralVersion: goal.structuralVersion, milestones: [], actions: [],
+    },
   };
   return {
     id: `revision-${goal.version}`,
@@ -1146,6 +1154,25 @@ async function runTests() {
   await test("Configuration edits require a revision even if the counter is unchanged", async () => {
     const goal = await read(root);
     await expectDenied(() => setDoc(root, advanceGoal(goal, { title: "Untracked title" })));
+  });
+
+  await test("Changed projections must match goal identity, counters, and measurement type", async () => {
+    const goal = await read(root);
+    const projection = {
+      ...goal.measurementProjection,
+      measurementRevision: goal.measurementRevision,
+      historyVersion: goal.historyVersion,
+    };
+    for (const invalid of [
+      { goalId: "another-goal" },
+      { historyVersion: goal.historyVersion + 1 },
+      { state: { type: "percentage", currentPercentage: 0 } },
+    ]) {
+      await expectDenied(() => setDoc(root, advanceGoal(goal, {
+        measurementProjection: { ...projection, ...invalid },
+      })));
+    }
+    assert.deepEqual((await read(root)).measurementProjection, goal.measurementProjection);
   });
 
   await test("Root creation requires initial history", async () => {

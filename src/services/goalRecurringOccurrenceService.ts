@@ -40,6 +40,7 @@ import {
   getGoalRecurringDefinition,
   GoalRecurringDefinitionNotFoundError,
 } from "./goalRecurringDefinitionService";
+import { resolveActiveGoalAssociations } from "./goalAssociationValidation";
 
 export interface GenerateGoalOccurrenceParameters {
   expectedVersion: number;
@@ -179,7 +180,7 @@ export async function generateGoalRecurringOccurrence(
         order: parameters.order,
       },
       {
-        async prepare(transaction) {
+        async prepareInput(transaction) {
           const [
             definitionSnapshot,
             occurrenceSnapshot,
@@ -216,6 +217,13 @@ export async function generateGoalRecurringOccurrence(
           if (occurrenceSnapshot.exists()) {
             throw new GoalConflictError();
           }
+
+          return {
+            ...input,
+            associations: await resolveActiveGoalAssociations(
+              transaction, uid, current.template.associations,
+            ),
+          };
         },
 
         write(transaction, createdGoal) {

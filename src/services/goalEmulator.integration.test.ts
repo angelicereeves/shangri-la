@@ -76,6 +76,7 @@ import {
 } from "./goalOrganizationService";
 import {
   createGoalRecurringDefinition,
+  getGoalRecurringDefinition,
   listGoalRecurringDefinitionRevisions,
   listGoalRecurringOccurrences,
   updateGoalRecurringDefinition,
@@ -1192,13 +1193,32 @@ describe.skipIf(!emulator.enabled)(
     }, 30_000);
 
     it("creates one new weekly occurrence at the next period boundary and preserves the previous one", async () => {
+      const category = await createGoalOrganizationEntity(uid, "goalCategories", {
+        input: { name: "Seasonal" }, order: 0,
+      });
+      const vision = await createGoalOrganizationEntity(uid, "goalVisions", {
+        input: { title: "Future", statement: "Build a routine" }, order: 0,
+      });
+      const value = await createGoalOrganizationEntity(uid, "goalValues", {
+        input: { name: "Consistency", meaning: "Keep going" }, order: 0,
+      });
+      const aspiration = await createGoalOrganizationEntity(uid, "goalAspirations", {
+        input: { title: "Keep learning" }, order: 0,
+      });
+      const associations = {
+        categoryId: category.id,
+        visionIds: [vision.id],
+        valueIds: [value.id],
+        aspirationIds: [aspiration.id],
+        tags: ["weekly"],
+      };
       const definition = await createGoalRecurringDefinition(uid, {
         configuration: {
           frequency: "weekly",
           startDateKey: "2024-02-26",
           enabled: true,
         },
-        template: { title: "Weekly boundary", startImmediately: true },
+        template: { title: "Weekly boundary", startImmediately: true, associations },
       });
 
       const generate = (dateKey: string, order: number) =>
@@ -1210,6 +1230,13 @@ describe.skipIf(!emulator.enabled)(
 
       const previous = await generate("2024-03-03", 0);
       expect(previous.created).toBe(true);
+      expect(previous.goal.associations).toEqual(associations);
+      await transitionGoalOrganizationArchival(uid, "goalCategories", category.id, {
+        expectedVersion: category.version, archived: true,
+      });
+      await transitionGoalOrganizationArchival(uid, "goalVisions", vision.id, {
+        expectedVersion: vision.version, archived: true,
+      });
 
       const next = await Promise.all([
         generate("2024-03-04", 1),
@@ -1218,6 +1245,12 @@ describe.skipIf(!emulator.enabled)(
       expect(next.filter(({ created }) => created)).toHaveLength(1);
       expect(next[0].goal).toEqual(next[1].goal);
       expect(next[0].goal.id).not.toBe(previous.goal.id);
+      expect(next[0].goal.associations).toEqual({
+        visionIds: [],
+        valueIds: [value.id],
+        aspirationIds: [aspiration.id],
+        tags: ["weekly"],
+      });
       expect(next[0].occurrence.provenance).toMatchObject({
         periodStartDateKey: "2024-03-04",
         periodEndDateKey: "2024-03-10",
@@ -1228,6 +1261,7 @@ describe.skipIf(!emulator.enabled)(
         previous.occurrence,
       ]);
       expect(await requireGoal(uid, previous.goal.id)).toEqual(previous.goal);
+      expect(await getGoalRecurringDefinition(uid, definition.id)).toEqual(definition);
       expect(await listGoals(uid)).toHaveLength(2);
     }, 30_000);
 

@@ -2727,10 +2727,28 @@ service cloud.firestore {
           'categoryId', 'visionIds', 'valueIds', 'aspirationIds', 'tags'
         ])
         && scheduleOptionalId(data, 'categoryId')
-        && data.visionIds is list && data.visionIds.size() <= 50
-        && data.valueIds is list && data.valueIds.size() <= 50
-        && data.aspirationIds is list && data.aspirationIds.size() <= 50
+        && goalValidAssociationList(data.visionIds)
+        && goalValidAssociationList(data.valueIds)
+        && goalValidAssociationList(data.aspirationIds)
         && data.tags is list && data.tags.size() <= 20;
+    }
+
+    function goalValidAssociationList(ids) {
+      return ids is list && ids.size() <= 50 && ids.toSet().size() == ids.size();
+    }
+
+    function goalOccurrenceAssociationsMatch(uid, template, generated) {
+      let categoryId = template.get('categoryId', null);
+      let generatedCategoryId = generated.get('categoryId', null);
+      return (generatedCategoryId == categoryId
+          || (generatedCategoryId == null && categoryId != null
+            && 'archivedAt' in getAfter(
+              /databases/$(database)/documents/users/$(uid)/goalCategories/$(categoryId)
+            ).data))
+        && template.visionIds.hasAll(generated.visionIds)
+        && template.valueIds.hasAll(generated.valueIds)
+        && template.aspirationIds.hasAll(generated.aspirationIds)
+        && template.tags == generated.tags;
     }
 
     function goalValidCategory(uid, categoryId) {
@@ -2817,7 +2835,6 @@ service cloud.firestore {
           'structuralVersion', 'historyVersion'
         ])
         && goalValidIdentity(data, uid, id)
-        && goalValidMutableDocument(data)
         && habitValidNonemptyText(data.title, 200)
         && data.status in [
           'not_started',
@@ -2833,12 +2850,7 @@ service cloud.firestore {
             && data.archivedAt <= data.updatedAt))
         && data.measurement is map
         && data.planning is map
-        && data.measurementProjection is map
-        && goalValidVersion(data.configurationRevision)
-        && goalValidVersion(data.measurementRevision)
-        && goalValidVersion(data.planningRevision)
-        && goalValidVersion(data.structuralVersion)
-        && goalValidVersion(data.historyVersion);
+        && data.measurementProjection is map;
     }
 
     function goalHasCommitRevision(next, collectionName, counter) {
@@ -2865,6 +2877,43 @@ service cloud.firestore {
         && event.historyVersion == next.historyVersion;
     }
 
+    function goalValidProjection(data) {
+      let projection = data.measurementProjection;
+      return projection.goalId == data.id
+        && projection.measurementRevision == data.measurementRevision
+        && projection.historyVersion == data.historyVersion
+        && (projection.status == 'ready'
+          ? projection.keys().hasOnly([
+              'goalId', 'measurementRevision', 'historyVersion', 'status',
+              'state', 'latestEffectiveRecordId', 'calculatedAt'
+            ])
+            && projection.state is map
+            && projection.state.type == data.measurement.type
+            && (projection.latestEffectiveRecordId == null
+              || scheduleValidId(projection.latestEffectiveRecordId))
+            && goalValidTimestamp(projection.calculatedAt)
+          : projection.status == 'integrity_error'
+            ? projection.keys().hasOnly([
+                'goalId', 'measurementRevision', 'historyVersion', 'status', 'errorCode', 'detectedAt'
+              ])
+              && habitValidNonemptyText(projection.errorCode, 100)
+              && goalValidTimestamp(projection.detectedAt)
+            : projection.status in ['pending', 'recalculating', 'interrupted']
+              && projection.keys().hasOnly([
+                'goalId', 'measurementRevision', 'historyVersion', 'status',
+                'operationId', 'lastVerifiedProjection'
+              ])
+              && scheduleValidId(projection.operationId)
+              && (projection.lastVerifiedProjection == null
+                || (projection.lastVerifiedProjection is map
+                  && projection.lastVerifiedProjection.status == 'ready'
+                  && projection.lastVerifiedProjection.goalId == data.id
+                  && goalValidVersion(projection.lastVerifiedProjection.measurementRevision)
+                  && goalValidVersion(projection.lastVerifiedProjection.historyVersion)
+                  && projection.lastVerifiedProjection.measurementRevision <= data.measurementRevision
+                  && projection.lastVerifiedProjection.historyVersion <= data.historyVersion)));
+    }
+
     function goalValidRootCreation(data) {
       return goalValidMutableCreation(data)
         && data.status in ['not_started', 'active']
@@ -2876,6 +2925,7 @@ service cloud.firestore {
         && data.structuralVersion == 1
         && data.historyVersion == 1
         && !('archivedAt' in data)
+        && goalValidProjection(data)
         && goalHasCommitRevision(data, 'configurationRevisions', 'configurationRevision')
         && goalHasCommitRevision(data, 'measurementRevisions', 'measurementRevision')
         && goalHasCommitRevision(data, 'planningRevisions', 'planningRevision')
@@ -2896,6 +2946,8 @@ service cloud.firestore {
           || next.measurementRevision > previous.measurementRevision)
         && (previous.planning == next.planning
           || next.planningRevision > previous.planningRevision)
+        && (previous.measurementProjection == next.measurementProjection
+          || goalValidProjection(next))
         && (previous.associations == next.associations
           || goalValidAssociationShape(next.associations))
         && goalValidCounterAdvance(
@@ -3075,12 +3127,23 @@ service cloud.firestore {
             : field == 'planningRevision'
               ? data.type == 'planning' && data.configuration == parent.planning
                 && goalValidPlanningConfiguration(data.configuration)
-              : data.type == 'structure' && data.milestones is list && data.actions is list)
+              : data.type == 'structure' && data.structuralVersion == parent.structuralVersion
+                && data.milestones is list && data.actions is list
+                && (!('milestoneAllocation' in data) || goalValidAllocationShape(data.milestoneAllocation)))
         && goalParentAdvanced(uid, goalId)
         && (
           !exists(path)
           || parent[field] == get(path).data[field] + 1
         );
+    }
+
+    function goalValidAllocationShape(allocation) {
+      return allocation is map && (allocation.type == 'equal'
+        ? allocation.keys().hasOnly(['type', 'applicableMilestoneIds'])
+          && allocation.applicableMilestoneIds is list
+        : allocation.type == 'custom'
+          && allocation.keys().hasOnly(['type', 'weights'])
+          && allocation.weights is list);
     }
 
     function goalValidProgressRevision(data, uid, goalId, id) {
@@ -3928,7 +3991,7 @@ service cloud.firestore {
         && generated.createdAt == data.generatedAt
         && generated.title == parent.template.title
         && generated.measurement == parent.template.measurement
-        && generated.associations == parent.template.associations
+        && goalOccurrenceAssociationsMatch(uid, parent.template.associations, generated.associations)
         && generated.planning.type == 'custom'
         && generated.planning.periodStartDate == period.periodStartDateKey
         && generated.planning.periodEndDate == period.periodEndDateKey
