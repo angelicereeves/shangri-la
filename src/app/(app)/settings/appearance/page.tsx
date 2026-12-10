@@ -29,7 +29,7 @@ import {
 import { ROUTES } from "@/config/routes";
 
 import type { AppearanceMode } from "@/types/user";
-import type { HexColor } from "@/lib/appearance/accentColor";
+import { createMidnightAccentPalette, type HexColor } from "@/lib/appearance/accentColor";
 import { MidnightAccentPicker } from "@/components/appearance/MidnightAccentPicker";
 
 const appearanceModeOptions = [
@@ -82,10 +82,17 @@ export default function AppearanceSettingsPage() {
 
   const [success, setSuccess] = useState<string | null>(null);
 
+  const [invalidAccent, setInvalidAccent] = useState(false);
+  const [pickerVersion, setPickerVersion] = useState(0);
+
   const [savingMotion, setSavingMotion] = useState(false);
 
   const [savingMode, setSavingMode] =
     useState<AppearanceMode | null>(null);
+
+  const midnightPalette = midnightAccent === null
+    ? null
+    : createMidnightAccentPalette(midnightAccent, resolvedAppearanceMode);
 
   const hasChanges =
     activeThemeId !== savedThemeId ||
@@ -108,6 +115,10 @@ export default function AppearanceSettingsPage() {
     setError(null);
     setSuccess(null);
 
+    if (themeId !== "midnight" && invalidAccent) {
+      previewMidnightAccent(savedMidnightAccent);
+      setInvalidAccent(false);
+    }
     previewTheme(themeId);
   }
 
@@ -122,7 +133,7 @@ export default function AppearanceSettingsPage() {
   }
 
   async function handleSaveTheme() {
-    if (busy || !hasChanges) {
+    if (busy || !hasChanges || invalidAccent) {
       return;
     }
 
@@ -131,8 +142,8 @@ export default function AppearanceSettingsPage() {
 
     try {
       await saveAppearance(
-        activeThemeId,
-        midnightAccent
+        activeThemeId === savedThemeId ? undefined : activeThemeId,
+        midnightAccent === savedMidnightAccent ? undefined : midnightAccent
       );
 
       setSuccess("Your appearance has been saved.");
@@ -189,6 +200,8 @@ export default function AppearanceSettingsPage() {
 
   function handleCancelPreview() {
     cancelPreview();
+    setInvalidAccent(false);
+    setPickerVersion((current) => current + 1);
     setError(null);
     setSuccess(null);
   }
@@ -531,7 +544,7 @@ export default function AppearanceSettingsPage() {
                       <div
                         className="size-4 rounded-md"
                         style={{
-                          backgroundColor: theme.accent,
+                          backgroundColor: theme.id === "midnight" ? midnightPalette?.accent ?? "var(--accent)" : "var(--accent)",
                         }}
                       />
 
@@ -551,14 +564,14 @@ export default function AppearanceSettingsPage() {
                         <div
                           className="h-2 w-14 rounded-full"
                           style={{
-                            backgroundColor: theme.primary,
+                            backgroundColor: theme.id === "midnight" ? midnightPalette?.primary ?? "var(--primary)" : "var(--primary)",
                           }}
                         />
 
                         <div
                           className="size-3 rounded-full"
                           style={{
-                            backgroundColor: theme.secondary,
+                            backgroundColor: theme.id === "midnight" ? midnightPalette?.secondary ?? "var(--secondary)" : "var(--secondary)",
                           }}
                         />
                       </div>
@@ -682,10 +695,11 @@ export default function AppearanceSettingsPage() {
         {activeThemeId === "midnight" && (
           <div className="mt-8">
             <MidnightAccentPicker
-              key={String(isPreviewing)}
+              key={pickerVersion}
               value={midnightAccent}
               mode={resolvedAppearanceMode}
               onChange={handleAccentSelect}
+              onInvalidInputChange={setInvalidAccent}
               disabled={busy}
             />
           </div>
@@ -701,7 +715,11 @@ export default function AppearanceSettingsPage() {
           "
         >
           <div aria-live="polite">
-            {hasChanges ? (
+            {invalidAccent ? (
+              <p className="text-sm font-medium text-danger">
+                Correct or cancel the accent draft before saving.
+              </p>
+            ) : hasChanges ? (
               <p className="text-sm font-medium text-primary">
                 You have unsaved appearance changes.
               </p>
@@ -713,7 +731,7 @@ export default function AppearanceSettingsPage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
-            {isPreviewing && (
+            {(isPreviewing || invalidAccent) && (
               <button
                 type="button"
                 onClick={handleCancelPreview}
@@ -729,7 +747,7 @@ export default function AppearanceSettingsPage() {
             <button
               type="button"
               onClick={handleSaveTheme}
-              disabled={!hasChanges || busy}
+              disabled={!hasChanges || busy || invalidAccent}
               className="
                 button-primary
                 disabled:cursor-not-allowed

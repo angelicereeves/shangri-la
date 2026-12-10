@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Check, Palette, RotateCcw } from "lucide-react";
 
 import {
@@ -14,6 +14,7 @@ interface MidnightAccentPickerProps {
   value: HexColor | null;
   mode: "light" | "dark";
   onChange: (color: HexColor | null) => void;
+  onInvalidInputChange: (invalid: boolean) => void;
   disabled?: boolean;
 }
 
@@ -21,19 +22,25 @@ export function MidnightAccentPicker({
   value,
   mode,
   onChange,
+  onInvalidInputChange,
   disabled = false,
 }: MidnightAccentPickerProps) {
   const inputId = useId();
   const errorId = useId();
 
-  const [customInput, setCustomInput] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ value: HexColor | null; text: string } | null>(null);
+  const customInput = draft?.value === value ? draft.text : null;
 
   const inputValue = customInput ?? value ?? "";
 
   const normalizedInput = normalizeAccentColor(inputValue);
 
   const invalidInput =
-    inputValue.length > 0 && normalizedInput === null;
+    customInput !== null && normalizedInput === null;
+
+  useEffect(() => {
+    onInvalidInputChange(invalidInput);
+  }, [invalidInput, onInvalidInputChange]);
 
   const selectedPreset = MIDNIGHT_ACCENT_PRESETS.find(
     (preset) => preset.color === value
@@ -44,18 +51,16 @@ export function MidnightAccentPicker({
       ? "Original monochrome"
       : selectedPreset?.name ?? "Custom color";
 
-  const surfaces: readonly HexColor[] =
-    mode === "dark"
-      ? ["#121212", "#1C1C1C", "#272727"]
-      : ["#F4F4F5", "#FFFFFF", "#E9E9EC"];
 
-  const palette =
-    value === null
-      ? null
-      : createMidnightAccentPalette(value, mode, surfaces);
+
+  const palette = useMemo(
+    () => value === null ? null : createMidnightAccentPalette(value, mode),
+    [value, mode]
+  );
 
   function selectColor(color: HexColor | null) {
-    setCustomInput(null);
+    setDraft(null);
+    onInvalidInputChange(false);
     onChange(color);
   }
 
@@ -121,7 +126,7 @@ export function MidnightAccentPicker({
           Accent presets
         </h4>
 
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 min-[400px]:grid-cols-3 sm:grid-cols-4">
           {MIDNIGHT_ACCENT_PRESETS.map((preset) => {
             const selected = value === preset.color;
 
@@ -205,7 +210,7 @@ export function MidnightAccentPicker({
               type="text"
               value={inputValue}
               placeholder="#10B981"
-              maxLength={7}
+              maxLength={32}
               autoComplete="off"
               spellCheck={false}
               disabled={disabled}
@@ -214,12 +219,12 @@ export function MidnightAccentPicker({
               onChange={(event) => {
                 const next = event.target.value.toUpperCase();
 
-                setCustomInput(next);
-
                 const color = normalizeAccentColor(next);
-
                 if (color) {
-                  onChange(color);
+                  selectColor(color);
+                } else {
+                  setDraft({ text: next, value });
+                  onInvalidInputChange(true);
                 }
               }}
               className="h-11 w-full rounded-lg border border-border bg-surface-secondary px-3 font-mono text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
@@ -239,7 +244,8 @@ export function MidnightAccentPicker({
         </p>
       </div>
 
-      <div className="space-y-4 rounded-xl border border-border bg-surface-secondary p-4">
+      <div className="space-y-4 rounded-xl border border-border bg-surface-secondary p-4"
+        data-theme="midnight" data-mode={mode}>
         <div className="flex items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-semibold text-foreground">

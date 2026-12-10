@@ -15,7 +15,9 @@ import {
 
 import {
   inspectEmulatorExport,
+  recordFreshExportProject,
   assertValidEmulatorExport,
+  assertImportableEmulatorExport,
 } from "./persistence.mjs";
 
 import {
@@ -76,6 +78,10 @@ async function assertSaveAllowed() {
         ),
       ].join("\n"),
     );
+  }
+
+  if (recovery.primary.valid) {
+    assertImportableEmulatorExport(recovery.primary, { allowUnlabeled: true });
   }
 
   await assertEmulatorsReachable();
@@ -144,6 +150,8 @@ async function saveEmulators() {
           "--only",
           EMULATOR_SERVICES.join(","),
         ]);
+
+        await recordFreshExportProject(exportDirectory);
 
         const inspection =
           assertValidEmulatorExport(

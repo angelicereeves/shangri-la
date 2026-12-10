@@ -53,6 +53,7 @@ interface ThemeStepProps
   onThemeSelect: (themeId: ThemeId) => void;
   onModeSelect: (mode: AppearanceMode) => void;
   onAccentSelect: (color: HexColor | null) => void;
+  onInvalidAccentChange: (invalid: boolean) => void;
 }
 
 export default function ThemeStep({
@@ -60,6 +61,7 @@ export default function ThemeStep({
   onThemeSelect,
   onModeSelect,
   onAccentSelect,
+  onInvalidAccentChange,
   disabled = false,
 }: ThemeStepProps) {
   const selectedTheme = getTheme(data.theme);
@@ -169,7 +171,10 @@ export default function ThemeStep({
 
       <ThemeSelector
         selectedTheme={data.theme}
-        onSelect={onThemeSelect}
+        onSelect={(theme) => {
+          if (theme !== "midnight") onInvalidAccentChange(false);
+          onThemeSelect(theme);
+        }}
         disabled={disabled}
       />
 
@@ -183,6 +188,7 @@ export default function ThemeStep({
             }
             mode={resolvedAppearanceMode}
             onChange={onAccentSelect}
+            onInvalidInputChange={onInvalidAccentChange}
             disabled={disabled}
           />
         </div>

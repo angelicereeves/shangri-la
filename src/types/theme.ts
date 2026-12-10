@@ -54,8 +54,8 @@ export interface ThemeContextValue {
   saveTheme: (themeId: ThemeId) => Promise<void>;
 
   saveAppearance: (
-    themeId: ThemeId,
-    midnightAccent: HexColor | null
+    themeId?: ThemeId,
+    midnightAccent?: HexColor | null
   ) => Promise<void>;
 
   saveAppearanceMode: (mode: AppearanceMode) => Promise<void>;

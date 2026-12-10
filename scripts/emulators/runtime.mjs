@@ -1,4 +1,5 @@
 import net from "node:net";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 
@@ -15,12 +16,29 @@ import {
 
 export async function assertFirebaseCliAvailable() {
   await fs.access(FIREBASE_CLI_PATH);
-  await fs.access(FIREBASE_CONFIG_PATH);
+  const configPath = await fs.realpath(FIREBASE_CONFIG_PATH);
+  const root = await fs.realpath(PROJECT_ROOT);
+  const relative = path.relative(root, configPath);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("The emulator configuration must resolve inside this worktree.");
+  }
 
-  if (!PROJECT_ID.startsWith("demo-")) {
-    throw new Error(
-      "Emulator operations require a demo Firebase project.",
-    );
+  const { emulators } = JSON.parse(await fs.readFile(configPath, "utf8"));
+  const ports = new Set();
+  for (const [service, expectedPort] of Object.entries(EMULATOR_PORTS)) {
+    const { host, port } = emulators?.[service] ?? {};
+    if (host !== EMULATOR_HOST || port !== expectedPort) {
+      throw new Error(`The ${service} emulator configuration must use ${EMULATOR_HOST}:${expectedPort}.`);
+    }
+    ports.add(port);
+  }
+
+  for (const [service, defaultPort] of [["hub", 4400], ["logging", 4500]]) {
+    const { host = EMULATOR_HOST, port = defaultPort } = emulators?.[service] ?? {};
+    if (host !== EMULATOR_HOST || !Number.isInteger(port) || port < 1 || port > 65535 || ports.has(port)) {
+      throw new Error(`Invalid or conflicting ${service} emulator endpoint.`);
+    }
+    ports.add(port);
   }
 }
 

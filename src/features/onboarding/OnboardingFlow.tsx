@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useState,
   type ReactNode,
 } from "react";
 
@@ -48,6 +49,7 @@ export default function OnboardingFlow() {
   const router = useRouter();
 
   const { isAuthenticated } = useAuth();
+  const [invalidAccent, setInvalidAccent] = useState(false);
 
   const {
     data,
@@ -165,7 +167,7 @@ export default function OnboardingFlow() {
     onboardingDataSchema.safeParse(data);
 
   const canContinue =
-    validation.success && !busy;
+    validation.success && !busy && (currentStep !== "theme" || !invalidAccent);
 
   const stepProps = {
     data,
@@ -195,6 +197,7 @@ export default function OnboardingFlow() {
           onThemeSelect={selectTheme}
           onModeSelect={selectAppearanceMode}
           onAccentSelect={selectMidnightAccent}
+          onInvalidAccentChange={setInvalidAccent}
         />
       );
       break;
@@ -253,14 +256,16 @@ export default function OnboardingFlow() {
       exiting={exiting}
       hasSavedProgress={hasSavedProgress}
       onExit={() => void exit()}
+      exitDisabled={currentStep === "theme" && invalidAccent}
       navigation={
         <OnboardingNavigation
-          onBack={() => void goBack()}
+          onBack={() => { setInvalidAccent(false); void goBack(); }}
           onContinue={handleContinue}
-          onSkip={() => void skipStep()}
+          onSkip={() => { setInvalidAccent(false); void skipStep(); }}
           isFirstStep={isFirstStep}
           isLastStep={isLastStep}
           canSkip={canSkip}
+          skipDisabled={currentStep === "theme" && invalidAccent}
           canContinue={canContinue}
           saving={busy}
         />
@@ -269,7 +274,7 @@ export default function OnboardingFlow() {
       {error && (
         <div className="mb-6">
           <FormAlert message={error} />
-          <button type="button" className="button-secondary mt-3" onClick={retry} disabled={saving || exiting}>
+          <button type="button" className="button-secondary mt-3" onClick={() => { setInvalidAccent(false); retry(); }} disabled={saving || exiting}>
             Reload saved progress
           </button>
         </div>

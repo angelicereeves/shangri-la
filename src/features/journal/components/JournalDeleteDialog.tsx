@@ -122,7 +122,7 @@ export default function JournalDeleteDialog({
               type="button"
               disabled={pending}
               onClick={() => onConfirm(entry)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger px-5 py-3 text-sm font-semibold text-on-danger transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pending ? (
                 <LoaderCircle className="h-4 w-4 animate-spin" />
