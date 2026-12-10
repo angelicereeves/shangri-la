@@ -14,7 +14,9 @@
     "emulators:restore": "node scripts/emulators/start.mjs",
     "emulators:backup": "node scripts/emulators/backup.mjs",
     "emulators:status": "node scripts/emulators/status.mjs",
-    "emulators:fresh": "node scripts/emulators/start.mjs --fresh"
+    "emulators:fresh": "node scripts/emulators/start.mjs --fresh",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

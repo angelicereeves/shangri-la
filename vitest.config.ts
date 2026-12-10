@@ -15,6 +15,10 @@ export default defineConfig({
 
     globals: false,
 
+    // Limit parallel workers to reduce resource contention
+    // during large application-wide test runs.
+    maxWorkers: 4,
+
     include: [
       "src/**/*.test.ts",
       "src/**/*.test.tsx",

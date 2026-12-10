@@ -2571,6 +2571,39 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // Goals writes are performed by the authenticated server transaction.
+    match /users/{uid}/goals/{goalId} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+
+      match /{collection}/{id} {
+        allow get, list: if isOwner(uid) && collection in [
+          'milestones', 'actions', 'configurationRevisions', 'measurementRevisions',
+          'planningRevisions', 'structuralRevisions', 'progressRecords',
+          'progressRevisions', 'historyEvents', 'progressText', 'derivationEvidence',
+          'reflections', 'checkIns', 'reviews'
+        ];
+        allow write: if false;
+      }
+    }
+
+    match /users/{uid}/goalRecurringDefinitions/{definitionId} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+
+      match /{collection}/{id} {
+        allow get, list: if isOwner(uid) && collection in ['revisions', 'occurrences'];
+        allow write: if false;
+      }
+    }
+
+    match /users/{uid}/{collection}/{id} {
+      allow get, list: if isOwner(uid) && collection in [
+        'goalCategories', 'goalVisions', 'goalValues', 'goalAspirations'
+      ];
+      allow write: if false;
+    }
+
     // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================

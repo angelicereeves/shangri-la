@@ -12,3 +12,8 @@ export * from "./scheduleReconciliation";
 export * from "./journal";
 export * from "./habits";
 export * from "./habitDeletion";
+export * from "./goals";
+export * from "./goalMeasurement";
+export * from "./goalProgress";
+export * from "./goalRevision";
+export * from "./goalHistory";
