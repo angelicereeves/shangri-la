@@ -126,3 +126,69 @@ export function prepareValidatedGrowthDocument(
 
   return serialized;
 }
+
+/* =========================================================
+   Canonical stored document validation
+========================================================= */
+
+/**
+ * Validates an authoritative persisted Growth document.
+ *
+ * Unlike write preparation, this function rejects stored
+ * values that would be changed by schema normalization.
+ *
+ * The supplied schema must describe the entire persisted
+ * document and produce canonical Firestore-compatible data.
+ *
+ * This function does not perform authorization, identity
+ * verification, concurrency checks or persistence writes.
+ */
+export function parseCanonicalGrowthDocument<
+  Schema extends z.ZodType,
+>(
+  stored: unknown,
+  schema: Schema,
+): z.output<Schema> {
+  try {
+    const structural =
+      serializeGrowthDocument(stored, {
+        undefinedProperties: "reject",
+      });
+
+    const parsed = schema.safeParse(structural);
+
+    if (!parsed.success) {
+      throw new GrowthDomainError(
+        "INTEGRITY_ERROR",
+        "Stored Growth document failed schema validation.",
+      );
+    }
+
+    const canonical =
+      prepareGrowthFirestoreData(parsed.data);
+
+    if (!equalFirestoreValues(structural, canonical)) {
+      throw new GrowthDomainError(
+        "INTEGRITY_ERROR",
+        "Stored Growth document contains noncanonical values.",
+      );
+    }
+
+    return parsed.data;
+  } catch (error) {
+    if (
+      error instanceof GrowthDomainError &&
+      (
+        error.code === "VALIDATION_FAILED" ||
+        error.code === "LIMIT_EXCEEDED"
+      )
+    ) {
+      throw new GrowthDomainError(
+        "INTEGRITY_ERROR",
+        "Stored Growth document contains invalid persistence data.",
+      );
+    }
+
+    throw error;
+  }
+}

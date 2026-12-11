@@ -363,3 +363,209 @@ describe("Growth document size", () => {
     ).toThrow();
   });
 });
+
+/* =========================================================
+   Undefined property serialization policies
+========================================================= */
+
+describe("Growth undefined property serialization policies", () => {
+  it("preserves default undefined property omission", () => {
+    expect(
+      serializeGrowthDocument({
+        name: "Development",
+        description: undefined,
+      }),
+    ).toEqual({
+      name: "Development",
+    });
+  });
+
+  it("supports explicit undefined property omission", () => {
+    expect(
+      serializeGrowthDocument(
+        {
+          name: "Development",
+          description: undefined,
+        },
+        {
+          undefinedProperties: "omit",
+        },
+      ),
+    ).toEqual({
+      name: "Development",
+    });
+  });
+
+  it("rejects undefined root object properties in strict mode", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        {
+          name: "Development",
+          description: undefined,
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow(
+      "Growth documents cannot contain undefined object properties.",
+    );
+  });
+
+  it("rejects undefined nested object properties in strict mode", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        {
+          metadata: {
+            source: undefined,
+          },
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow(
+      "Growth documents cannot contain undefined object properties.",
+    );
+  });
+
+  it("rejects undefined object properties inside arrays", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        {
+          entries: [
+            {
+              id: "one",
+              description: undefined,
+            },
+          ],
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow(
+      "Growth documents cannot contain undefined object properties.",
+    );
+  });
+
+  it("propagates strict mode through multiple nesting levels", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        {
+          first: {
+            second: [
+              {
+                third: {
+                  fourth: undefined,
+                },
+              },
+            ],
+          },
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow(
+      "Growth documents cannot contain undefined object properties.",
+    );
+  });
+
+  it("accepts canonical documents in strict mode", () => {
+    const source = {
+      name: "Development",
+      metadata: {
+        active: true,
+      },
+      entries: [
+        {
+          id: "one",
+        },
+      ],
+    };
+
+    expect(
+      serializeGrowthDocument(source, {
+        undefinedProperties: "reject",
+      }),
+    ).toEqual(source);
+  });
+
+  it("preserves explicit null values in strict mode", () => {
+    expect(
+      serializeGrowthDocument(
+        {
+          description: null,
+          metadata: {
+            source: null,
+          },
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toEqual({
+      description: null,
+      metadata: {
+        source: null,
+      },
+    });
+  });
+
+  it("continues rejecting undefined array elements in strict mode", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        {
+          entries: ["one", undefined],
+        },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow();
+  });
+
+  it("continues rejecting sparse arrays in strict mode", () => {
+    const entries = new Array(2);
+
+    entries[1] = "two";
+
+    expect(() =>
+      serializeGrowthDocument(
+        { entries },
+        {
+          undefinedProperties: "reject",
+        },
+      ),
+    ).toThrow();
+  });
+
+  it("preserves write preparation omission behavior", () => {
+    expect(
+      prepareGrowthFirestoreData({
+        name: "Development",
+        description: undefined,
+        metadata: {
+          source: undefined,
+        },
+      }),
+    ).toEqual({
+      name: "Development",
+      metadata: {},
+    });
+  });
+
+  it("rejects unsupported runtime serialization policies", () => {
+    expect(() =>
+      serializeGrowthDocument(
+        { name: "Development" },
+        {
+          undefinedProperties: "invalid" as never,
+        },
+      ),
+    ).toThrow(
+      "Invalid Growth undefined property policy.",
+    );
+  });
+});

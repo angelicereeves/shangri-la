@@ -124,6 +124,16 @@ describe("Growth organization execution contexts", () => {
     >();
   });
 
+  it("uses the native Firebase Admin database", () => {
+    expectTypeOf<
+      CreateDomainContext["database"]
+    >().toEqualTypeOf<Firestore>();
+
+    expectTypeOf<
+      UpdateDomainContext["database"]
+    >().toEqualTypeOf<Firestore>();
+  });
+
   it("uses the native Firebase Admin transaction", () => {
     expectTypeOf<
       CreateDomainContext["transaction"]

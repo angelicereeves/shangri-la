@@ -268,6 +268,7 @@ export async function runGrowthOrganizationTransaction<
         operationType,
         request: handlerPrepared.request,
         timestamp,
+        database,
         transaction,
       };
 

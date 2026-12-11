@@ -616,6 +616,7 @@ describe("Organization transaction execution context", () => {
       operationType: CREATE_OPERATION,
       request: createRequest(),
       timestamp: TIMESTAMP,
+      database: harness.dependencies.database,
       transaction: harness.transactionInstance,
       generatedEntityId: GENERATED_ID,
     });
@@ -643,6 +644,7 @@ describe("Organization transaction execution context", () => {
       operationType: UPDATE_OPERATION,
       request: updateRequest(),
       timestamp: TIMESTAMP,
+      database: harness.dependencies.database,
       transaction: harness.transactionInstance,
     });
   });

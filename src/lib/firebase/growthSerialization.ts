@@ -25,6 +25,14 @@ export interface GrowthFirestoreObject {
   [key: string]: GrowthFirestoreValue;
 }
 
+export type GrowthUndefinedPropertyPolicy =
+  | "omit"
+  | "reject";
+
+export interface GrowthSerializationOptions {
+  readonly undefinedProperties?: GrowthUndefinedPropertyPolicy;
+}
+
 /* =========================================================
    Serialization errors
 ========================================================= */
@@ -66,6 +74,7 @@ function serializeValue(
   value: unknown,
   ancestors: WeakSet<object>,
   depth: number,
+  undefinedProperties: GrowthUndefinedPropertyPolicy,
   parentIsArray = false,
 ): GrowthFirestoreValue {
   if (
@@ -148,6 +157,7 @@ function serializeValue(
             descriptor.value,
             ancestors,
             depth + 1,
+            undefinedProperties,
             true,
           ),
         );
@@ -191,6 +201,12 @@ function serializeValue(
       }
 
       if (descriptor.value === undefined) {
+        if (undefinedProperties === "reject") {
+          return invalidValue(
+            "Growth documents cannot contain undefined object properties.",
+          );
+        }
+
         continue;
       }
 
@@ -200,6 +216,7 @@ function serializeValue(
           descriptor.value,
           ancestors,
           depth + 1,
+          undefinedProperties,
         ),
       ]);
     }
@@ -216,7 +233,22 @@ function serializeValue(
 
 export function serializeGrowthDocument(
   value: unknown,
+  options: GrowthSerializationOptions = {},
 ): GrowthFirestoreObject {
+  const undefinedProperties =
+    options.undefinedProperties === undefined
+      ? "omit"
+      : options.undefinedProperties;
+
+  if (
+    undefinedProperties !== "omit" &&
+    undefinedProperties !== "reject"
+  ) {
+    return invalidValue(
+      "Invalid Growth undefined property policy.",
+    );
+  }
+
   if (!isPlainObject(value)) {
     return invalidValue(
       "A Growth document must be a plain object.",
@@ -227,6 +259,7 @@ export function serializeGrowthDocument(
     value,
     new WeakSet<object>(),
     0,
+    undefinedProperties,
   ) as GrowthFirestoreObject;
 }
 

@@ -43,6 +43,8 @@ export interface GrowthOrganizationExecutionContextBase<
     GrowthOrganizationRequestFor<Operation>
   >;
 
+  readonly database: Firestore;
+
   readonly transaction: Transaction;
 }
 
