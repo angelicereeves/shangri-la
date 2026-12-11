@@ -109,6 +109,9 @@ service cloud.firestore {
         && data.sleepGoalMinutes <= 1440;
     }
 
+    // Accept canonical and historical feature preference maps.
+    // Historical identifiers remain readable without requiring
+    // an eager migration of existing user documents.
     function validFeatures(data) {
       return data is map
 
@@ -116,8 +119,6 @@ service cloud.firestore {
           'schedule',
           'physical-wellness',
           'mental-wellness',
-          'professional-growth',
-          'personal-growth',
           'habits',
           'goals',
           'journal',
@@ -136,6 +137,7 @@ service cloud.firestore {
           'schedule',
           'physical-wellness',
           'mental-wellness',
+          'growth',
           'professional-growth',
           'personal-growth',
           'habits',
@@ -156,8 +158,16 @@ service cloud.firestore {
         && data.schedule is bool
         && data['physical-wellness'] is bool
         && data['mental-wellness'] is bool
-        && data['professional-growth'] is bool
-        && data['personal-growth'] is bool
+
+        && (!('growth' in data)
+          || data.growth is bool)
+
+        && (!('professional-growth' in data)
+          || data['professional-growth'] is bool)
+
+        && (!('personal-growth' in data)
+          || data['personal-growth'] is bool)
+
         && data.habits is bool
         && data.goals is bool
         && data.journal is bool
@@ -171,6 +181,52 @@ service cloud.firestore {
         && data['job-search'] is bool
         && data.projects is bool
         && data.learning is bool;
+    }
+
+    // Requires prior validation through validFeatures().
+    // New documents must use the canonical feature contract.
+    function canonicalFeatures(data) {
+      return 'growth' in data
+        && !data.keys().hasAny([
+          'professional-growth',
+          'personal-growth',
+          'library'
+        ]);
+    }
+
+    // Historical identifiers may remain unchanged.
+    // Once canonical Growth exists, historical identifiers
+    // may also be removed, but never added or modified.
+    function validHistoricalFeatureTransition(previous, next, key) {
+      return (
+        !(key in next)
+        && (!(key in previous) || 'growth' in next)
+      )
+      || (
+        key in previous
+        && key in next
+        && previous[key] == next[key]
+      );
+    }
+
+    // Requires prior validation of next through validFeatures().
+    // Permit lazy migration without allowing canonical
+    // preferences to regress into historical representations.
+    function validFeatureTransition(previous, next) {
+      return (!('growth' in previous) || 'growth' in next)
+        && validHistoricalFeatureTransition(
+          previous, next, 'professional-growth'
+        )
+        && validHistoricalFeatureTransition(
+          previous, next, 'personal-growth'
+        )
+        && (
+          !('library' in next)
+          || (
+            'library' in previous
+            && next.library == previous.library
+          )
+        );
     }
 
     function validIntentions(values) {
@@ -695,7 +751,7 @@ service cloud.firestore {
           && validPreferences(request.resource.data)
           && validNotifications(request.resource.data.notifications)
           && validPrivacy(request.resource.data.privacy)
-          && !('library' in request.resource.data.features);
+          && canonicalFeatures(request.resource.data.features);
 
         allow update: if isOwner(userId)
           && preferenceId == 'general'
@@ -704,8 +760,10 @@ service cloud.firestore {
             || validNotifications(request.resource.data.notifications))
           && (request.resource.data.privacy == resource.data.privacy
             || validPrivacy(request.resource.data.privacy))
-          && (!('library' in request.resource.data.features)
-            || request.resource.data.features.library == resource.data.features.get('library', null));
+          && validFeatureTransition(
+            resource.data.features,
+            request.resource.data.features
+          );
 
         allow delete: if false;
       }
@@ -735,7 +793,10 @@ service cloud.firestore {
           && !('completedAt'
             in request.resource.data)
           && request.resource.data.currentStep == 'welcome'
-          && request.resource.data.completedSteps.size() == 0;
+          && request.resource.data.completedSteps.size() == 0
+          && canonicalFeatures(
+            request.resource.data.data.features
+          );
 
         allow update: if isOwner(userId)
 
@@ -746,6 +807,11 @@ service cloud.firestore {
           )
 
           && !('completedAt' in resource.data)
+
+          && validFeatureTransition(
+            resource.data.data.features,
+            request.resource.data.data.features
+          )
 
           && request.resource.data.version
             == resource.data.version

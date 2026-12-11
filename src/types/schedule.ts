@@ -10,7 +10,10 @@ import type {
   BaseEntity,
 } from "./common";
 
-import type { FeatureId } from "./features";
+import {
+  SCHEDULE_LINKED_FEATURE_IDS,
+  type FeatureId,
+} from "./features";
 
 import type {
   RemovedDailyActivityRecord,
@@ -162,8 +165,7 @@ export interface ScheduleActivityTiming {
  * schedule links for historical compatibility.
  */
 export type ScheduleLinkedFeatureId =
-  | FeatureId
-  | "library";
+  (typeof SCHEDULE_LINKED_FEATURE_IDS)[number];
 
 export interface ScheduleActivityLink {
   feature: ScheduleLinkedFeatureId;

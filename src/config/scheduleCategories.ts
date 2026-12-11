@@ -34,7 +34,7 @@ export const scheduleCategories:
     description: "Employment and career development.",
     defaultColor: "blue",
     defaultIcon: "briefcase",
-    linkedFeature: "professional-growth",
+    linkedFeature: "growth",
   },
   {
     id: "business",
@@ -74,7 +74,7 @@ export const scheduleCategories:
     description: "Individual interests, enjoyment and free time.",
     defaultColor: "sky",
     defaultIcon: "sparkles",
-    linkedFeature: "personal-growth",
+    linkedFeature: "growth",
   },
   {
     id: "relationship",

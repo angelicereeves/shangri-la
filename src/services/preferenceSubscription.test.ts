@@ -402,3 +402,121 @@ describe("committed preference refresh", () => {
     expect(mocks.getDocFromServer).toHaveBeenCalledWith(documentReference);
   });
 });
+
+describe("Historical Growth preference subscriptions", () => {
+  it.each([
+    [true, true, true],
+    [true, false, true],
+    [false, true, true],
+    [false, false, false],
+  ])(
+    "normalizes professional=%s personal=%s to Growth=%s",
+    (professional, personal, expected) => {
+      const subscription = startSubscription();
+      const preferences = createPreferences();
+
+      const historical = {
+        ...preferences.features,
+      };
+
+      delete historical.growth;
+
+      historical["professional-growth"] = professional;
+      historical["personal-growth"] = personal;
+
+      subscription.emit(
+        createSnapshot({
+          ...preferences,
+          features: historical,
+        })
+      );
+
+      expect(subscription.onPreferences).toHaveBeenCalledWith({
+        ...preferences,
+        features: {
+          ...preferences.features,
+          growth: expected,
+        },
+      });
+
+      expect(subscription.onError).not.toHaveBeenCalled();
+    }
+  );
+
+  it("prioritizes canonical Growth in mixed documents", () => {
+    const subscription = startSubscription();
+    const preferences = createPreferences();
+
+    subscription.emit(
+      createSnapshot({
+        ...preferences,
+        features: {
+          ...preferences.features,
+          growth: false,
+          "professional-growth": true,
+          "personal-growth": true,
+        },
+      })
+    );
+
+    expect(subscription.onPreferences).toHaveBeenCalledWith({
+      ...preferences,
+      features: {
+        ...preferences.features,
+        growth: false,
+      },
+    });
+
+    expect(subscription.onError).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed historical Growth values", () => {
+    const subscription = startSubscription();
+    const preferences = createPreferences();
+
+    subscription.emit(
+      createSnapshot({
+        ...preferences,
+        features: {
+          ...preferences.features,
+          "professional-growth": "true",
+        },
+      })
+    );
+
+    expect(subscription.onPreferences).not.toHaveBeenCalled();
+    expect(subscription.onError).toHaveBeenCalledWith(
+      expect.any(Error)
+    );
+  });
+
+  it("normalizes historical Growth on committed refresh", async () => {
+    const preferences = createPreferences();
+
+    const historical = {
+      ...preferences.features,
+    };
+
+    delete historical.growth;
+
+    historical["professional-growth"] = false;
+    historical["personal-growth"] = false;
+
+    mocks.getDocFromServer.mockResolvedValue(
+      createSnapshot({
+        ...preferences,
+        features: historical,
+      })
+    );
+
+    await expect(
+      getCommittedUserPreferences(uid)
+    ).resolves.toEqual({
+      ...preferences,
+      features: {
+        ...preferences.features,
+        growth: false,
+      },
+    });
+  });
+});

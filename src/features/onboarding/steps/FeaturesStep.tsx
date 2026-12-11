@@ -5,7 +5,6 @@ import {
   CalendarDays,
   Dumbbell,
   Brain,
-  BriefcaseBusiness,
   Sprout,
   Repeat2,
   Target,
@@ -50,9 +49,8 @@ const featureIcons: Record<
 
   "mental-wellness": Brain,
 
-  "professional-growth": BriefcaseBusiness,
+  growth: Sprout,
 
-  "personal-growth": Sprout,
 
   habits: Repeat2,
 

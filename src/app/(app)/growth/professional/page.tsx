@@ -1,13 +1,5 @@
-import type { Metadata } from "next";
-
-import ModuleLanding from "@/components/shared/ModuleLanding";
-
-export const metadata: Metadata = {
-  title: "Professional Development",
-};
+import { redirect } from "next/navigation";
 
 export default function ProfessionalGrowthPage() {
-  return (
-    <ModuleLanding moduleId="professional-growth" />
-  );
+  redirect("/growth");
 }

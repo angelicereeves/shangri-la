@@ -3,7 +3,6 @@ import {
   CalendarDays,
   Dumbbell,
   Brain,
-  BriefcaseBusiness,
   Sprout,
   Repeat2,
   Target,
@@ -91,29 +90,17 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: "growth",
 
-    label: "Personal Growth",
+    label: "Development",
 
     items: [
       {
-        id: "professional-growth",
-        label: "Professional Development",
-        shortLabel: "Professional",
+        id: "growth",
+        label: "Growth",
         description:
-          "Develop your skills, career and professional potential.",
-        href: ROUTES.GROWTH.PROFESSIONAL,
-        icon: BriefcaseBusiness,
-        feature: "professional-growth",
-      },
-
-      {
-        id: "personal-growth",
-        label: "Personal Development",
-        shortLabel: "Personal",
-        description:
-          "Explore your interests, creativity and individuality.",
-        href: ROUTES.GROWTH.PERSONAL,
+          "Develop skills, explore interests and pursue meaningful personal and professional development.",
+        href: ROUTES.GROWTH.ROOT,
         icon: Sprout,
-        feature: "personal-growth",
+        feature: "growth",
       },
 
       {
@@ -222,14 +209,6 @@ export const additionalPageInformation: PageInformation[] = [
       "Make time for your physical and mental wellbeing.",
     href: ROUTES.WELLNESS.ROOT,
     icon: HeartPulse,
-  },
-
-  {
-    title: "Growth",
-    description:
-      "Make space for learning, curiosity and meaningful development.",
-    href: ROUTES.GROWTH.ROOT,
-    icon: Sprout,
   },
 
   {

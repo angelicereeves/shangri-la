@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { FEATURE_IDS } from "@/types/features";
+import { SCHEDULE_LINKED_FEATURE_IDS } from "@/types/features";
 
 import {
   SCHEDULE_CATEGORY_IDS,
@@ -271,10 +271,7 @@ export const scheduleActivityTimingSchema = z
 
 export const scheduleActivityLinkSchema = z
   .object({
-    feature: z.enum([
-      ...FEATURE_IDS,
-      "library",
-    ]),
+    feature: z.enum(SCHEDULE_LINKED_FEATURE_IDS),
 
     entityType: z
       .string()

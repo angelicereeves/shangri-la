@@ -22,7 +22,7 @@ const app = initializeApp({ projectId, apiKey: "demo-api-key" });
 const auth = getAuth(app);
 connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
 const features = Object.fromEntries([
-  "schedule", "physical-wellness", "mental-wellness", "professional-growth", "personal-growth",
+  "schedule", "physical-wellness", "mental-wellness", "growth",
   "habits", "goals", "journal", "insights", "relationship", "hydration", "sleep", "reading",
   "hobbies", "job-search", "projects", "learning",
 ].map((feature) => [feature, true]));
