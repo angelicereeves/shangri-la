@@ -29,6 +29,7 @@ export const GROWTH_VALIDATION_LIMITS = Object.freeze({
   maximumOrganizationDepth: 3,
 
   maximumDocumentBytes: 500 * 1024,
+  maximumDocumentDepth: 20,
   maximumMutationRequestBytes: 256 * 1024,
 
   maximumActiveTimers: 1,

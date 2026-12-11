@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  growthCanonicalTimestampSchema,
+} from "@/lib/firebase/growthTimestamps";
+
+import {
   GROWTH_REVISION_ENTITY_TYPES,
 } from "@/types/growth/history";
 
@@ -11,7 +15,6 @@ import {
   growthOperationIdSchema,
   growthEventSequenceSchema,
   growthRevisionNumberSchema,
-  growthTimestampSchema,
   growthNotesSchema,
 } from "./primitives";
 
@@ -36,9 +39,9 @@ export const growthHistoricalEventShape = {
 
   sequence: growthEventSequenceSchema,
 
-  occurredAt: growthTimestampSchema,
+  occurredAt: growthCanonicalTimestampSchema,
 
-  recordedAt: growthTimestampSchema,
+  recordedAt: growthCanonicalTimestampSchema,
 
   operationId: growthOperationIdSchema,
 };
@@ -86,7 +89,7 @@ export const growthRevisionMetadataShape = {
 
   operationId: growthOperationIdSchema,
 
-  recordedAt: growthTimestampSchema,
+  recordedAt: growthCanonicalTimestampSchema,
 
   reason: growthNotesSchema.optional(),
 };

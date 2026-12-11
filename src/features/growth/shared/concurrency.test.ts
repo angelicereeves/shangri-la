@@ -184,3 +184,57 @@ describe("Growth concurrency", () => {
     expect(error.fieldErrors).toHaveLength(1);
   });
 });
+
+describe("Growth mutation version runtime integrity", () => {
+  it.each([
+    undefined,
+    null,
+    0,
+    1,
+    "",
+    "false",
+    "true",
+    {},
+    [],
+  ])("rejects invalid change indicator %j", (value) => {
+    expect(() =>
+      resolveGrowthMutationVersion(
+        1,
+        1,
+        value as boolean,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        code: "INTEGRITY_ERROR",
+      }),
+    );
+  });
+
+  it("verifies concurrency before resolving changes", () => {
+    expect(() =>
+      resolveGrowthMutationVersion(
+        2,
+        1,
+        undefined as unknown as boolean,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        code: "VERSION_CONFLICT",
+      }),
+    );
+  });
+
+  it("rejects changed mutations at the version ceiling", () => {
+    expect(() =>
+      resolveGrowthMutationVersion(
+        Number.MAX_SAFE_INTEGER,
+        Number.MAX_SAFE_INTEGER,
+        true,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        code: "LIMIT_EXCEEDED",
+      }),
+    );
+  });
+});

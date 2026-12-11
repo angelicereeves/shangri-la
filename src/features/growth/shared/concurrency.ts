@@ -97,6 +97,13 @@ export function resolveGrowthMutationVersion(
     expectedVersion,
   );
 
+  if (typeof changed !== "boolean") {
+    throw new GrowthDomainError(
+      "INTEGRITY_ERROR",
+      "The entity change indicator is invalid.",
+    );
+  }
+
   return changed
     ? getNextGrowthEntityVersion(currentVersion)
     : currentVersion;

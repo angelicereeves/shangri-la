@@ -494,3 +494,109 @@ describe("Growth query validation", () => {
     ).toBe(false);
   });
 });
+
+
+/* =========================================================
+   Canonical persistence timestamps
+========================================================= */
+
+describe("Growth canonical persistence timestamps", () => {
+  const canonical = "2026-12-11T10:00:00.000Z";
+
+  const noncanonical = [
+    "2026-12-11T11:00:00.000+01:00",
+    "2026-12-11T05:00:00.000-05:00",
+    "2026-12-11T10:00:00.000+00:00",
+    "2026-12-11T10:00:00Z",
+    "2026-12-11T10:00:00.0000Z",
+    "2026-12-11T10:00:00.000",
+    "2026-02-30T10:00:00.000Z",
+    "0000-01-01T10:00:00.000Z",
+  ];
+
+  const historicalEvent = {
+    id: "event-1",
+    userId: "user-1",
+    schemaVersion: 1,
+    entityId: "entity-1",
+    sequence: 1,
+    operationId: "operation-1",
+    occurredAt: canonical,
+    recordedAt: canonical,
+  };
+
+  it("accepts canonical entity timestamps", () => {
+    expect(
+      growthEntitySchema.safeParse({
+        ...entity,
+        createdAt: canonical,
+        updatedAt: canonical,
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each(noncanonical)(
+    "rejects noncanonical creation timestamp %s",
+    (timestamp) => {
+      expect(
+        growthEntitySchema.safeParse({
+          ...entity,
+          createdAt: timestamp,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it.each(noncanonical)(
+    "rejects noncanonical update timestamp %s",
+    (timestamp) => {
+      expect(
+        growthEntitySchema.safeParse({
+          ...entity,
+          updatedAt: timestamp,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts canonical historical timestamps", () => {
+    expect(
+      growthHistoricalEventSchema.safeParse(
+        historicalEvent,
+      ).success,
+    ).toBe(true);
+  });
+
+  it.each(noncanonical)(
+    "rejects noncanonical occurrence timestamp %s",
+    (timestamp) => {
+      expect(
+        growthHistoricalEventSchema.safeParse({
+          ...historicalEvent,
+          occurredAt: timestamp,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it.each(noncanonical)(
+    "rejects noncanonical recording timestamp %s",
+    (timestamp) => {
+      expect(
+        growthHistoricalEventSchema.safeParse({
+          ...historicalEvent,
+          recordedAt: timestamp,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it("preserves retrospective historical recording", () => {
+    expect(
+      growthHistoricalEventSchema.safeParse({
+        ...historicalEvent,
+        occurredAt: "2026-01-01T10:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+});

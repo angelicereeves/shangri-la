@@ -1,12 +1,15 @@
 import { z } from "zod";
 
 import {
+  growthCanonicalTimestampSchema,
+} from "@/lib/firebase/growthTimestamps";
+
+import {
   growthEntityIdSchema,
   growthUserIdSchema,
   growthSchemaVersionSchema,
   growthEntityVersionSchema,
   growthProjectionVersionSchema,
-  growthTimestampSchema,
   growthDateKeySchema,
   growthTimezoneSchema,
   growthOrderSchema,
@@ -23,8 +26,8 @@ export const growthEntityShape = {
   userId: growthUserIdSchema,
   schemaVersion: growthSchemaVersionSchema,
   version: growthEntityVersionSchema,
-  createdAt: growthTimestampSchema,
-  updatedAt: growthTimestampSchema,
+  createdAt: growthCanonicalTimestampSchema,
+  updatedAt: growthCanonicalTimestampSchema,
 };
 
 export const growthEntitySchema = z
@@ -44,7 +47,7 @@ export const growthEntitySchema = z
 ========================================================= */
 
 export const growthArchivableShape = {
-  archivedAt: growthTimestampSchema.optional(),
+  archivedAt: growthCanonicalTimestampSchema.optional(),
 };
 
 export const growthFavoriteShape = {
@@ -106,7 +109,7 @@ export const growthRegionalOccurrenceSchema =
   z.strictObject({
     dateKey: growthDateKeySchema,
     timezone: growthTimezoneSchema,
-    occurredAt: growthTimestampSchema,
+    occurredAt: growthCanonicalTimestampSchema,
   });
 
 /* =========================================================
