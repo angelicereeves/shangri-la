@@ -2910,6 +2910,12 @@ service cloud.firestore {
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
 
+    // Growth organization name reservations are server-managed.
+    // Clients must use authenticated server mutation endpoints.
+    match /users/{uid}/growthUniqueKeys/{id} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
