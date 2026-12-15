@@ -162,6 +162,8 @@ function createHarness(
   };
 
   const snapshot = {
+    id: reference.id,
+    ref: reference,
     exists,
     data: vi.fn(() => stored),
   };
@@ -761,3 +763,192 @@ describe("Invalid authoritative loading requests", () => {
     expectNoWrites(harness);
   });
 });
+
+/* =========================================================
+   Authoritative snapshot identity
+========================================================= */
+
+describe.each(loaders)(
+  "$name snapshot identity integrity",
+  ({ load, create }) => {
+    it.each([
+      "different-entity",
+      "",
+      " ",
+      "invalid/path",
+      "__reserved__",
+    ])(
+      "rejects an inconsistent snapshot identifier: %j",
+      async (snapshotId) => {
+        const harness = createHarness(create());
+
+        harness.snapshot.id = snapshotId;
+
+        await expect(
+          load(harness.context, {
+            entityId: ENTITY_ID,
+            policy: targetPolicy(),
+          }),
+        ).rejects.toMatchObject({
+          code: "INTEGRITY_ERROR",
+          message:
+            "Growth document snapshot identifier does not match its reference.",
+        });
+
+        expect(harness.transaction.get)
+          .toHaveBeenCalledTimes(1);
+
+        expect(harness.snapshot.data)
+          .not.toHaveBeenCalled();
+
+        expectNoWrites(harness);
+      },
+    );
+
+    it("rejects a snapshot without an identifier", async () => {
+      const harness = createHarness(create());
+
+      harness.transaction.get.mockResolvedValueOnce({
+        exists: true,
+        ref: harness.reference,
+        data: harness.snapshot.data,
+      });
+
+      await expect(
+        load(harness.context, {
+          entityId: ENTITY_ID,
+          policy: targetPolicy(),
+        }),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+        message:
+          "Growth document snapshot identifier does not match its reference.",
+      });
+
+      expect(harness.snapshot.data)
+        .not.toHaveBeenCalled();
+
+      expectNoWrites(harness);
+    });
+
+    it("rejects inconsistent snapshot identifiers for references", async () => {
+      const harness = createHarness(create());
+
+      harness.snapshot.id = "different-entity";
+
+      await expect(
+        load(harness.context, {
+          entityId: ENTITY_ID,
+          policy: referencePolicy(),
+        }),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+        message:
+          "Growth document snapshot identifier does not match its reference.",
+      });
+
+      expect(harness.snapshot.data)
+        .not.toHaveBeenCalled();
+
+      expectNoWrites(harness);
+    });
+
+    it("independently rejects corrupted persisted identifiers", async () => {
+      const harness = createHarness({
+        ...create(),
+        id: "different-entity",
+      });
+
+      expect(harness.snapshot.id).toBe(ENTITY_ID);
+
+      await expect(
+        load(harness.context, {
+          entityId: ENTITY_ID,
+          policy: targetPolicy(),
+        }),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      expect(harness.snapshot.data)
+        .toHaveBeenCalledTimes(1);
+
+      expectNoWrites(harness);
+    });
+
+    it("prioritizes snapshot integrity over version conflicts", async () => {
+      const harness = createHarness({
+        ...create(),
+        version: 5,
+      });
+
+      harness.snapshot.id = "different-entity";
+
+      await expect(
+        load(harness.context, {
+          entityId: ENTITY_ID,
+          policy: targetPolicy(1),
+        }),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+        message:
+          "Growth document snapshot identifier does not match its reference.",
+      });
+
+      expect(harness.snapshot.data)
+        .not.toHaveBeenCalled();
+
+      expectNoWrites(harness);
+    });
+
+    it("prioritizes snapshot integrity over archive conflicts", async () => {
+      const harness = createHarness(
+        archive(create()),
+      );
+
+      harness.snapshot.id = "different-entity";
+
+      await expect(
+        load(harness.context, {
+          entityId: ENTITY_ID,
+          policy: targetPolicy(1, "active"),
+        }),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+        message:
+          "Growth document snapshot identifier does not match its reference.",
+      });
+
+      expect(harness.snapshot.data)
+        .not.toHaveBeenCalled();
+
+      expectNoWrites(harness);
+    });
+
+    it("accepts a matching snapshot and persisted identifier", async () => {
+      const stored = create();
+      const harness = createHarness(stored);
+
+      expect(harness.snapshot.id)
+        .toBe(harness.reference.id);
+
+      const result = await load(
+        harness.context,
+        {
+          entityId: ENTITY_ID,
+          policy: targetPolicy(),
+        },
+      );
+
+      expect(result.entity).toStrictEqual(stored);
+
+      expect(result.reference)
+        .toBe(harness.reference);
+
+      expect(harness.snapshot.data)
+        .toHaveBeenCalledTimes(1);
+
+      expectNoWrites(harness);
+    });
+  },
+);

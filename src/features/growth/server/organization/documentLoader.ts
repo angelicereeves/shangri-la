@@ -111,6 +111,13 @@ export async function loadGrowthDocument<
     );
   }
 
+  if (snapshot.id !== input.entityId) {
+    throw new GrowthDomainError(
+      "INTEGRITY_ERROR",
+      "Growth document snapshot identifier does not match its reference.",
+    );
+  }
+
   const stored = snapshot.data();
 
   assertGrowthStoredEntityIntegrity(
