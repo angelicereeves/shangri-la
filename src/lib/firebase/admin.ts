@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   applicationDefault,
+  cert,
   getApps,
   initializeApp,
 } from "firebase-admin/app";
@@ -119,8 +120,44 @@ function initializeFirebaseAdmin() {
     );
   }
 
-  return getExistingAdminApp(projectId) ?? initializeApp({
-    credential: applicationDefault(),
+  const existingApp = getExistingAdminApp(projectId);
+
+  if (existingApp) {
+    return existingApp;
+  }
+
+  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
+
+  if (Boolean(clientEmail) !== Boolean(privateKey)) {
+    throw new Error(
+      "Firebase Admin credentials are incomplete."
+    );
+  }
+
+  if (
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== projectId
+  ) {
+    throw new Error(
+      "Firebase client and Admin project IDs must match."
+    );
+  }
+
+  if (process.env.VERCEL === "1" && (!clientEmail || !privateKey)) {
+    throw new Error(
+      "Firebase Admin credentials are required on Vercel."
+    );
+  }
+
+  return initializeApp({
+    credential:
+      clientEmail && privateKey
+        ? cert({
+            projectId,
+            clientEmail,
+            privateKey: privateKey.replace(/\\n/g, "\n"),
+          })
+        : applicationDefault(),
     projectId,
   });
 }
