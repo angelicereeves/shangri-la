@@ -36,6 +36,10 @@ import {
 
 import { COLLECTIONS } from "@/config/database";
 
+import type {
+  GrowthSkillOperation,
+} from "@/lib/validation/growth/skillMutations";
+
 import { POST } from "./route";
 
 const ENABLED =
@@ -47,6 +51,9 @@ const FIRESTORE_HOST = "127.0.0.1:8085";
 const USER_PREFIX = "growth-api-test-";
 
 const COLLECTION_NAMES = [
+  COLLECTIONS.GROWTH_SKILLS,
+  COLLECTIONS.GROWTH_SKILL_ASSESSMENTS,
+  COLLECTIONS.GROWTH_RECORD_REVISIONS,
   COLLECTIONS.GROWTH_DOMAINS,
   COLLECTIONS.GROWTH_CATEGORIES,
   COLLECTIONS.GROWTH_TAGS,
@@ -258,7 +265,9 @@ describeEmulator(
 
     function execute(
       token: string | undefined,
-      operationType: GrowthOrganizationOperation,
+      operationType:
+        | GrowthOrganizationOperation
+        | GrowthSkillOperation,
       payload: unknown,
       operationId = randomUUID(),
     ) {
@@ -571,6 +580,233 @@ describeEmulator(
 
       await expectReceiptCount(firstUser.userId, 1);
       await expectReceiptCount(secondUser.userId, 1);
+    }, 30000);
+
+    it("creates a skill through the authenticated API", async () => {
+      const user = await createUser();
+
+      const result = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          {
+            title: "TypeScript",
+            targetProficiency: 5,
+          },
+        ),
+      );
+
+      expect(result).toMatchObject({
+        version: 1,
+        changed: true,
+      });
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_SKILLS,
+      ).doc(result.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        id: result.entityId,
+        userId: user.userId,
+        title: "TypeScript",
+        currentProficiency: 0,
+        targetProficiency: 5,
+      });
+
+      await expectReceiptCount(user.userId, 1);
+    }, 30000);
+
+    it("records and corrects an assessment through the API", async () => {
+      const user = await createUser();
+
+      const skill = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "TypeScript" },
+        ),
+      );
+
+      const assessment = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.recordAssessment",
+          {
+            skillId: skill.entityId,
+            proficiency: 3,
+            assessedAt: new Date().toISOString(),
+          },
+        ),
+      );
+
+      const corrected = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.correctAssessment",
+          {
+            entityId: assessment.entityId,
+            expectedVersion: 1,
+            changes: { proficiency: 4 },
+          },
+        ),
+      );
+
+      expect(corrected).toMatchObject({
+        version: 2,
+        changed: true,
+      });
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_SKILLS,
+      ).doc(skill.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        currentProficiency: 4,
+        currentAssessmentId: assessment.entityId,
+        version: 3,
+      });
+
+      const revisions = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_RECORD_REVISIONS,
+      ).get();
+
+      expect(revisions.size).toBe(2);
+
+      await expectReceiptCount(user.userId, 3);
+    }, 30000);
+
+    it("rejects unauthenticated Skills mutations", async () => {
+      const user = await createUser();
+
+      const before = await readState(user.userId);
+
+      for (const token of [
+        undefined,
+        "invalid-token",
+      ]) {
+        await expectFailure(
+          await execute(
+            token,
+            "skill.createSkill",
+            { title: "TypeScript" },
+          ),
+          401,
+          "UNAUTHENTICATED",
+        );
+      }
+
+      expect(await readState(user.userId))
+        .toStrictEqual(before);
+    }, 30000);
+
+    it("rejects client-controlled Skills ownership and proficiency", async () => {
+      const user = await createUser();
+
+      const before = await readState(user.userId);
+
+      for (const controlled of [
+        { userId: "another-user" },
+        { currentProficiency: 5 },
+        { version: 100 },
+      ]) {
+        await expectFailure(
+          await execute(
+            user.token,
+            "skill.createSkill",
+            {
+              title: "TypeScript",
+              ...controlled,
+            },
+          ),
+          400,
+          "VALIDATION_FAILED",
+        );
+      }
+
+      expect(await readState(user.userId))
+        .toStrictEqual(before);
+    }, 30000);
+
+    it("prevents cross-user Skills mutations", async () => {
+      const owner = await createUser();
+      const outsider = await createUser();
+
+      const skill = await expectSuccess(
+        await execute(
+          owner.token,
+          "skill.createSkill",
+          { title: "TypeScript" },
+        ),
+      );
+
+      const ownerBefore = await readState(owner.userId);
+      const outsiderBefore = await readState(outsider.userId);
+
+      await expectFailure(
+        await execute(
+          outsider.token,
+          "skill.updateSkill",
+          {
+            entityId: skill.entityId,
+            expectedVersion: 1,
+            changes: { favorite: true },
+          },
+        ),
+        404,
+        "NOT_FOUND",
+      );
+
+      expect(await readState(owner.userId))
+        .toStrictEqual(ownerBefore);
+
+      expect(await readState(outsider.userId))
+        .toStrictEqual(outsiderBefore);
+    }, 30000);
+
+    it("replays Skills receipts and rejects conflicting requests", async () => {
+      const user = await createUser();
+      const operationId = randomUUID();
+
+      const first = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "TypeScript" },
+          operationId,
+        ),
+      );
+
+      const committed = await readState(user.userId);
+
+      const replay = await expectSuccess(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "TypeScript" },
+          operationId,
+        ),
+      );
+
+      expect(replay).toStrictEqual(first);
+
+      await expectFailure(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "JavaScript" },
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      expect(await readState(user.userId))
+        .toStrictEqual(committed);
+
+      await expectReceiptCount(user.userId, 1);
     }, 30000);
 
     it("rejects a token belonging to a disabled account", async () => {

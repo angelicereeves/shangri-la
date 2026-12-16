@@ -2928,6 +2928,26 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ========================================
+    // GROWTH SKILLS PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/growthSkills/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthSkillAssessments/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Historical revisions are immutable client-side.
+    match /users/{uid}/growthRecordRevisions/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
     // Operation receipts are exclusively server-managed.
     match /users/{uid}/growthOperationReceipts/{id} {
       allow read, write: if false;

@@ -480,6 +480,26 @@ try {
       kinds: ["tag"],
     },
     {
+      name: "growthSkills",
+      readable: true,
+      kinds: ["skill"],
+    },
+    {
+      name: "growthSkillAssessments",
+      readable: true,
+      kinds: ["assessment"],
+    },
+    {
+      name: "growthRecordRevisions",
+      readable: true,
+      kinds: ["skill-assessment-revision"],
+    },
+    {
+      name: "growthMetadata",
+      readable: false,
+      kinds: ["skillGraph"],
+    },
+    {
       name: "growthUniqueKeys",
       readable: false,
       kinds: ["reservation"],
@@ -495,7 +515,10 @@ try {
     const collectionPath = `users/${uid}/${target.name}`;
 
     for (const kind of target.kinds) {
-      const id = `test-${kind}`;
+      const id =
+        kind === "skillGraph"
+          ? "skillGraph"
+          : `test-${kind}`;
       const path = `${collectionPath}/${id}`;
       const creationPath = `${collectionPath}/new-${kind}`;
 

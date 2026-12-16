@@ -24,6 +24,20 @@ import {
   growthMutationSuccess,
 } from "@/features/growth/server/mutationResponses";
 
+import {
+  isGrowthSkillOperation,
+} from "@/lib/validation/growth/skillMutations";
+
+import {
+  readGrowthOperationType,
+  parseGrowthSkillRequest,
+} from "@/lib/validation/growth/skillDispatch";
+
+import {
+  executeGrowthSkillMutation,
+  createGrowthSkillTransactionDependencies,
+} from "@/features/growth/server/skills/executeMutation";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BYTES = 1_000_000;
@@ -124,6 +138,29 @@ export async function POST(
 
     const body =
       await readMutationRequest(request);
+
+    if (
+      isGrowthSkillOperation(
+        readGrowthOperationType(body),
+      )
+    ) {
+      const validated =
+        parseGrowthSkillRequest(body);
+
+      const dependencies =
+        createGrowthSkillTransactionDependencies();
+
+      const result =
+        await executeGrowthSkillMutation(
+          {
+            userId,
+            request: validated,
+          },
+          dependencies,
+        );
+
+      return growthMutationSuccess(result);
+    }
 
     const validated =
       parseGrowthOrganizationRequest(body);

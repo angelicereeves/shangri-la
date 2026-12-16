@@ -11,9 +11,12 @@ import type {
 } from "@/lib/validation/growth/organizationRegistry";
 
 import {
-  findGrowthOrganizationResultSchema,
   parseGrowthOrganizationResult,
 } from "@/lib/validation/growth/organizationDispatch";
+
+import {
+  findGrowthMutationResultSchema,
+} from "@/lib/validation/growth/mutationResultRegistry";
 
 import type {
   GrowthPreparedOrganizationRequest,
@@ -90,7 +93,7 @@ function resolveVerifiedOrganizationReceipt(
       requestFingerprint:
         verified.requestFingerprint,
     },
-    findGrowthOrganizationResultSchema,
+    findGrowthMutationResultSchema,
   );
 }
 
@@ -113,9 +116,8 @@ function resolveVerifiedOrganizationReceipt(
  * Existing receipts are validated against their own
  * operation-specific result schemas before classification.
  *
- * This resolver supports organization operations only.
- * A future module-wide resolver must combine all supported
- * Growth operation registries.
+ * Requests remain organization-specific, while stored
+ * receipts are validated through the shared Growth registry.
  *
  * This function performs no Firestore reads or writes,
  * executes no mutations and does not authenticate callers.
