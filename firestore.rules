@@ -2907,6 +2907,33 @@ service cloud.firestore {
     }
 
     // ========================================
+    // GROWTH ORGANIZATION PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve organization records.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthDomains/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCategories/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthTags/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Operation receipts are exclusively server-managed.
+    match /users/{uid}/growthOperationReceipts/{id} {
+      allow read, write: if false;
+    }
+
+    // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
 

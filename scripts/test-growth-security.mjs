@@ -8,10 +8,12 @@ import {
 } from "@firebase/rules-unit-testing";
 
 import {
+  collection,
   deleteDoc,
   deleteField,
   doc,
   getDoc,
+  getDocs,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -162,6 +164,8 @@ delete missingGrowth.growth;
 
 const missingSchedule = { ...features };
 delete missingSchedule.schedule;
+
+const organizationTestPaths = new Set();
 
 let passed = 0;
 
@@ -457,6 +461,118 @@ try {
     );
   }
 
+  console.log("\n===== ORGANIZATION COLLECTIONS =====");
+
+  const organizationCollections = [
+    {
+      name: "growthDomains",
+      readable: true,
+      kinds: ["domain"],
+    },
+    {
+      name: "growthCategories",
+      readable: true,
+      kinds: ["category", "subcategory"],
+    },
+    {
+      name: "growthTags",
+      readable: true,
+      kinds: ["tag"],
+    },
+    {
+      name: "growthUniqueKeys",
+      readable: false,
+      kinds: ["reservation"],
+    },
+    {
+      name: "growthOperationReceipts",
+      readable: false,
+      kinds: ["receipt"],
+    },
+  ];
+
+  for (const target of organizationCollections) {
+    const collectionPath = `users/${uid}/${target.name}`;
+
+    for (const kind of target.kinds) {
+      const id = `test-${kind}`;
+      const path = `${collectionPath}/${id}`;
+      const creationPath = `${collectionPath}/new-${kind}`;
+
+      organizationTestPaths.add(path);
+      organizationTestPaths.add(creationPath);
+
+      const data = {
+        id,
+        userId: uid,
+        kind,
+        name: "Security fixture",
+        version: 1,
+      };
+
+      await seed(path, data);
+
+      for (const [label, database] of [
+        ["owner", ownerDb],
+        ["outsider", outsiderDb],
+        ["anonymous", anonymousDb],
+      ]) {
+        const reference = doc(database, path);
+        const creationReference = doc(database, creationPath);
+
+        const canRead = target.readable && label === "owner";
+
+        const checkRead = canRead ? allow : deny;
+
+        await checkRead(
+          `${target.name}/${kind}: ${label} get`,
+          getDoc(reference)
+        );
+
+        await deny(
+          `${target.name}/${kind}: ${label} create`,
+          setDoc(creationReference, {
+            ...data,
+            id: `new-${kind}`,
+          })
+        );
+
+        await deny(
+          `${target.name}/${kind}: ${label} update`,
+          updateDoc(reference, { version: 2 })
+        );
+
+        await deny(
+          `${target.name}/${kind}: ${label} replace`,
+          setDoc(reference, {
+            ...data,
+            version: 2,
+          })
+        );
+
+        await deny(
+          `${target.name}/${kind}: ${label} delete`,
+          deleteDoc(reference)
+        );
+      }
+    }
+
+    for (const [label, database] of [
+      ["owner", ownerDb],
+      ["outsider", outsiderDb],
+      ["anonymous", anonymousDb],
+    ]) {
+      const canList = target.readable && label === "owner";
+
+      const checkList = canList ? allow : deny;
+
+      await checkList(
+        `${target.name}: ${label} list`,
+        getDocs(collection(database, collectionPath))
+      );
+    }
+  }
+
   console.log(
     `\nGrowth security assertions passed: ${passed}`
   );
@@ -469,6 +585,10 @@ try {
         await Promise.all([
           deleteDoc(doc(database, preferencePath)),
           deleteDoc(doc(database, onboardingPath)),
+          ...Array.from(
+            organizationTestPaths,
+            (path) => deleteDoc(doc(database, path))
+          ),
         ]);
       }
     );
