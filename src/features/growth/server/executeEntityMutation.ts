@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { z } from "zod";
+
 import type {
   Firestore,
 } from "firebase-admin/firestore";
@@ -51,6 +53,10 @@ import type {
   GrowthPersistenceContext,
 } from "./entityPersistence";
 
+import {
+  validateGrowthEntityMutationResult,
+} from "./entityMutationResultValidation";
+
 /* =========================================================
    Shared transaction contracts
 ========================================================= */
@@ -75,6 +81,8 @@ export interface GrowthEntityMutationResult {
 export interface GrowthEntityMutationExecution<
   Request extends GrowthEntityMutationRequest,
   Identifiers,
+  Result extends GrowthEntityMutationResult =
+    GrowthEntityMutationResult,
 > {
   readonly parseRequest: (
     value: unknown,
@@ -90,7 +98,25 @@ export interface GrowthEntityMutationExecution<
     context: GrowthPersistenceContext,
     request: Request,
     identifiers: Identifiers,
-  ) => Promise<GrowthEntityMutationResult>;
+  ) => Promise<Result>;
+}
+
+/* =========================================================
+   Explicit typed result validation
+========================================================= */
+
+export interface GrowthEntityMutationExecutionWithResult<
+  Request extends GrowthEntityMutationRequest,
+  Identifiers,
+  Result extends GrowthEntityMutationResult,
+> extends GrowthEntityMutationExecution<
+  Request,
+  Identifiers,
+  Result
+> {
+  readonly resultSchemaFor: (
+    request: Request,
+  ) => z.ZodType<Result>;
 }
 
 /* =========================================================
@@ -109,7 +135,24 @@ export function createGrowthEntityTransactionDependencies():
    Shared entity mutation transaction
 ========================================================= */
 
-export async function executeGrowthEntityMutation<
+export function executeGrowthEntityMutation<
+  Request extends GrowthEntityMutationRequest,
+  Identifiers,
+  Result extends GrowthEntityMutationResult,
+>(
+  input: {
+    readonly userId: string;
+    readonly request: unknown;
+  },
+  dependencies: GrowthEntityTransactionDependencies,
+  execution: GrowthEntityMutationExecutionWithResult<
+    Request,
+    Identifiers,
+    Result
+  >,
+): Promise<Result>;
+
+export function executeGrowthEntityMutation<
   Request extends GrowthEntityMutationRequest,
   Identifiers,
 >(
@@ -122,6 +165,27 @@ export async function executeGrowthEntityMutation<
     Request,
     Identifiers
   >,
+): Promise<GrowthEntityMutationResult>;
+
+export async function executeGrowthEntityMutation<
+  Request extends GrowthEntityMutationRequest,
+  Identifiers,
+>(
+  input: {
+    readonly userId: string;
+    readonly request: unknown;
+  },
+  dependencies: GrowthEntityTransactionDependencies,
+  execution:
+    | GrowthEntityMutationExecution<
+        Request,
+        Identifiers
+      >
+    | GrowthEntityMutationExecutionWithResult<
+        Request,
+        Identifiers,
+        GrowthEntityMutationResult
+      >,
 ): Promise<GrowthEntityMutationResult> {
   const owner =
     growthUserIdSchema.safeParse(input.userId);
@@ -155,6 +219,13 @@ export async function executeGrowthEntityMutation<
       "Growth mutation result contract is missing.",
     );
   }
+
+  const executionSchema =
+    "resultSchemaFor" in execution
+      ? execution.resultSchemaFor(
+          structuredClone(request),
+        )
+      : growthEntityMutationResultSchema;
 
   const database = dependencies.database;
 
@@ -201,8 +272,10 @@ export async function executeGrowthEntityMutation<
       );
 
       if (resolution.state === "replay") {
-        return growthEntityMutationResultSchema.parse(
+        return validateGrowthEntityMutationResult(
           resolution.result,
+          resultSchema,
+          executionSchema,
         );
       }
 
@@ -230,19 +303,11 @@ export async function executeGrowthEntityMutation<
       );
 
       const validated =
-        growthEntityMutationResultSchema.safeParse(
+        validateGrowthEntityMutationResult(
           result,
+          resultSchema,
+          executionSchema,
         );
-
-      if (
-        !validated.success ||
-        !resultSchema.safeParse(result).success
-      ) {
-        throw new GrowthDomainError(
-          "INTEGRITY_ERROR",
-          "Invalid Growth mutation result.",
-        );
-      }
 
       const receipt =
         createGrowthOperationReceipt(
@@ -251,7 +316,7 @@ export async function executeGrowthEntityMutation<
             operationId: request.operationId,
             operationType: request.operationType,
             requestFingerprint,
-            result: validated.data,
+            result: validated,
             completedAt: timestamp,
           },
           resultSchema,
@@ -262,7 +327,7 @@ export async function executeGrowthEntityMutation<
         receipt,
       );
 
-      return validated.data;
+      return validated;
     },
   );
 }
