@@ -9,14 +9,20 @@ import {
 
 import {
   collection,
+  collectionGroup,
+  documentId,
   deleteDoc,
   deleteField,
   doc,
   getDoc,
   getDocs,
+  query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 
 const port = Number(
@@ -490,9 +496,37 @@ try {
       kinds: ["assessment"],
     },
     {
+      name: "growthLearningItems",
+      readable: true,
+      kinds: ["learning-item"],
+    },
+    {
+      name: "growthLearningUnits",
+      readable: true,
+      kinds: ["learning-unit"],
+    },
+    {
+      name: "growthLearningProgressEvents",
+      readable: true,
+      kinds: ["learning-progress-event"],
+    },
+    {
+      name: "growthPracticeSessions",
+      readable: true,
+      kinds: ["practice-session"],
+    },
+    {
       name: "growthRecordRevisions",
       readable: true,
-      kinds: ["skill-assessment-revision"],
+      kinds: [
+        "skill-assessment-revision",
+        "practice-session-revision",
+      ],
+    },
+    {
+      name: "growthFutureUnimplemented",
+      readable: false,
+      kinds: ["future-record"],
     },
     {
       name: "growthMetadata",
@@ -594,6 +628,489 @@ try {
         getDocs(collection(database, collectionPath))
       );
     }
+  }
+
+
+  /* =========================================================
+     Scoped Learning and Practice queries
+  ========================================================= */
+
+  console.log("\n===== SCOPED GROWTH QUERIES =====");
+
+  const scopedTargets = [
+    {
+      name: "growthLearningUnits",
+      constraints: [
+        ["learningItemId", "learning-item-001"],
+      ],
+    },
+    {
+      name: "growthLearningProgressEvents",
+      constraints: [
+        ["entityId", "learning-item-001"],
+      ],
+    },
+    {
+      name: "growthRecordRevisions",
+      constraints: [
+        ["entityType", "practice-session"],
+        ["entityId", "practice-session-001"],
+      ],
+    },
+  ];
+
+  for (const target of scopedTargets) {
+    const collectionPath =
+      `users/${uid}/${target.name}`;
+
+    const matchingPath =
+      `${collectionPath}/scoped-matching`;
+
+    const unrelatedPath =
+      `${collectionPath}/scoped-unrelated`;
+
+    organizationTestPaths.add(matchingPath);
+    organizationTestPaths.add(unrelatedPath);
+
+    const fields = Object.fromEntries(
+      target.constraints
+    );
+
+    await seed(matchingPath, {
+      id: "scoped-matching",
+      userId: uid,
+      ...fields,
+    });
+
+    await seed(unrelatedPath, {
+      id: "scoped-unrelated",
+      userId: uid,
+      ...fields,
+      [target.constraints.at(-1)[0]]:
+        "unrelated-entity",
+    });
+
+    const scopedQuery = (database) => query(
+      collection(database, collectionPath),
+      ...target.constraints.map(
+        ([field, value]) => where(field, "==", value)
+      )
+    );
+
+    await allow(
+      `${target.name}: owner scoped query`,
+      getDocs(scopedQuery(ownerDb))
+    );
+
+    const snapshot = await getDocs(
+      scopedQuery(ownerDb)
+    );
+
+    assert.deepEqual(
+      snapshot.docs.map((entry) => entry.id),
+      ["scoped-matching"]
+    );
+
+    passed++;
+
+    console.log(
+      `PASS: ${target.name}: scoped query results`
+    );
+
+    for (const [label, database] of [
+      ["outsider", outsiderDb],
+      ["anonymous", anonymousDb],
+    ]) {
+      await deny(
+        `${target.name}: ${label} scoped query`,
+        getDocs(scopedQuery(database))
+      );
+    }
+  }
+
+
+  /* =========================================================
+     Practice timer singleton permissions
+  ========================================================= */
+
+  console.log("\n===== PRACTICE TIMER SINGLETON =====");
+
+  const timerCollectionPath =
+    `users/${uid}/growthPracticeTimers`;
+
+  const currentTimerPath =
+    `${timerCollectionPath}/current`;
+
+  const noncanonicalTimerPath =
+    `${timerCollectionPath}/noncanonical`;
+
+  const missingTimerPath =
+    `${timerCollectionPath}/missing`;
+
+  for (const path of [
+    currentTimerPath,
+    noncanonicalTimerPath,
+    missingTimerPath,
+  ]) {
+    organizationTestPaths.add(path);
+  }
+
+  const timerData = {
+    id: "current",
+    userId: uid,
+    timerId: "timer-001",
+    status: "running",
+    version: 1,
+  };
+
+  // A missing current timer must be safely readable.
+
+  await allow(
+    "timer: owner get missing current",
+    getDoc(doc(ownerDb, currentTimerPath))
+  );
+
+  assert.equal(
+    (
+      await getDoc(doc(ownerDb, currentTimerPath))
+    ).exists(),
+    false
+  );
+
+  passed++;
+
+  console.log(
+    "PASS: timer: missing current result verified"
+  );
+
+  // Client-side creation must remain prohibited.
+
+  for (const [label, database] of [
+    ["owner", ownerDb],
+    ["outsider", outsiderDb],
+    ["anonymous", anonymousDb],
+  ]) {
+    await deny(
+      `timer: ${label} create current`,
+      setDoc(
+        doc(database, currentTimerPath),
+        timerData
+      )
+    );
+  }
+
+  await seed(currentTimerPath, timerData);
+
+  await seed(noncanonicalTimerPath, {
+    ...timerData,
+    id: "noncanonical",
+  });
+
+  await allow(
+    "timer: owner get current",
+    getDoc(doc(ownerDb, currentTimerPath))
+  );
+
+  assert.deepEqual(
+    (
+      await getDoc(doc(ownerDb, currentTimerPath))
+    ).data(),
+    timerData
+  );
+
+  passed++;
+
+  console.log(
+    "PASS: timer: current contents verified"
+  );
+
+  for (const [label, database] of [
+    ["owner", ownerDb],
+    ["outsider", outsiderDb],
+    ["anonymous", anonymousDb],
+  ]) {
+    const currentRef = doc(
+      database,
+      currentTimerPath
+    );
+
+    const timerCollection = collection(
+      database,
+      timerCollectionPath
+    );
+
+    if (label !== "owner") {
+      await deny(
+        `timer: ${label} get current`,
+        getDoc(currentRef)
+      );
+    }
+
+    await deny(
+      `timer: ${label} get noncanonical`,
+      getDoc(
+        doc(database, noncanonicalTimerPath)
+      )
+    );
+
+    await deny(
+      `timer: ${label} get missing noncanonical`,
+      getDoc(
+        doc(database, missingTimerPath)
+      )
+    );
+
+    await deny(
+      `timer: ${label} list`,
+      getDocs(timerCollection)
+    );
+
+    await deny(
+      `timer: ${label} query current by document ID`,
+      getDocs(query(
+        timerCollection,
+        where(documentId(), "==", "current")
+      ))
+    );
+
+    await deny(
+      `timer: ${label} query by owner`,
+      getDocs(query(
+        timerCollection,
+        where("userId", "==", uid)
+      ))
+    );
+
+    await deny(
+      `timer: ${label} create noncanonical`,
+      setDoc(
+        doc(database, missingTimerPath),
+        {
+          ...timerData,
+          id: "missing",
+        }
+      )
+    );
+
+    for (const [kind, path] of [
+      ["current", currentTimerPath],
+      ["noncanonical", noncanonicalTimerPath],
+    ]) {
+      const reference = doc(database, path);
+
+      await deny(
+        `timer: ${label} update ${kind}`,
+        updateDoc(reference, { version: 2 })
+      );
+
+      await deny(
+        `timer: ${label} replace ${kind}`,
+        setDoc(reference, {
+          ...timerData,
+          id: reference.id,
+          version: 2,
+        })
+      );
+
+      await deny(
+        `timer: ${label} merge ${kind}`,
+        setDoc(
+          reference,
+          { version: 2 },
+          { merge: true }
+        )
+      );
+
+      await deny(
+        `timer: ${label} delete ${kind}`,
+        deleteDoc(reference)
+      );
+    }
+  }
+
+
+  /* =========================================================
+     Collection-group isolation
+  ========================================================= */
+
+  console.log("\n===== COLLECTION GROUP ISOLATION =====");
+
+  const protectedCollections = [
+    "growthLearningItems",
+    "growthLearningUnits",
+    "growthLearningProgressEvents",
+    "growthPracticeSessions",
+    "growthPracticeTimers",
+    "growthRecordRevisions",
+    "growthOperationReceipts",
+    "growthUniqueKeys",
+    "growthMetadata",
+    "growthFutureUnimplemented",
+  ];
+
+  for (const name of protectedCollections) {
+    for (const [label, database] of [
+      ["owner", ownerDb],
+      ["outsider", outsiderDb],
+      ["anonymous", anonymousDb],
+    ]) {
+      await deny(
+        `${name}: ${label} collection group`,
+        getDocs(collectionGroup(database, name))
+      );
+
+      await deny(
+        `${name}: ${label} filtered collection group`,
+        getDocs(query(
+          collectionGroup(database, name),
+          where("userId", "==", uid)
+        ))
+      );
+    }
+  }
+
+
+  /* =========================================================
+     Atomic client write boundaries
+  ========================================================= */
+
+  console.log("\n===== ATOMIC CLIENT WRITE BOUNDARIES =====");
+
+  const atomicTargets = [
+    ["growthLearningItems", "test-learning-item"],
+    ["growthLearningUnits", "test-learning-unit"],
+    [
+      "growthLearningProgressEvents",
+      "test-learning-progress-event",
+    ],
+    ["growthPracticeSessions", "test-practice-session"],
+    ["growthPracticeTimers", "current"],
+    [
+      "growthRecordRevisions",
+      "test-practice-session-revision",
+    ],
+  ];
+
+  for (const [name, id] of atomicTargets) {
+    const path = `users/${uid}/${name}/${id}`;
+
+    const reference = doc(ownerDb, path);
+
+    const original = await getDoc(reference);
+
+    assert.equal(
+      original.exists(),
+      true,
+      `Missing atomic write fixture: ${path}`
+    );
+
+    const originalData = original.data();
+
+    const creationPath =
+      `users/${uid}/${name}/atomic-new`;
+
+    organizationTestPaths.add(creationPath);
+
+    const creationRef = doc(
+      ownerDb,
+      creationPath
+    );
+
+    // A denied batch must not partially modify any document.
+
+    const batch = writeBatch(ownerDb);
+
+    batch.update(reference, {
+      version: 999,
+    });
+
+    batch.set(creationRef, {
+      id: "atomic-new",
+      userId: uid,
+      version: 1,
+    });
+
+    await deny(
+      `${name}: owner batched update and creation`,
+      batch.commit()
+    );
+
+    const deleteBatch = writeBatch(ownerDb);
+
+    deleteBatch.delete(reference);
+
+    await deny(
+      `${name}: owner batched deletion`,
+      deleteBatch.commit()
+    );
+
+    // The owner can read these records but cannot mutate
+    // them through a client-side transaction.
+
+    let transactionReadCompleted = false;
+
+    await deny(
+      `${name}: owner transactional update`,
+      runTransaction(ownerDb, async (transaction) => {
+        const snapshot = await transaction.get(
+          reference
+        );
+
+        assert.equal(snapshot.exists(), true);
+
+        transactionReadCompleted = true;
+
+        transaction.update(reference, {
+          version: 999,
+        });
+      })
+    );
+
+    assert.equal(
+      transactionReadCompleted,
+      true,
+      "Transaction must reach its write boundary."
+    );
+
+    passed++;
+
+    console.log(
+      `PASS: ${name}: transaction read boundary verified`
+    );
+
+    await deny(
+      `${name}: owner transactional deletion`,
+      runTransaction(ownerDb, async (transaction) => {
+        await transaction.get(reference);
+        transaction.delete(reference);
+      })
+    );
+
+    // Verify that denied operations left storage unchanged.
+
+    await environment.withSecurityRulesDisabled(
+      async (context) => {
+        const database = context.firestore();
+
+        const stored = await getDoc(
+          doc(database, path)
+        );
+
+        const created = await getDoc(
+          doc(database, creationPath)
+        );
+
+        assert.equal(stored.exists(), true);
+        assert.deepEqual(stored.data(), originalData);
+        assert.equal(created.exists(), false);
+      }
+    );
+
+    passed++;
+
+    console.log(
+      `PASS: ${name}: denied writes preserved storage`
+    );
   }
 
   console.log(

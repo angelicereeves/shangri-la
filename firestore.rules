@@ -2942,6 +2942,48 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ========================================
+    // GROWTH LEARNING PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve learning records and progress history.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthLearningItems/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthLearningUnits/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthLearningProgressEvents/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH PRACTICE PERMISSIONS
+    // ========================================
+
+    // Practice sessions are readable by their owner.
+    // Session corrections and lifecycle changes are server-managed.
+
+    match /users/{uid}/growthPracticeSessions/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Only the current timer may be retrieved by its owner.
+    // Timer collection queries and all client writes are prohibited.
+
+    match /users/{uid}/growthPracticeTimers/{id} {
+      allow get: if isOwner(uid) && id == 'current';
+      allow list, write: if false;
+    }
+
     // Historical revisions are immutable client-side.
     match /users/{uid}/growthRecordRevisions/{id} {
       allow get, list: if isOwner(uid);

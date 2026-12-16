@@ -1,3 +1,7 @@
+import {
+  isGrowthPracticeOperation,
+} from "./practiceMutations";
+
 import type { z } from "zod";
 
 import type {
@@ -13,10 +17,14 @@ import {
 } from "./skillMutations";
 
 import {
+  isGrowthLearningOperation,
+} from "./learningMutations";
+
+import {
   growthEntityMutationResultSchema,
 } from "./operations";
 
-const growthSkillCreationResultSchema =
+const growthEntityCreationResultSchema =
   growthEntityMutationResultSchema.refine(
     (result) =>
       result.version === 1 &&
@@ -32,7 +40,28 @@ export function findGrowthMutationResultSchema(
       operationType === "skill.createSkill" ||
       operationType === "skill.recordAssessment"
     ) {
-      return growthSkillCreationResultSchema;
+      return growthEntityCreationResultSchema;
+    }
+
+    return growthEntityMutationResultSchema;
+  }
+
+  if (isGrowthPracticeOperation(operationType)) {
+    return (
+      operationType === "practice.recordSession" ||
+      operationType === "practice.startTimer" ||
+      operationType === "practice.finishTimer"
+    )
+      ? growthEntityCreationResultSchema
+      : growthEntityMutationResultSchema;
+  }
+
+  if (isGrowthLearningOperation(operationType)) {
+    if (
+      operationType === "learning.createItem" ||
+      operationType === "learning.createUnit"
+    ) {
+      return growthEntityCreationResultSchema;
     }
 
     return growthEntityMutationResultSchema;

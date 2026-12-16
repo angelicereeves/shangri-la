@@ -40,6 +40,14 @@ import type {
   GrowthSkillOperation,
 } from "@/lib/validation/growth/skillMutations";
 
+import type {
+  GrowthLearningOperation,
+} from "@/lib/validation/growth/learningMutations";
+
+import type {
+  GrowthPracticeOperation,
+} from "@/lib/validation/growth/practiceMutations";
+
 import { POST } from "./route";
 
 const ENABLED =
@@ -51,6 +59,11 @@ const FIRESTORE_HOST = "127.0.0.1:8085";
 const USER_PREFIX = "growth-api-test-";
 
 const COLLECTION_NAMES = [
+  COLLECTIONS.GROWTH_LEARNING_ITEMS,
+  COLLECTIONS.GROWTH_LEARNING_UNITS,
+  COLLECTIONS.GROWTH_LEARNING_PROGRESS_EVENTS,
+  COLLECTIONS.GROWTH_PRACTICE_SESSIONS,
+  COLLECTIONS.GROWTH_PRACTICE_TIMERS,
   COLLECTIONS.GROWTH_SKILLS,
   COLLECTIONS.GROWTH_SKILL_ASSESSMENTS,
   COLLECTIONS.GROWTH_RECORD_REVISIONS,
@@ -267,7 +280,9 @@ describeEmulator(
       token: string | undefined,
       operationType:
         | GrowthOrganizationOperation
-        | GrowthSkillOperation,
+        | GrowthSkillOperation
+        | GrowthLearningOperation
+        | GrowthPracticeOperation,
       payload: unknown,
       operationId = randomUUID(),
     ) {
@@ -829,6 +844,473 @@ describeEmulator(
 
       expect(await readState(user.userId))
         .toStrictEqual(before);
+    }, 30000);
+
+    it("creates a learning item and initial progress event through the API", async () => {
+      const user = await createUser();
+
+      const created = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.createItem",
+          {
+            title: "TypeScript course",
+            type: "course",
+          },
+        ),
+      );
+
+      expect(created).toMatchObject({
+        version: 1,
+        changed: true,
+      });
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_LEARNING_ITEMS,
+      ).doc(created.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        id: created.entityId,
+        userId: user.userId,
+        title: "TypeScript course",
+        status: "planned",
+        progressMode: "manual",
+        progressBasisPoints: 0,
+        progressSequence: 1,
+      });
+
+      const events = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_LEARNING_PROGRESS_EVENTS,
+      ).get();
+
+      expect(events.size).toBe(1);
+
+      expect(events.docs[0].data()).toMatchObject({
+        entityId: created.entityId,
+        userId: user.userId,
+        type: "item-created",
+        sequence: 1,
+      });
+
+      await expectReceiptCount(user.userId, 1);
+    }, 30000);
+
+    it("updates learning progress through the authenticated API", async () => {
+      const user = await createUser();
+
+      const created = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.createItem",
+          {
+            title: "TypeScript course",
+            type: "course",
+          },
+        ),
+      );
+
+      const updated = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.setProgress",
+          {
+            entityId: created.entityId,
+            expectedVersion: 1,
+            progressBasisPoints: 10000,
+          },
+        ),
+      );
+
+      expect(updated).toStrictEqual({
+        entityId: created.entityId,
+        version: 2,
+        changed: true,
+      });
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_LEARNING_ITEMS,
+      ).doc(created.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        status: "completed",
+        progressBasisPoints: 10000,
+        progressSequence: 2,
+        completedAt: expect.any(String),
+      });
+
+      await expectReceiptCount(user.userId, 2);
+    }, 30000);
+
+    it("prevents cross-user learning mutations", async () => {
+      const owner = await createUser();
+      const outsider = await createUser();
+
+      const created = await expectSuccess(
+        await execute(
+          owner.token,
+          "learning.createItem",
+          {
+            title: "Private course",
+            type: "course",
+          },
+        ),
+      );
+
+      const ownerBefore = await readState(owner.userId);
+      const outsiderBefore = await readState(outsider.userId);
+
+      await expectFailure(
+        await execute(
+          outsider.token,
+          "learning.updateItem",
+          {
+            entityId: created.entityId,
+            expectedVersion: 1,
+            changes: {
+              title: "Unauthorized update",
+            },
+          },
+        ),
+        404,
+        "NOT_FOUND",
+      );
+
+      expect(await readState(owner.userId))
+        .toStrictEqual(ownerBefore);
+
+      expect(await readState(outsider.userId))
+        .toStrictEqual(outsiderBefore);
+    }, 30000);
+
+    it("records practice associated with a learning item", async () => {
+      const user = await createUser();
+
+      const learning = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.createItem",
+          {
+            title: "Guitar course",
+            type: "course",
+          },
+        ),
+      );
+
+      const startedAt = new Date(
+        Date.now() - 3600000,
+      ).toISOString();
+
+      const endedAt = new Date(
+        Date.now() - 1800000,
+      ).toISOString();
+
+      const created = await expectSuccess(
+        await execute(
+          user.token,
+          "practice.recordSession",
+          {
+            title: "Guitar practice",
+            learningItemId: learning.entityId,
+            startedAt,
+            endedAt,
+            durationMs: 1800000,
+          },
+        ),
+      );
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_PRACTICE_SESSIONS,
+      ).doc(created.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        id: created.entityId,
+        userId: user.userId,
+        source: "manual",
+        status: "recorded",
+        learningItemId: learning.entityId,
+        durationMs: 1800000,
+        revisionNumber: 1,
+      });
+
+      const revisions = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_RECORD_REVISIONS,
+      ).get();
+
+      expect(revisions.size).toBe(1);
+
+      expect(revisions.docs[0].data()).toMatchObject({
+        entityType: "practice-session",
+        entityId: created.entityId,
+        action: "created",
+      });
+
+      const learningStored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_LEARNING_ITEMS,
+      ).doc(learning.entityId).get();
+
+      expect(learningStored.data()).toMatchObject({
+        version: 1,
+        progressBasisPoints: 0,
+      });
+
+      await expectReceiptCount(user.userId, 2);
+    }, 30000);
+
+    it("rejects foreign and archived learning associations", async () => {
+      const owner = await createUser();
+      const outsider = await createUser();
+
+      const learning = await expectSuccess(
+        await execute(
+          owner.token,
+          "learning.createItem",
+          {
+            title: "Private course",
+            type: "course",
+          },
+        ),
+      );
+
+      const payload = {
+        title: "Practice",
+        learningItemId: learning.entityId,
+      };
+
+      const outsiderBefore = await readState(
+        outsider.userId,
+      );
+
+      await expectFailure(
+        await execute(
+          outsider.token,
+          "practice.startTimer",
+          payload,
+        ),
+        404,
+        "REFERENCE_NOT_FOUND",
+      );
+
+      expect(await readState(outsider.userId))
+        .toStrictEqual(outsiderBefore);
+
+      await expectSuccess(
+        await execute(
+          owner.token,
+          "learning.archiveItem",
+          {
+            entityId: learning.entityId,
+            expectedVersion: 1,
+          },
+        ),
+      );
+
+      const ownerBefore = await readState(owner.userId);
+
+      await expectFailure(
+        await execute(
+          owner.token,
+          "practice.startTimer",
+          payload,
+        ),
+        409,
+        "REFERENCE_ARCHIVED",
+      );
+
+      expect(await readState(owner.userId))
+        .toStrictEqual(ownerBefore);
+    }, 30000);
+
+    it("starts and finishes a persistent timer through the API", async () => {
+      const user = await createUser();
+
+      const started = await expectSuccess(
+        await execute(
+          user.token,
+          "practice.startTimer",
+          { title: "Guitar practice" },
+        ),
+      );
+
+      const reference = collection(
+        user.userId,
+        COLLECTIONS.GROWTH_PRACTICE_TIMERS,
+      ).doc("current");
+
+      expect((await reference.get()).data())
+        .toMatchObject({
+          timerId: started.entityId,
+          userId: user.userId,
+          status: "running",
+          version: 1,
+        });
+
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, 25),
+      );
+
+      const operationId = randomUUID();
+
+      const payload = {
+        timerId: started.entityId,
+        expectedVersion: 1,
+      };
+
+      const finished = await expectSuccess(
+        await execute(
+          user.token,
+          "practice.finishTimer",
+          payload,
+          operationId,
+        ),
+      );
+
+      expect((await reference.get()).exists)
+        .toBe(false);
+
+      const stored = await collection(
+        user.userId,
+        COLLECTIONS.GROWTH_PRACTICE_SESSIONS,
+      ).doc(finished.entityId).get();
+
+      expect(stored.data()).toMatchObject({
+        source: "timer",
+        timerId: started.entityId,
+        status: "recorded",
+        revisionNumber: 1,
+      });
+
+      expect(stored.data()?.durationMs)
+        .toBeGreaterThan(0);
+
+      const committed = await readState(user.userId);
+
+      const replay = await expectSuccess(
+        await execute(
+          user.token,
+          "practice.finishTimer",
+          payload,
+          operationId,
+        ),
+      );
+
+      expect(replay).toStrictEqual(finished);
+
+      expect(await readState(user.userId))
+        .toStrictEqual(committed);
+
+      await expectReceiptCount(user.userId, 2);
+    }, 30000);
+
+    it("rejects unauthenticated Learning and Practice requests", async () => {
+      const user = await createUser();
+
+      const before = await readState(user.userId);
+
+      for (const token of [
+        undefined,
+        "invalid-token",
+      ]) {
+        await expectFailure(
+          await execute(
+            token,
+            "learning.createItem",
+            {
+              title: "TypeScript course",
+              type: "course",
+            },
+          ),
+          401,
+          "UNAUTHENTICATED",
+        );
+
+        await expectFailure(
+          await execute(
+            token,
+            "practice.startTimer",
+            { title: "Guitar practice" },
+          ),
+          401,
+          "UNAUTHENTICATED",
+        );
+      }
+
+      expect(await readState(user.userId))
+        .toStrictEqual(before);
+    }, 30000);
+
+    it("enforces receipt conflicts across Growth workspaces", async () => {
+      const user = await createUser();
+      const operationId = randomUUID();
+
+      const payload = {
+        title: "TypeScript course",
+        type: "course",
+      };
+
+      const created = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.createItem",
+          payload,
+          operationId,
+        ),
+      );
+
+      const committed = await readState(user.userId);
+
+      const replay = await expectSuccess(
+        await execute(
+          user.token,
+          "learning.createItem",
+          payload,
+          operationId,
+        ),
+      );
+
+      expect(replay).toStrictEqual(created);
+
+      await expectFailure(
+        await execute(
+          user.token,
+          "practice.startTimer",
+          { title: "Practice" },
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      await expectFailure(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "TypeScript" },
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      await expectFailure(
+        await createDomain(
+          user.token,
+          "Professional development",
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      expect(await readState(user.userId))
+        .toStrictEqual(committed);
+
+      await expectReceiptCount(user.userId, 1);
     }, 30000);
   },
 );

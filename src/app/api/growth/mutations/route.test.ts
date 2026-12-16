@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
   createDependencies: vi.fn(),
   execute: vi.fn(),
+  createEntityDependencies: vi.fn(),
+  executeLearning: vi.fn(),
+  executePractice: vi.fn(),
 }));
 
 vi.mock("@/lib/firebase/serverAuth", () => {
@@ -54,6 +57,30 @@ vi.mock(
   () => ({
     executeGrowthOrganizationMutation:
       mocks.execute,
+  }),
+);
+
+vi.mock(
+  "@/features/growth/server/executeEntityMutation",
+  () => ({
+    createGrowthEntityTransactionDependencies:
+      mocks.createEntityDependencies,
+  }),
+);
+
+vi.mock(
+  "@/features/growth/server/learning/executeMutation",
+  () => ({
+    executeGrowthLearningMutation:
+      mocks.executeLearning,
+  }),
+);
+
+vi.mock(
+  "@/features/growth/server/practice/executeMutation",
+  () => ({
+    executeGrowthPracticeMutation:
+      mocks.executePractice,
   }),
 );
 
@@ -174,6 +201,15 @@ function expectNoExecution() {
 
   expect(mocks.execute)
     .not.toHaveBeenCalled();
+
+  expect(mocks.createEntityDependencies)
+    .not.toHaveBeenCalled();
+
+  expect(mocks.executeLearning)
+    .not.toHaveBeenCalled();
+
+  expect(mocks.executePractice)
+    .not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -188,6 +224,18 @@ beforeEach(() => {
   );
 
   mocks.execute.mockResolvedValue(
+    RESULT,
+  );
+
+  mocks.createEntityDependencies.mockReturnValue(
+    DEPENDENCIES,
+  );
+
+  mocks.executeLearning.mockResolvedValue(
+    RESULT,
+  );
+
+  mocks.executePractice.mockResolvedValue(
     RESULT,
   );
 
@@ -680,4 +728,245 @@ describe("Growth mutation API public error handling", () => {
       "INTEGRITY_ERROR",
     );
   });
+});
+
+describe("Growth Learning and Practice API routing", () => {
+  const LEARNING_REQUEST = {
+    operationId: "learning-operation",
+    operationType: "learning.createItem",
+    payload: {
+      title: "TypeScript course",
+      type: "course",
+      progressMode: "manual",
+      favorite: false,
+      tagIds: [],
+      skillIds: [],
+    },
+  };
+
+  const PRACTICE_REQUEST = {
+    operationId: "practice-operation",
+    operationType: "practice.startTimer",
+    payload: {
+      title: "Guitar practice",
+      tagIds: [],
+      skillIds: [],
+    },
+  };
+
+  const cases = [
+    {
+      name: "Learning",
+      body: LEARNING_REQUEST,
+      execute: mocks.executeLearning,
+      other: mocks.executePractice,
+    },
+    {
+      name: "Practice",
+      body: PRACTICE_REQUEST,
+      execute: mocks.executePractice,
+      other: mocks.executeLearning,
+    },
+  ];
+
+  it.each(cases)(
+    "routes $name requests to the correct authenticated service",
+    async ({ body, execute, other }) => {
+      const response = await POST(
+        jsonRequest(body),
+      );
+
+      expect(response.status).toBe(200);
+
+      expect(await response.json())
+        .toStrictEqual({
+          success: true,
+          data: RESULT,
+        });
+
+      expect(response.headers.get("cache-control"))
+        .toBe("no-store");
+
+      expect(mocks.createEntityDependencies)
+        .toHaveBeenCalledTimes(1);
+
+      expect(execute)
+        .toHaveBeenCalledExactlyOnceWith(
+          {
+            userId: USER_ID,
+            request: body,
+          },
+          DEPENDENCIES,
+        );
+
+      expect(other).not.toHaveBeenCalled();
+
+      expect(mocks.execute)
+        .not.toHaveBeenCalled();
+
+      expect(mocks.createDependencies)
+        .not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(cases)(
+    "authenticates before executing $name mutations",
+    async ({ body }) => {
+      mocks.authenticate.mockRejectedValue(
+        new ServerAuthenticationError(),
+      );
+
+      const input = jsonRequest(body);
+
+      await expectFailure(
+        await POST(input),
+        401,
+        "UNAUTHENTICATED",
+      );
+
+      expect(input.bodyUsed).toBe(false);
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects malformed $name payloads before persistence",
+    async ({ body }) => {
+      await expectFailure(
+        await POST(jsonRequest({
+          ...body,
+          payload: {},
+        })),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects client-controlled $name envelope ownership",
+    async ({ body }) => {
+      await expectFailure(
+        await POST(jsonRequest({
+          ...body,
+          userId: "another-user",
+        })),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects client-controlled $name payload ownership",
+    async ({ body }) => {
+      await expectFailure(
+        await POST(jsonRequest({
+          ...body,
+          payload: {
+            ...body.payload,
+            userId: "another-user",
+          },
+        })),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each([
+    {
+      ...LEARNING_REQUEST,
+      payload: {
+        ...LEARNING_REQUEST.payload,
+        progressBasisPoints: 10000,
+      },
+    },
+    {
+      ...PRACTICE_REQUEST,
+      payload: {
+        ...PRACTICE_REQUEST.payload,
+        accumulatedDurationMs: 999999,
+      },
+    },
+    {
+      ...PRACTICE_REQUEST,
+      payload: {
+        ...PRACTICE_REQUEST.payload,
+        timerId: "client-controlled-timer",
+      },
+    },
+  ])(
+    "rejects client-controlled derived or immutable metadata",
+    async (body) => {
+      await expectFailure(
+        await POST(jsonRequest(body)),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each([
+    "learning.deleteItem",
+    "practice.deleteSession",
+    "practice.replaceTimer",
+  ])(
+    "rejects unsupported operation %s",
+    async (operationType) => {
+      await expectFailure(
+        await POST(jsonRequest({
+          operationId: "unsupported-operation",
+          operationType,
+          payload: {},
+        })),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "preserves safe domain errors from $name",
+    async ({ body, execute }) => {
+      execute.mockRejectedValue(
+        new GrowthDomainError(
+          "VERSION_CONFLICT",
+          PRIVATE_MESSAGE,
+        ),
+      );
+
+      await expectFailure(
+        await POST(jsonRequest(body)),
+        409,
+        "VERSION_CONFLICT",
+      );
+    },
+  );
+
+  it.each(cases)(
+    "protects unexpected $name exception details",
+    async ({ body, execute }) => {
+      execute.mockRejectedValue(
+        new Error(PRIVATE_MESSAGE),
+      );
+
+      await expectFailure(
+        await POST(jsonRequest(body)),
+        500,
+        "INTEGRITY_ERROR",
+      );
+    },
+  );
 });

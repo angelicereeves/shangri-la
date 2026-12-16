@@ -38,6 +38,34 @@ import {
   createGrowthSkillTransactionDependencies,
 } from "@/features/growth/server/skills/executeMutation";
 
+import {
+  isGrowthLearningOperation,
+} from "@/lib/validation/growth/learningMutations";
+
+import {
+  parseGrowthLearningRequest,
+} from "@/lib/validation/growth/learningDispatch";
+
+import {
+  isGrowthPracticeOperation,
+} from "@/lib/validation/growth/practiceMutations";
+
+import {
+  parseGrowthPracticeRequest,
+} from "@/lib/validation/growth/practiceDispatch";
+
+import {
+  createGrowthEntityTransactionDependencies,
+} from "@/features/growth/server/executeEntityMutation";
+
+import {
+  executeGrowthLearningMutation,
+} from "@/features/growth/server/learning/executeMutation";
+
+import {
+  executeGrowthPracticeMutation,
+} from "@/features/growth/server/practice/executeMutation";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BYTES = 1_000_000;
@@ -139,11 +167,48 @@ export async function POST(
     const body =
       await readMutationRequest(request);
 
-    if (
-      isGrowthSkillOperation(
-        readGrowthOperationType(body),
-      )
-    ) {
+    const operationType =
+      readGrowthOperationType(body);
+
+    if (isGrowthLearningOperation(operationType)) {
+      const validated =
+        parseGrowthLearningRequest(body);
+
+      const dependencies =
+        createGrowthEntityTransactionDependencies();
+
+      const result =
+        await executeGrowthLearningMutation(
+          {
+            userId,
+            request: validated,
+          },
+          dependencies,
+        );
+
+      return growthMutationSuccess(result);
+    }
+
+    if (isGrowthPracticeOperation(operationType)) {
+      const validated =
+        parseGrowthPracticeRequest(body);
+
+      const dependencies =
+        createGrowthEntityTransactionDependencies();
+
+      const result =
+        await executeGrowthPracticeMutation(
+          {
+            userId,
+            request: validated,
+          },
+          dependencies,
+        );
+
+      return growthMutationSuccess(result);
+    }
+
+    if (isGrowthSkillOperation(operationType)) {
       const validated =
         parseGrowthSkillRequest(body);
 
