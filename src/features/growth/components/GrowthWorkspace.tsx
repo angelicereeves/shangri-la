@@ -1,0 +1,100 @@
+"use client";
+
+import { useAuth } from "@/hooks/useAuth";
+
+import FeatureGate from "@/components/shared/FeatureGate";
+import LoadingScreen from "@/components/shared/LoadingScreen";
+
+import { useGrowthWorkspace } from "../hooks/useGrowthWorkspace";
+
+import GrowthHeader from "./GrowthHeader";
+import GrowthNavigation, {
+  GROWTH_NAVIGATION,
+  type GrowthView,
+} from "./GrowthNavigation";
+import GrowthOverview from "./GrowthOverview";
+import GrowthMutationBanner from "./GrowthMutationBanner";
+import {
+  GrowthMutationProvider,
+} from "../providers/GrowthMutationProvider";
+import OrganizationWorkspace from "./organization/OrganizationWorkspace";
+
+function GrowthSectionPlaceholder({
+  view,
+}: {
+  view: Exclude<GrowthView, "overview">;
+}) {
+  const section = GROWTH_NAVIGATION.find(
+    (item) => item.id === view,
+  );
+
+  if (!section) {
+    return null;
+  }
+
+  const Icon = section.icon;
+
+  return (
+    <section className="rounded-3xl border border-border bg-surface p-8 text-center sm:p-12">
+      <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+        <Icon className="h-8 w-8" aria-hidden="true" />
+      </div>
+
+      <h2 className="text-xl font-semibold">
+        {section.label}
+      </h2>
+
+      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted">
+        {section.description}
+      </p>
+
+      <p className="mt-5 text-xs font-medium text-muted">
+        Workspace under development
+      </p>
+    </section>
+  );
+}
+
+function AuthenticatedGrowthWorkspace() {
+  const { activeView, navigate } = useGrowthWorkspace();
+
+  return (
+    <div className="min-w-0 space-y-6">
+      <GrowthHeader />
+
+      <GrowthNavigation
+        activeView={activeView}
+        onChange={navigate}
+      />
+
+      <GrowthMutationBanner />
+
+      {activeView === "overview" ? (
+        <GrowthOverview onNavigate={navigate} />
+      ) : activeView === "organization" ? (
+          <OrganizationWorkspace />
+        ) : (
+          <GrowthSectionPlaceholder view={activeView} />
+      )}
+    </div>
+  );
+}
+
+export default function GrowthWorkspace() {
+  const { user } = useAuth();
+
+  if (!user) {
+    return <LoadingScreen />;
+  }
+
+  return (
+    <FeatureGate feature="growth">
+      <GrowthMutationProvider
+        key={user.uid}
+        userId={user.uid}
+      >
+        <AuthenticatedGrowthWorkspace />
+      </GrowthMutationProvider>
+    </FeatureGate>
+  );
+}
