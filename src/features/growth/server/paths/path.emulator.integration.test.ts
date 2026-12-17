@@ -157,6 +157,8 @@ describeEmulator("Development path Firestore integration", () => {
       .collection(name);
   }
 
+  let mutationClock = 0;
+
   function mutate(
     owner: string,
     operationType: GrowthPathOperation,
@@ -174,7 +176,11 @@ describeEmulator("Development path Firestore integration", () => {
       },
       {
         database,
-        createTimestamp: () => TIMESTAMP,
+        createTimestamp: () =>
+          new Date(
+            Date.parse(TIMESTAMP) +
+            mutationClock++ * 1000,
+          ).toISOString(),
       },
     );
   }
@@ -365,8 +371,13 @@ describeEmulator("Development path Firestore integration", () => {
 
     await mutatePath(owner, id, "path.archivePath");
 
-    expect((await path(owner, id)).archivedAt)
-      .toBe(TIMESTAMP);
+    const archived = await path(owner, id);
+
+    expect(archived.archivedAt)
+      .toBe(archived.updatedAt);
+
+    expect(Date.parse(archived.archivedAt))
+      .toBeGreaterThan(Date.parse(archived.createdAt));
 
     await mutatePath(owner, id, "path.restorePath");
 
@@ -502,12 +513,17 @@ describeEmulator("Development path Firestore integration", () => {
       { status: "completed" },
     );
 
-    expect(await path(owner, id)).toMatchObject({
+    const completed = await path(owner, id);
+
+    expect(completed).toMatchObject({
       status: "completed",
       completedSteps: 2,
       progressBasisPoints: 10000,
-      completedAt: TIMESTAMP,
+      completedAt: completed.updatedAt,
     });
+
+    expect(Date.parse(completed.completedAt))
+      .toBeGreaterThan(Date.parse(completed.startedAt));
   });
 
   it("archives and restores a completed step with correct progress", async () => {

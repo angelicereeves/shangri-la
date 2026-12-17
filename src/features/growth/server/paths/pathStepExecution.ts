@@ -469,7 +469,14 @@ export async function executeGrowthPathStepMutation(
       documents,
       expectation,
       previousStep.id,
-      candidate,
+      {
+        ...candidate,
+        updatedAt:
+          Date.parse(context.timestamp) >=
+          Date.parse(previousStep.updatedAt)
+            ? context.timestamp
+            : previousStep.updatedAt,
+      },
     );
 
   const pathCandidate: GrowthPath = {
