@@ -1,6 +1,13 @@
 "use client";
 
-import { useLayoutEffect } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+} from "react";
+
+import {
+  useConfirmationDialog,
+} from "@/hooks/useConfirmationDialog";
 
 import {
   useRegisterNavigationGuard,
@@ -38,22 +45,91 @@ export function useGrowthNavigationProtection({
   const protectedDraft =
     dirty || saving || hasPendingRetry;
 
-  function canLeave() {
-    return canLeaveGrowthWorkspace(
+  const confirmation = useConfirmationDialog();
+
+  const latest = useRef<
+    GrowthNavigationProtectionOptions | null
+  >(null);
+
+  useLayoutEffect(() => {
+    latest.current = {
       dirty,
-      saving ||
-        hasPendingRetry ||
-        hasUnresolvedOperation(),
-      () =>
-        window.confirm(
-          "Discard your unsaved Growth changes?",
-        ),
+      saving,
+      hasPendingRetry,
+      hasUnresolvedOperation,
+    };
+
+    return () => {
+      latest.current = null;
+    };
+  }, [
+    dirty,
+    saving,
+    hasPendingRetry,
+    hasUnresolvedOperation,
+  ]);
+
+  function isBlocked(
+    state: GrowthNavigationProtectionOptions,
+  ): boolean {
+    return (
+      state.saving ||
+      state.hasPendingRetry ||
+      state.hasUnresolvedOperation()
+    );
+  }
+
+  async function canLeave(): Promise<boolean> {
+    const initial = latest.current;
+
+    if (
+      !initial ||
+      isBlocked(initial) ||
+      confirmation.hasPendingConfirmation()
+    ) {
+      return false;
+    }
+
+    if (!initial.dirty) {
+      return true;
+    }
+
+    const approved = await confirmation.request({
+      title: "Discard unsaved changes?",
+      description:
+        "Your unsaved changes will be lost. You can continue editing instead.",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      tone: "warning",
+    });
+
+    if (!approved) {
+      return false;
+    }
+
+    const current = latest.current;
+
+    return (
+      current !== null &&
+      !isBlocked(current)
     );
   }
 
   // Register throughout the workspace lifetime so an
   // operation started before the next render is protected.
-  useRegisterNavigationGuard(true, canLeave);
+  useRegisterNavigationGuard(
+    true,
+    canLeave,
+    () => {
+      const current = latest.current;
+
+      return (
+        current !== null &&
+        !isBlocked(current) &&
+        !confirmation.hasPendingConfirmation()
+      );
+    },
+  );
 
   useLayoutEffect(() => {
     function beforeUnload(event: BeforeUnloadEvent) {
@@ -84,5 +160,8 @@ export function useGrowthNavigationProtection({
     hasUnresolvedOperation,
   ]);
 
-  return canLeave;
+  return {
+    canLeave,
+    confirmation,
+  };
 }

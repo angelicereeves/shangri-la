@@ -4,6 +4,8 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -11,6 +13,14 @@ import {
 import {
   useGrowthMutation,
 } from "../hooks/useGrowthMutation";
+
+import {
+  useToast,
+} from "@/components/shared/ToastProvider";
+
+import {
+  getGrowthMutationSuccessMessage,
+} from "../shared/mutationSuccess";
 
 import {
   useGrowthNavigationProtection,
@@ -47,6 +57,53 @@ export function GrowthMutationProvider({
     userId,
     refreshAll,
   );
+
+  const { notify } = useToast();
+
+  const lastNotification = useRef<{
+    userId: string;
+    operationId: string;
+  } | null>(null);
+
+  const {
+    completedOperationId,
+    completedOperationType,
+  } = mutation;
+
+  useEffect(() => {
+    if (
+      completedOperationId === null ||
+      completedOperationType === null
+    ) {
+      return;
+    }
+
+    if (
+      lastNotification.current?.userId === userId &&
+      lastNotification.current.operationId ===
+        completedOperationId
+    ) {
+      return;
+    }
+
+    lastNotification.current = {
+      userId,
+      operationId: completedOperationId,
+    };
+
+    notify({
+      title: getGrowthMutationSuccessMessage(
+        completedOperationType,
+      ),
+      tone: "success",
+      dedupeKey: `growth:${userId}:${completedOperationId}`,
+    });
+  }, [
+    userId,
+    completedOperationId,
+    completedOperationType,
+    notify,
+  ]);
 
   useGrowthNavigationProtection({
     dirty: false,

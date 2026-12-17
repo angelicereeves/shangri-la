@@ -1,5 +1,7 @@
 "use client";
 
+import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+
 import { useState } from "react";
 
 import {
@@ -70,7 +72,10 @@ export default function OrganizationMovementEditor({
     availability === "current" &&
     destination !== undefined;
 
-  const canLeave = useGrowthNavigationProtection({
+  const {
+    canLeave,
+    confirmation: discardConfirmation,
+  } = useGrowthNavigationProtection({
     dirty,
     saving: mutation.isSaving,
     hasPendingRetry: mutation.hasPendingRetry,
@@ -83,8 +88,8 @@ export default function OrganizationMovementEditor({
       ? "domain"
       : "category";
 
-  function cancel() {
-    if (canLeave()) {
+  async function cancel() {
+    if (await canLeave()) {
       onClose();
     }
   }
@@ -107,6 +112,11 @@ export default function OrganizationMovementEditor({
   }
 
   return (
+    <>
+      <ConfirmationDialogHost
+        controller={discardConfirmation}
+      />
+
     <section
       aria-label={`Move ${target.name}`}
       className="space-y-5 rounded-2xl border border-primary/30 bg-surface p-4 sm:p-6"
@@ -302,5 +312,6 @@ export default function OrganizationMovementEditor({
         </div>
       </form>
     </section>
+    </>
   );
 }

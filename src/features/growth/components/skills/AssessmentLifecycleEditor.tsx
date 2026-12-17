@@ -1,5 +1,7 @@
 "use client";
 
+import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+
 import { useState } from "react";
 
 import type {
@@ -51,7 +53,10 @@ export default function AssessmentLifecycleEditor({
     mutation.isSaving ||
     mutation.hasPendingRetry;
 
-  const canLeave = useGrowthNavigationProtection({
+  const {
+    canLeave,
+    confirmation: discardConfirmation,
+  } = useGrowthNavigationProtection({
     dirty: !completed && reason.trim().length > 0,
     saving: mutation.isSaving,
     hasPendingRetry: mutation.hasPendingRetry,
@@ -80,6 +85,11 @@ export default function AssessmentLifecycleEditor({
   }
 
   return (
+    <>
+      <ConfirmationDialogHost
+        controller={discardConfirmation}
+      />
+
     <form
       className="space-y-4 rounded-2xl border border-warning/30 bg-surface p-5"
       onSubmit={async (event) => {
@@ -168,8 +178,8 @@ export default function AssessmentLifecycleEditor({
           type="button"
           disabled={locked}
           className="button-secondary"
-          onClick={() => {
-            if (canLeave()) {
+          onClick={async () => {
+            if (await canLeave()) {
               mutation.clearError();
               onClose();
             }
@@ -193,5 +203,6 @@ export default function AssessmentLifecycleEditor({
         </button>
       </div>
     </form>
+    </>
   );
 }

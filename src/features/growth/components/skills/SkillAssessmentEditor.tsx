@@ -1,5 +1,7 @@
 "use client";
 
+import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+
 import { useState } from "react";
 
 import {
@@ -93,7 +95,10 @@ export default function SkillAssessmentEditor({
       reason.trim().length > 0
     );
 
-  const canLeave = useGrowthNavigationProtection({
+  const {
+    canLeave,
+    confirmation: discardConfirmation,
+  } = useGrowthNavigationProtection({
     dirty,
     saving: mutation.isSaving,
     hasPendingRetry: mutation.hasPendingRetry,
@@ -113,8 +118,8 @@ export default function SkillAssessmentEditor({
     mutation.clearError();
   }
 
-  function cancel() {
-    if (canLeave()) {
+  async function cancel() {
+    if (await canLeave()) {
       mutation.clearError();
       onClose();
     }
@@ -149,6 +154,11 @@ export default function SkillAssessmentEditor({
   }
 
   return (
+    <>
+      <ConfirmationDialogHost
+        controller={discardConfirmation}
+      />
+
     <form
       className="space-y-5 rounded-2xl border border-primary/30 bg-surface p-5"
       onSubmit={async (event) => {
@@ -418,5 +428,6 @@ export default function SkillAssessmentEditor({
         </button>
       </div>
     </form>
+    </>
   );
 }

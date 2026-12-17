@@ -1,5 +1,7 @@
 "use client";
 
+import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+
 import {
   useState,
   type FormEvent,
@@ -76,7 +78,10 @@ export default function OrganizationEditor({
     mutation.isSaving ||
     mutation.hasPendingRetry;
 
-  const canLeave = useGrowthNavigationProtection({
+  const {
+    canLeave,
+    confirmation: discardConfirmation,
+  } = useGrowthNavigationProtection({
     dirty,
     saving: mutation.isSaving,
     hasPendingRetry: mutation.hasPendingRetry,
@@ -120,8 +125,8 @@ export default function OrganizationEditor({
     mutation.clearError();
   }
 
-  function cancel() {
-    if (canLeave()) {
+  async function cancel() {
+    if (await canLeave()) {
       onClose();
     }
   }
@@ -165,6 +170,11 @@ export default function OrganizationEditor({
   }
 
   return (
+    <>
+      <ConfirmationDialogHost
+        controller={discardConfirmation}
+      />
+
     <section className="rounded-2xl border border-primary/30 bg-surface p-4 sm:p-6">
       <div className="mb-6 flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
@@ -385,5 +395,6 @@ export default function OrganizationEditor({
         </div>
       </form>
     </section>
+    </>
   );
 }

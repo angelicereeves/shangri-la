@@ -12,6 +12,7 @@ import {
 
 import type {
   NavigationGuardHandler,
+  NavigationSafetyCheck,
 } from "@/providers/NavigationGuardProvider";
 
 /* =========================================================
@@ -39,7 +40,8 @@ export function useNavigationGuard() {
 
 export function useRegisterNavigationGuard(
   enabled: boolean,
-  handler: NavigationGuardHandler
+  handler: NavigationGuardHandler,
+  safetyCheck?: NavigationSafetyCheck
 ) {
   const { registerGuard } =
     useNavigationGuard();
@@ -49,6 +51,7 @@ export function useRegisterNavigationGuard(
   );
 
   const handlerRef = useRef(handler);
+  const safetyCheckRef = useRef(safetyCheck);
 
   /* -------------------------------------------------------
      Maintain the latest handler
@@ -56,7 +59,8 @@ export function useRegisterNavigationGuard(
 
   useLayoutEffect(() => {
     handlerRef.current = handler;
-  }, [handler]);
+    safetyCheckRef.current = safetyCheck;
+  }, [handler, safetyCheck]);
 
   /* -------------------------------------------------------
      Register and unregister
@@ -69,7 +73,8 @@ export function useRegisterNavigationGuard(
 
     return registerGuard(
       idRef.current,
-      () => handlerRef.current()
+      () => handlerRef.current(),
+      () => safetyCheckRef.current?.() ?? true
     );
   }, [enabled, registerGuard]);
 }

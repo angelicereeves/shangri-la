@@ -1,5 +1,7 @@
 "use client";
 
+import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+
 import { useState } from "react";
 
 import {
@@ -72,7 +74,10 @@ export default function OrganizationActionEditor({
     action === "reorder" &&
     order !== String(target.order ?? 0);
 
-  const canLeave = useGrowthNavigationProtection({
+  const {
+    canLeave,
+    confirmation: discardConfirmation,
+  } = useGrowthNavigationProtection({
     dirty,
     saving: mutation.isSaving,
     hasPendingRetry: mutation.hasPendingRetry,
@@ -94,8 +99,8 @@ export default function OrganizationActionEditor({
         ? "Restore"
         : "Reorder";
 
-  function cancel() {
-    if (canLeave()) {
+  async function cancel() {
+    if (await canLeave()) {
       onClose();
     }
   }
@@ -122,6 +127,11 @@ export default function OrganizationActionEditor({
   }
 
   return (
+    <>
+      <ConfirmationDialogHost
+        controller={discardConfirmation}
+      />
+
     <section
       aria-label={`${title} ${target.name}`}
       className="space-y-5 rounded-2xl border border-primary/30 bg-surface p-4 sm:p-6"
@@ -294,5 +304,6 @@ export default function OrganizationActionEditor({
         </div>
       </form>
     </section>
+    </>
   );
 }

@@ -2,6 +2,10 @@
 
 import { useAuth } from "@/hooks/useAuth";
 
+import {
+  ToastProvider,
+} from "@/components/shared/ToastProvider";
+
 import FeatureGate from "@/components/shared/FeatureGate";
 import LoadingScreen from "@/components/shared/LoadingScreen";
 
@@ -19,6 +23,7 @@ import {
 } from "../providers/GrowthMutationProvider";
 import OrganizationWorkspace from "./organization/OrganizationWorkspace";
 import SkillsWorkspace from "./skills/SkillsWorkspace";
+import LearningWorkspace from "./learning/LearningWorkspace";
 
 function GrowthSectionPlaceholder({
   view,
@@ -74,6 +79,8 @@ function AuthenticatedGrowthWorkspace() {
         <GrowthOverview onNavigate={navigate} />
       ) : activeView === "skills" ? (
           <SkillsWorkspace />
+        ) : activeView === "learning" ? (
+          <LearningWorkspace />
         ) : activeView === "organization" ? (
           <OrganizationWorkspace />
         ) : (
@@ -92,12 +99,13 @@ export default function GrowthWorkspace() {
 
   return (
     <FeatureGate feature="growth">
-      <GrowthMutationProvider
-        key={user.uid}
-        userId={user.uid}
-      >
-        <AuthenticatedGrowthWorkspace />
-      </GrowthMutationProvider>
+      <ToastProvider key={user.uid}>
+        <GrowthMutationProvider
+          userId={user.uid}
+        >
+          <AuthenticatedGrowthWorkspace />
+        </GrowthMutationProvider>
+      </ToastProvider>
     </FeatureGate>
   );
 }

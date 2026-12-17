@@ -47,6 +47,7 @@ interface MutationState {
   userId: string;
   generation: number;
   completedOperationId?: string;
+  completedOperationType?: GrowthOperationType;
   operation: GrowthOperationType | null;
   feedback: GrowthMutationFeedback | null;
   hasPendingRetry: boolean;
@@ -209,6 +210,8 @@ export function useGrowthMutation(
         generation,
         completedOperationId:
           capturedRequest.operationId,
+        completedOperationType:
+          capturedRequest.operationType,
         operation: null,
         feedback: null,
         hasPendingRetry: false,
@@ -315,5 +318,8 @@ export function useGrowthMutation(
 
     completedOperationId:
       currentState?.completedOperationId ?? null,
+
+    completedOperationType:
+      currentState?.completedOperationType ?? null,
   };
 }

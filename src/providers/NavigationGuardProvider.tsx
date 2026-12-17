@@ -20,10 +20,18 @@ export type NavigationGuardHandler =
 export type NavigationAction =
   () => void | Promise<void>;
 
+export type NavigationSafetyCheck = () => boolean;
+
+interface RegisteredNavigationGuard {
+  handler: NavigationGuardHandler;
+  safetyCheck?: NavigationSafetyCheck;
+}
+
 export interface NavigationGuardContextValue {
   registerGuard: (
     id: symbol,
-    handler: NavigationGuardHandler
+    handler: NavigationGuardHandler,
+    safetyCheck?: NavigationSafetyCheck
   ) => () => void;
 
   requestNavigation: (
@@ -50,7 +58,7 @@ export function NavigationGuardProvider({
   children,
 }: NavigationGuardProviderProps) {
   const guardsRef = useRef(
-    new Map<symbol, NavigationGuardHandler>()
+    new Map<symbol, RegisteredNavigationGuard>()
   );
 
   const pendingRef = useRef(false);
@@ -67,13 +75,19 @@ export function NavigationGuardProvider({
   const registerGuard = useCallback(
     (
       id: symbol,
-      handler: NavigationGuardHandler
+      handler: NavigationGuardHandler,
+      safetyCheck?: NavigationSafetyCheck
     ) => {
-      guardsRef.current.set(id, handler);
+      const registration = {
+        handler,
+        safetyCheck,
+      };
+
+      guardsRef.current.set(id, registration);
 
       return () => {
         if (
-          guardsRef.current.get(id) === handler
+          guardsRef.current.get(id) === registration
         ) {
           guardsRef.current.delete(id);
         }
@@ -100,19 +114,43 @@ export function NavigationGuardProvider({
 
       try {
         const guards = Array.from(
-          guardsRef.current.values()
+          guardsRef.current.entries()
         );
 
-        for (const guard of guards) {
+        for (const [, guard] of guards) {
           let allowed: boolean;
 
           try {
-            allowed = await guard();
+            allowed = await guard.handler();
           } catch {
             return false;
           }
 
           if (!allowed) {
+            return false;
+          }
+        }
+
+        // A newly registered or replaced guard has not
+        // participated in this navigation request.
+        // Require a fresh request rather than bypass it.
+        if (guardsRef.current.size !== guards.length) {
+          return false;
+        }
+
+        for (const [id, registration] of guards) {
+          if (guardsRef.current.get(id) !== registration) {
+            return false;
+          }
+
+          try {
+            if (
+              registration.safetyCheck &&
+              !registration.safetyCheck()
+            ) {
+              return false;
+            }
+          } catch {
             return false;
           }
         }
