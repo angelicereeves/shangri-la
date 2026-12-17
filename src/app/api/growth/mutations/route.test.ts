@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   executeLearning: vi.fn(),
   executePractice: vi.fn(),
   executePath: vi.fn(),
+  executeCareer: vi.fn(),
   executePersonal: vi.fn(),
 }));
 
@@ -107,6 +108,21 @@ vi.mock(
 );
 
 import { POST, runtime } from "./route";
+
+import { parseGrowthCareerRequest } from "@/lib/validation/growth/careerDispatch";
+import { GROWTH_CAREER_OPERATION_TYPES } from "@/types/growth/careerOperations";
+import { executeGrowthMutation } from "@/features/growth/client/mutationService";
+
+vi.mock("@/features/growth/server/career/executeMutation", () => ({
+  executeGrowthCareerMutation: mocks.executeCareer,
+}));
+
+vi.mock("@/lib/firebase/client", () => ({
+  auth: { currentUser: {
+    uid: "authenticated-user-001",
+    getIdToken: async () => "career-token",
+  } },
+}));
 
 const USER_ID = "authenticated-user-001";
 
@@ -214,6 +230,7 @@ async function expectFailure(
 }
 
 function expectNoExecution() {
+  expect(mocks.executeCareer).not.toHaveBeenCalled();
   expect(mocks.createDependencies)
     .not.toHaveBeenCalled();
 
@@ -1427,5 +1444,46 @@ describe("Personal Growth mutation API routing", () => {
 
     expect(mocks.executePersonal)
       .not.toHaveBeenCalled();
+  });
+});
+
+describe("Career client and API routing", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      POST(new Request(new URL(url, "http://localhost"), init)));
+  });
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each(GROWTH_CAREER_OPERATION_TYPES)("dispatches %s", async operationType => {
+    const versioned = { entityId: "entity-001", expectedVersion: 1 };
+    const title = "Designer";
+    const creating = operationType.startsWith("career.create");
+    const payload = creating
+      ? operationType === "career.createHistory" ? { title, experienceType: "employment" } : { title }
+      : operationType === "career.changeDirectionStatus"
+        ? { ...versioned, status: "exploring" }
+        : /^career\.(update|correct)/.test(operationType)
+          ? { ...versioned, changes: { title } }
+          : versioned;
+    const body = { operationId: "career-operation-001", operationType, payload };
+    const result = { entityId: versioned.entityId, changed: true, version: creating ? 1 : 2 };
+    mocks.executeCareer.mockResolvedValue(result);
+
+    await expect(executeGrowthMutation(USER_ID, body)).resolves.toEqual(result);
+    expect(mocks.executeCareer).toHaveBeenCalledExactlyOnceWith(
+      { userId: USER_ID, request: parseGrowthCareerRequest(body) },
+      DEPENDENCIES,
+    );
+  });
+
+  it("rejects invalid requests before execution and invalid creation results on return", async () => {
+    const body = { operationId: "career-operation-001", operationType: "career.createRole" } as const;
+    await expect(executeGrowthMutation(USER_ID, { ...body, payload: {} }))
+      .rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expectNoExecution();
+    mocks.executeCareer.mockResolvedValue({ ...RESULT, version: 2 });
+    await expect(executeGrowthMutation(USER_ID, { ...body, payload: { title: "Designer" } }))
+      .rejects.toMatchObject({ code: "INTEGRITY_ERROR" });
   });
 });

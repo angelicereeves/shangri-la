@@ -21,6 +21,10 @@ import {
 } from "./personalResultRegistry";
 
 import {
+  findGrowthCareerResultSchema,
+} from "./careerResultRegistry";
+
+import {
   isGrowthSkillOperation,
 } from "./skillMutations";
 
@@ -87,6 +91,13 @@ export function findGrowthMutationResultSchema(
 
   if (personalResultSchema) {
     return personalResultSchema;
+  }
+
+  const careerResultSchema =
+    findGrowthCareerResultSchema(operationType);
+
+  if (careerResultSchema) {
+    return careerResultSchema;
   }
 
   return findGrowthOrganizationResultSchema(

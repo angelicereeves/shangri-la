@@ -80,7 +80,7 @@ function expectDomainError(
 
 describe("Growth initial revision metadata", () => {
   it("constructs complete initial revision metadata", () => {
-    expect(initial).toEqual({
+    expect(initial).toStrictEqual({
       id: initialInput.documentId,
       userId: initialInput.userId,
       schemaVersion: GROWTH_SCHEMA_VERSION,
@@ -206,7 +206,7 @@ describe("Growth subsequent revision metadata", () => {
       createGrowthSubsequentRevisionMetadata(
         subsequentInput,
       ),
-    ).toEqual({
+    ).toStrictEqual({
       id: "revision-2",
       userId: initial.userId,
       schemaVersion: GROWTH_SCHEMA_VERSION,
@@ -807,5 +807,210 @@ describe("Growth stored revision serialization integrity", () => {
         },
       }),
     ).toEqual(initial);
+  });
+});
+
+/* =========================================================
+   Optional reason persistence integrity
+========================================================= */
+
+describe("Growth optional revision reason integrity", () => {
+  it.each(GROWTH_REVISION_ENTITY_TYPES)(
+    "omits absent initial revision reasons for %s",
+    (entityType) => {
+      const result =
+        createGrowthInitialRevisionMetadata({
+          ...initialInput,
+          entityType,
+        });
+
+      expect(
+        Object.hasOwn(result, "reason"),
+      ).toBe(false);
+
+      expect(result).not.toHaveProperty("reason");
+    },
+  );
+
+  it("omits an explicitly undefined initial reason", () => {
+    const result =
+      createGrowthInitialRevisionMetadata({
+        ...initialInput,
+        reason: undefined,
+      });
+
+    expect(result).not.toHaveProperty("reason");
+    expect(result).toStrictEqual(initial);
+  });
+
+  it.each(GROWTH_REVISION_ENTITY_TYPES)(
+    "omits absent parsed revision reasons for %s",
+    (entityType) => {
+      const document =
+        createGrowthInitialRevisionMetadata({
+          ...initialInput,
+          entityType,
+        });
+
+      const result =
+        parseGrowthRevisionMetadata({
+          ...document,
+          snapshot: {
+            notes: "Historical snapshot",
+          },
+        });
+
+      expect(result).not.toHaveProperty("reason");
+      expect(result).toStrictEqual(document);
+    },
+  );
+
+  it.each(GROWTH_REVISION_ENTITY_TYPES)(
+    "preserves supplied parsed revision reasons for %s",
+    (entityType) => {
+      const document =
+        createGrowthInitialRevisionMetadata({
+          ...initialInput,
+          entityType,
+          reason: "Historical reason",
+        });
+
+      const result =
+        parseGrowthRevisionMetadata({
+          ...document,
+          snapshot: {
+            notes: "Historical snapshot",
+          },
+        });
+
+      expect(result).toHaveProperty(
+        "reason",
+        "Historical reason",
+      );
+
+      expect(result).toStrictEqual(document);
+    },
+  );
+
+  it.each([
+    "corrected",
+    "voided",
+    "restored",
+  ] as const)(
+    "omits absent reasons for successor action %s",
+    (action) => {
+      const result =
+        createGrowthSubsequentRevisionMetadata({
+          ...subsequentInput,
+          action,
+        });
+
+      expect(result).not.toHaveProperty("reason");
+
+      expect(
+        parseGrowthRevisionMetadata(result),
+      ).toStrictEqual(result);
+    },
+  );
+
+  it.each([
+    "corrected",
+    "voided",
+    "restored",
+  ] as const)(
+    "preserves supplied reasons for successor action %s",
+    (action) => {
+      const result =
+        createGrowthSubsequentRevisionMetadata({
+          ...subsequentInput,
+          action,
+          reason: "  Historical change  ",
+        });
+
+      expect(result).toHaveProperty(
+        "reason",
+        "Historical change",
+      );
+
+      expect(
+        parseGrowthRevisionMetadata(result),
+      ).toStrictEqual(result);
+    },
+  );
+
+  it("omits an explicitly undefined successor reason", () => {
+    const result =
+      createGrowthSubsequentRevisionMetadata({
+        ...subsequentInput,
+        reason: undefined,
+      });
+
+    expect(result).not.toHaveProperty("reason");
+
+    expect(result).toStrictEqual(
+      createGrowthSubsequentRevisionMetadata(
+        subsequentInput,
+      ),
+    );
+  });
+
+  it("does not inherit a predecessor's reason", () => {
+    const previous =
+      createGrowthInitialRevisionMetadata({
+        ...initialInput,
+        reason: "Original revision reason",
+      });
+
+    const result =
+      createGrowthSubsequentRevisionMetadata({
+        ...subsequentInput,
+        previous,
+        currentPointer:
+          createGrowthRevisionPointer(previous),
+      });
+
+    expect(result).not.toHaveProperty("reason");
+
+    expect(previous).toHaveProperty(
+      "reason",
+      "Original revision reason",
+    );
+  });
+
+  it("preserves independent reasons across revisions", () => {
+    const previous =
+      createGrowthInitialRevisionMetadata({
+        ...initialInput,
+        reason: "Original revision reason",
+      });
+
+    const result =
+      createGrowthSubsequentRevisionMetadata({
+        ...subsequentInput,
+        previous,
+        currentPointer:
+          createGrowthRevisionPointer(previous),
+        reason: "Successor revision reason",
+      });
+
+    expect(previous.reason).toBe(
+      "Original revision reason",
+    );
+
+    expect(result.reason).toBe(
+      "Successor revision reason",
+    );
+  });
+
+  it("preserves reason absence across repeated parsing", () => {
+    let result =
+      createGrowthInitialRevisionMetadata(initialInput);
+
+    for (let index = 0; index < 10; index++) {
+      result = parseGrowthRevisionMetadata(result);
+
+      expect(result).not.toHaveProperty("reason");
+      expect(result).toStrictEqual(initial);
+    }
   });
 });

@@ -17,6 +17,22 @@ import {
 } from "@/types/growth/personalOperations";
 
 import {
+  GROWTH_CAREER_OPERATION_TYPES,
+} from "@/types/growth/careerOperations";
+
+import {
+  GROWTH_CAREER_RESULT_SCHEMAS,
+  getGrowthCareerResultSchema,
+  findGrowthCareerResultSchema,
+} from "./careerResultRegistry";
+
+import {
+  growthCareerCreationResultSchema,
+  growthCareerUpdateResultSchema,
+  growthCareerLifecycleResultSchema,
+} from "./careerResults";
+
+import {
   GROWTH_VALIDATION_LIMITS,
 } from "@/config/growth";
 
@@ -748,3 +764,414 @@ describe.each([
     });
   },
 );
+
+/* =========================================================
+   Career Growth registry integration
+========================================================= */
+
+const careerCreationOperations = [
+  "career.createDirection",
+  "career.createRole",
+  "career.createHistory",
+] as const;
+
+const careerUpdateOperations = [
+  "career.updateDirection",
+  "career.changeDirectionStatus",
+  "career.updateRole",
+  "career.correctHistory",
+] as const;
+
+const careerLifecycleOperations = [
+  "career.archiveDirection",
+  "career.restoreDirection",
+  "career.archiveRole",
+  "career.restoreRole",
+  "career.voidHistory",
+  "career.restoreHistory",
+] as const;
+
+const careerResultVersions = [
+  1,
+  2,
+  3,
+  100,
+  GROWTH_VALIDATION_LIMITS.maximumVersion - 1,
+  GROWTH_VALIDATION_LIMITS.maximumVersion,
+];
+
+const careerResultMatrix =
+  careerResultVersions.flatMap(
+    (version) =>
+      [true, false].map(
+        (changed) => ({
+          version,
+          changed,
+        }),
+      ),
+  );
+
+describe("Shared Growth career result registry", () => {
+  it("resolves exactly thirteen Career operations", () => {
+    expect(
+      GROWTH_CAREER_OPERATION_TYPES,
+    ).toHaveLength(13);
+
+    expect(
+      Object.keys(
+        GROWTH_CAREER_RESULT_SCHEMAS,
+      ).sort(),
+    ).toEqual(
+      [...GROWTH_CAREER_OPERATION_TYPES].sort(),
+    );
+
+    for (const operation of GROWTH_CAREER_OPERATION_TYPES) {
+      expect(
+        findGrowthMutationResultSchema(operation),
+      ).toBeDefined();
+    }
+  });
+
+  it("classifies every Career operation exactly once", () => {
+    const operations = [
+      ...careerCreationOperations,
+      ...careerUpdateOperations,
+      ...careerLifecycleOperations,
+    ];
+
+    expect(operations).toHaveLength(13);
+
+    expect(
+      new Set(operations).size,
+    ).toBe(13);
+
+    expect(
+      [...operations].sort(),
+    ).toEqual(
+      [...GROWTH_CAREER_OPERATION_TYPES].sort(),
+    );
+  });
+
+  it.each(GROWTH_CAREER_OPERATION_TYPES)(
+    "resolves the exact authoritative schema for %s",
+    (operation) => {
+      const expected =
+        getGrowthCareerResultSchema(operation);
+
+      expect(
+        findGrowthMutationResultSchema(operation),
+      ).toBe(expected);
+
+      expect(
+        findGrowthCareerResultSchema(operation),
+      ).toBe(expected);
+
+      expect(
+        GROWTH_CAREER_RESULT_SCHEMAS[operation],
+      ).toBe(expected);
+    },
+  );
+
+  it.each(GROWTH_CAREER_OPERATION_TYPES)(
+    "preserves registry isolation for %s",
+    (operation) => {
+      expect(
+        Object.hasOwn(
+          GROWTH_PATH_RESULT_SCHEMAS,
+          operation,
+        ),
+      ).toBe(false);
+
+      expect(
+        Object.hasOwn(
+          GROWTH_PERSONAL_RESULT_SCHEMAS,
+          operation,
+        ),
+      ).toBe(false);
+
+      expect(
+        findGrowthOrganizationResultSchema(
+          operation,
+        ),
+      ).toBeUndefined();
+
+      expect(
+        findGrowthMutationResultSchema(operation),
+      ).not.toBe(
+        growthEntityMutationResultSchema,
+      );
+    },
+  );
+
+  describe.each(careerCreationOperations)(
+    "%s creation invariants",
+    (operation) => {
+      const schema =
+        findGrowthMutationResultSchema(operation)!;
+
+      it("uses the dedicated creation contract", () => {
+        expect(schema).toBe(
+          growthCareerCreationResultSchema,
+        );
+      });
+
+      it.each(careerResultMatrix)(
+        "validates version $version changed=$changed",
+        ({ version, changed }) => {
+          const candidate = {
+            ...entityResult,
+            version,
+            changed,
+          };
+
+          expect(
+            schema.safeParse(candidate).success,
+          ).toBe(
+            version === 1 && changed,
+          );
+        },
+      );
+    },
+  );
+
+  describe.each(careerUpdateOperations)(
+    "%s update invariants",
+    (operation) => {
+      const schema =
+        findGrowthMutationResultSchema(operation)!;
+
+      it("uses the dedicated update contract", () => {
+        expect(schema).toBe(
+          growthCareerUpdateResultSchema,
+        );
+      });
+
+      it.each(careerResultMatrix)(
+        "validates version $version changed=$changed",
+        ({ version, changed }) => {
+          const candidate = {
+            ...entityResult,
+            version,
+            changed,
+          };
+
+          expect(
+            schema.safeParse(candidate).success,
+          ).toBe(
+            !changed || version > 1,
+          );
+        },
+      );
+    },
+  );
+
+  describe.each(careerLifecycleOperations)(
+    "%s lifecycle invariants",
+    (operation) => {
+      const schema =
+        findGrowthMutationResultSchema(operation)!;
+
+      it("uses the dedicated lifecycle contract", () => {
+        expect(schema).toBe(
+          growthCareerLifecycleResultSchema,
+        );
+      });
+
+      it.each(careerResultMatrix)(
+        "validates version $version changed=$changed",
+        ({ version, changed }) => {
+          const candidate = {
+            ...entityResult,
+            version,
+            changed,
+          };
+
+          expect(
+            schema.safeParse(candidate).success,
+          ).toBe(
+            version > 1 && changed,
+          );
+        },
+      );
+    },
+  );
+});
+
+/* =========================================================
+   Career result structure isolation
+========================================================= */
+
+describe.each(GROWTH_CAREER_OPERATION_TYPES)(
+  "%s global result boundaries",
+  (operation) => {
+    const schema =
+      findGrowthMutationResultSchema(operation)!;
+
+    const validResult =
+      operation.startsWith("career.create")
+        ? creationResult
+        : entityResult;
+
+    it("preserves canonical frozen results", () => {
+      const candidate = Object.freeze({
+        ...validResult,
+      });
+
+      expect(
+        schema.parse(candidate),
+      ).toStrictEqual(candidate);
+    });
+
+    it.each([
+      { pathId: "path-123" },
+      { pathVersion: 3 },
+      { pathId: "path-123", pathVersion: 3 },
+      { userId: "user-123" },
+      { operationId: "operation-123" },
+      { operationType: operation },
+      { schemaVersion: 1 },
+      { archivedAt: "2026-12-17T12:00:00.000Z" },
+      { revisionId: "revision-123" },
+      { currentRevisionId: "revision-123" },
+      { previousRevisionId: "revision-122" },
+      { revisionNumber: 3 },
+      { snapshot: {} },
+      { action: "corrected" },
+      { reason: "Historical correction" },
+      { entity: {} },
+      { unexpected: undefined },
+    ])(
+      "rejects unrelated result metadata %j",
+      (fields) => {
+        expect(
+          schema.safeParse({
+            ...validResult,
+            ...fields,
+          }).success,
+        ).toBe(false);
+      },
+    );
+
+    it.each([
+      "entityId",
+      "version",
+      "changed",
+    ] as const)(
+      "rejects missing %s",
+      (field) => {
+        const candidate: Record<string, unknown> = {
+          ...validResult,
+        };
+
+        delete candidate[field];
+
+        expect(
+          schema.safeParse(candidate).success,
+        ).toBe(false);
+      },
+    );
+
+    it.each([
+      0,
+      -1,
+      1.5,
+      GROWTH_VALIDATION_LIMITS.maximumVersion + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      "2",
+    ])(
+      "rejects invalid version %j",
+      (version) => {
+        expect(
+          schema.safeParse({
+            ...validResult,
+            version,
+          }).success,
+        ).toBe(false);
+      },
+    );
+  },
+);
+
+/* =========================================================
+   Unsupported Career operation isolation
+========================================================= */
+
+describe("Shared registry unsupported Career operations", () => {
+  it.each([
+    "career",
+    "career.",
+    "career.unknown",
+    "career.deleteDirection",
+    "career.deleteRole",
+    "career.deleteHistory",
+    "career.updateHistory",
+    "career.archiveHistory",
+    "career.voidDirection",
+    "career.voidRole",
+    "career.createSkill",
+    "career.createApplication",
+    "career.createAchievement",
+    "Career.createDirection",
+    "career.CreateDirection",
+    "career.createDirection ",
+    " career.createDirection",
+    "career.createDirection\n",
+    "career.createDirection\0",
+    "career.constructor",
+    "career.__proto__",
+    "career.toString",
+    ["career.createDirection"],
+    new String("career.createDirection"),
+  ])(
+    "does not resolve unsupported operation %j",
+    (operation) => {
+      expect(
+        findGrowthMutationResultSchema(
+          operation as GrowthOperationType,
+        ),
+      ).toBeUndefined();
+    },
+  );
+});
+
+/* =========================================================
+   Existing module compatibility after Career integration
+========================================================= */
+
+describe("Career integration preserves existing modules", () => {
+  const existingOperations = [
+    ...existingCreationOperations,
+    ...existingMutationOperations,
+    ...organizationOperations,
+    ...pathOperations,
+    ...GROWTH_PERSONAL_OPERATION_TYPES,
+    "skill.updateSkill",
+    "skill.archiveSkill",
+    "skill.restoreSkill",
+    "skill.correctAssessment",
+    "skill.voidAssessment",
+    "skill.restoreAssessment",
+  ] as const;
+
+  it.each(existingOperations)(
+    "does not intercept existing operation %s",
+    (operation) => {
+      expect(
+        findGrowthCareerResultSchema(operation),
+      ).toBeUndefined();
+
+      expect(
+        findGrowthMutationResultSchema(operation),
+      ).toBeDefined();
+
+      expect(
+        Object.hasOwn(
+          GROWTH_CAREER_RESULT_SCHEMAS,
+          operation,
+        ),
+      ).toBe(false);
+    },
+  );
+});

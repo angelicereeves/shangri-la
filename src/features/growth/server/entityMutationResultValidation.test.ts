@@ -28,6 +28,18 @@ import {
   GROWTH_PATH_RESULT_SCHEMAS,
 } from "@/lib/validation/growth/pathResultRegistry";
 
+import {
+  GROWTH_CAREER_OPERATION_TYPES,
+} from "@/types/growth/careerOperations";
+
+import {
+  getGrowthCareerResultSchema,
+} from "@/lib/validation/growth/careerResultRegistry";
+
+import {
+  findGrowthMutationResultSchema,
+} from "@/lib/validation/growth/mutationResultRegistry";
+
 /* =========================================================
    Test fixtures
 ========================================================= */
@@ -677,3 +689,774 @@ describe("Execution result data preservation", () => {
     ).toEqual(entityResult);
   });
 });
+
+/* =========================================================
+   Career execution result fixtures
+========================================================= */
+
+const careerCreationOperations = [
+  "career.createDirection",
+  "career.createRole",
+  "career.createHistory",
+] as const;
+
+const careerUpdateOperations = [
+  "career.updateDirection",
+  "career.changeDirectionStatus",
+  "career.updateRole",
+  "career.correctHistory",
+] as const;
+
+const careerLifecycleOperations = [
+  "career.archiveDirection",
+  "career.restoreDirection",
+  "career.archiveRole",
+  "career.restoreRole",
+  "career.voidHistory",
+  "career.restoreHistory",
+] as const;
+
+const careerEntityResult = {
+  entityId: "career-entity-123",
+  version: 3,
+  changed: true,
+};
+
+const careerCreationResult = {
+  ...careerEntityResult,
+  version: 1,
+};
+
+const careerUnchangedResult = {
+  ...careerEntityResult,
+  changed: false,
+};
+
+const careerUnchangedInitialResult = {
+  ...careerCreationResult,
+  changed: false,
+};
+
+const careerIntegrityError = {
+  code: "INTEGRITY_ERROR",
+};
+
+const invalidAuthoritativeResult = {
+  ...careerIntegrityError,
+  message: "Invalid Growth mutation result.",
+};
+
+const invalidExecutionResult = {
+  ...careerIntegrityError,
+  message:
+    "Growth mutation result does not match its execution contract.",
+};
+
+const authoritativeTransformationError = {
+  ...careerIntegrityError,
+  message:
+    "Authoritative Growth result validation changed result data.",
+};
+
+const executionDisagreementError = {
+  ...careerIntegrityError,
+  message:
+    "Growth result validation contracts disagree.",
+};
+
+/* =========================================================
+   Complete Career operation compatibility
+========================================================= */
+
+describe("Career mutation result execution compatibility", () => {
+  it("covers every supported Career operation exactly once", () => {
+    const operations = [
+      ...careerCreationOperations,
+      ...careerUpdateOperations,
+      ...careerLifecycleOperations,
+    ];
+
+    expect(operations).toHaveLength(13);
+
+    expect(
+      new Set(operations).size,
+    ).toBe(13);
+
+    expect(
+      [...operations].sort(),
+    ).toEqual(
+      [...GROWTH_CAREER_OPERATION_TYPES].sort(),
+    );
+  });
+
+  it.each(GROWTH_CAREER_OPERATION_TYPES)(
+    "validates the authoritative result for %s",
+    (operation) => {
+      const authoritative =
+        findGrowthMutationResultSchema(operation)!;
+
+      const execution =
+        getGrowthCareerResultSchema(operation);
+
+      const result =
+        operation.startsWith("career.create")
+          ? careerCreationResult
+          : careerEntityResult;
+
+      expect(authoritative).toBe(execution);
+
+      expect(
+        validateGrowthEntityMutationResult(
+          result,
+          authoritative,
+          execution,
+        ),
+      ).toStrictEqual(result);
+    },
+  );
+});
+
+/* =========================================================
+   Career creation invariant enforcement
+========================================================= */
+
+describe.each(careerCreationOperations)(
+  "%s execution creation invariants",
+  (operation) => {
+    const authoritative =
+      findGrowthMutationResultSchema(operation)!;
+
+    const execution =
+      getGrowthCareerResultSchema(operation);
+
+    it("accepts a changed initial-version result", () => {
+      expect(
+        validateGrowthEntityMutationResult(
+          careerCreationResult,
+          authoritative,
+          execution,
+        ),
+      ).toStrictEqual(careerCreationResult);
+    });
+
+    it.each([
+      careerEntityResult,
+      careerUnchangedResult,
+      careerUnchangedInitialResult,
+      {
+        ...careerCreationResult,
+        version: 2,
+      },
+    ])(
+      "rejects invalid creation result %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      careerEntityResult,
+      careerUnchangedResult,
+      careerUnchangedInitialResult,
+    ])(
+      "prevents permissive execution bypass for %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            growthEntityMutationResultSchema,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      careerEntityResult,
+      careerUnchangedResult,
+      careerUnchangedInitialResult,
+    ])(
+      "enforces creation execution constraints for %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            growthEntityMutationResultSchema,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidExecutionResult,
+          ),
+        );
+      },
+    );
+  },
+);
+
+/* =========================================================
+   Career update invariant enforcement
+========================================================= */
+
+describe.each(careerUpdateOperations)(
+  "%s execution update invariants",
+  (operation) => {
+    const authoritative =
+      findGrowthMutationResultSchema(operation)!;
+
+    const execution =
+      getGrowthCareerResultSchema(operation);
+
+    it.each([
+      careerEntityResult,
+      careerUnchangedResult,
+      careerUnchangedInitialResult,
+      {
+        ...careerEntityResult,
+        version: 2,
+      },
+    ])(
+      "preserves valid update result %j",
+      (result) => {
+        expect(
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            execution,
+          ),
+        ).toStrictEqual(result);
+      },
+    );
+
+    it("rejects changed initial-version updates", () => {
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          careerCreationResult,
+          authoritative,
+          execution,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          invalidAuthoritativeResult,
+        ),
+      );
+    });
+
+    it("prevents permissive execution bypass", () => {
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          careerCreationResult,
+          authoritative,
+          growthEntityMutationResultSchema,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          invalidAuthoritativeResult,
+        ),
+      );
+    });
+
+    it("enforces stricter execution constraints", () => {
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          careerCreationResult,
+          growthEntityMutationResultSchema,
+          execution,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          invalidExecutionResult,
+        ),
+      );
+    });
+  },
+);
+
+/* =========================================================
+   Career lifecycle invariant enforcement
+========================================================= */
+
+describe.each(careerLifecycleOperations)(
+  "%s execution lifecycle invariants",
+  (operation) => {
+    const authoritative =
+      findGrowthMutationResultSchema(operation)!;
+
+    const execution =
+      getGrowthCareerResultSchema(operation);
+
+    it.each([
+      careerEntityResult,
+      {
+        ...careerEntityResult,
+        version: 2,
+      },
+    ])(
+      "preserves valid lifecycle result %j",
+      (result) => {
+        expect(
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            execution,
+          ),
+        ).toStrictEqual(result);
+      },
+    );
+
+    it.each([
+      careerCreationResult,
+      careerUnchangedInitialResult,
+      careerUnchangedResult,
+    ])(
+      "rejects invalid lifecycle result %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      careerCreationResult,
+      careerUnchangedInitialResult,
+      careerUnchangedResult,
+    ])(
+      "prevents permissive execution bypass for %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            growthEntityMutationResultSchema,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      careerCreationResult,
+      careerUnchangedInitialResult,
+      careerUnchangedResult,
+    ])(
+      "enforces stricter execution constraints for %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            growthEntityMutationResultSchema,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidExecutionResult,
+          ),
+        );
+      },
+    );
+  },
+);
+
+/* =========================================================
+   Career execution result structure isolation
+========================================================= */
+
+describe.each(GROWTH_CAREER_OPERATION_TYPES)(
+  "%s execution result boundaries",
+  (operation) => {
+    const authoritative =
+      findGrowthMutationResultSchema(operation)!;
+
+    const execution =
+      getGrowthCareerResultSchema(operation);
+
+    const validResult =
+      operation.startsWith("career.create")
+        ? careerCreationResult
+        : careerEntityResult;
+
+    it.each([
+      undefined,
+      null,
+      true,
+      false,
+      123,
+      "result",
+      [],
+      {},
+      {
+        ...validResult,
+        entityId: "",
+      },
+      {
+        ...validResult,
+        version: 0,
+      },
+      {
+        ...validResult,
+        version: -1,
+      },
+      {
+        ...validResult,
+        version: 1.5,
+      },
+      {
+        ...validResult,
+        version: NaN,
+      },
+      {
+        ...validResult,
+        version: Infinity,
+      },
+      {
+        ...validResult,
+        version: "3",
+      },
+      {
+        ...validResult,
+        changed: "true",
+      },
+    ])(
+      "rejects malformed result %j",
+      (result) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            result,
+            authoritative,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      { userId: "user-123" },
+      { operationId: "operation-123" },
+      { operationType: operation },
+      { schemaVersion: 1 },
+      { expectedVersion: 2 },
+      { pathId: "path-123" },
+      { pathVersion: 3 },
+      { pathId: "path-123", pathVersion: 3 },
+      { revisionId: "revision-123" },
+      { currentRevisionId: "revision-123" },
+      { previousRevisionId: "revision-122" },
+      { revisionNumber: 3 },
+      { snapshot: {} },
+      { action: "corrected" },
+      { recordedAt: "2026-12-17T12:00:00.000Z" },
+      { reason: "Historical correction" },
+      { status: "recorded" },
+      { archivedAt: "2026-12-17T12:00:00.000Z" },
+      { entity: {} },
+      { receipt: {} },
+      { unexpected: undefined },
+    ])(
+      "rejects unrelated result metadata %j",
+      (fields) => {
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            {
+              ...validResult,
+              ...fields,
+            },
+            authoritative,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it.each([
+      "entityId",
+      "version",
+      "changed",
+    ] as const)(
+      "rejects missing result field %s",
+      (field) => {
+        const candidate: Record<string, unknown> = {
+          ...validResult,
+        };
+
+        delete candidate[field];
+
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            candidate,
+            authoritative,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            invalidAuthoritativeResult,
+          ),
+        );
+      },
+    );
+
+    it("preserves frozen result inputs", () => {
+      const candidate = Object.freeze({
+        ...validResult,
+      });
+
+      expect(
+        validateGrowthEntityMutationResult(
+          candidate,
+          authoritative,
+          execution,
+        ),
+      ).toStrictEqual(validResult);
+
+      expect(candidate).toStrictEqual(
+        validResult,
+      );
+    });
+  },
+);
+
+/* =========================================================
+   Career result transformation protection
+========================================================= */
+
+describe.each(GROWTH_CAREER_OPERATION_TYPES)(
+  "%s result data preservation",
+  (operation) => {
+    const authoritative =
+      findGrowthMutationResultSchema(operation)!;
+
+    const execution =
+      getGrowthCareerResultSchema(operation);
+
+    const validResult =
+      operation.startsWith("career.create")
+        ? careerCreationResult
+        : careerEntityResult;
+
+    const transformations = [
+      {
+        field: "entityId",
+        transform: (result: typeof careerEntityResult) => ({
+          ...result,
+          entityId: `${result.entityId}-different`,
+        }),
+      },
+      {
+        field: "version",
+        transform: (result: typeof careerEntityResult) => ({
+          ...result,
+          version: result.version + 1,
+        }),
+      },
+      {
+        field: "changed",
+        transform: (result: typeof careerEntityResult) => ({
+          ...result,
+          changed: !result.changed,
+        }),
+      },
+    ];
+
+    it.each(transformations)(
+      "rejects authoritative transformation of $field",
+      ({ transform }) => {
+        const transformedSchema =
+          execution.transform(transform);
+
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            validResult,
+            transformedSchema,
+            execution,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            authoritativeTransformationError,
+          ),
+        );
+      },
+    );
+
+    it.each(transformations)(
+      "rejects execution transformation of $field",
+      ({ transform }) => {
+        const transformedSchema =
+          execution.transform(transform);
+
+        expect(() =>
+          validateGrowthEntityMutationResult(
+            validResult,
+            authoritative,
+            transformedSchema,
+          ),
+        ).toThrow(
+          expect.objectContaining(
+            executionDisagreementError,
+          ),
+        );
+      },
+    );
+
+    it("rejects authoritative introduction of metadata", () => {
+      const transformedSchema =
+        execution.transform((result) => ({
+          ...result,
+          revisionNumber: 1,
+        }));
+
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          validResult,
+          transformedSchema,
+          execution,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          authoritativeTransformationError,
+        ),
+      );
+    });
+
+    it("rejects execution introduction of metadata", () => {
+      const transformedSchema =
+        execution.transform((result) => ({
+          ...result,
+          revisionNumber: 1,
+        }));
+
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          validResult,
+          authoritative,
+          transformedSchema,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          executionDisagreementError,
+        ),
+      );
+    });
+
+    it("rejects authoritative silent field removal", () => {
+      const strippingSchema = z.object(
+        growthEntityMutationResultSchema.shape,
+      );
+
+      const candidate = {
+        ...validResult,
+        revisionNumber: 1,
+      };
+
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          candidate,
+          strippingSchema,
+          execution,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          authoritativeTransformationError,
+        ),
+      );
+    });
+
+    it("rejects introduced execution defaults", () => {
+      const defaultingSchema =
+        growthEntityMutationResultSchema.extend({
+          revisionId: z.string().default(
+            "revision-default",
+          ),
+        });
+
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          validResult,
+          authoritative,
+          defaultingSchema,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          executionDisagreementError,
+        ),
+      );
+    });
+
+    it("accepts equivalent result property ordering", () => {
+      const reorderedSchema =
+        execution.transform((result) => ({
+          changed: result.changed,
+          version: result.version,
+          entityId: result.entityId,
+        }));
+
+      expect(
+        validateGrowthEntityMutationResult(
+          validResult,
+          authoritative,
+          reorderedSchema,
+        ),
+      ).toStrictEqual(validResult);
+    });
+
+    it("accepts an equivalent independent execution schema", () => {
+      const independentSchema = z.strictObject({
+        ...growthEntityMutationResultSchema.shape,
+      });
+
+      expect(
+        validateGrowthEntityMutationResult(
+          validResult,
+          authoritative,
+          independentSchema,
+        ),
+      ).toStrictEqual(validResult);
+    });
+
+    it("rejects an incompatible path step execution schema", () => {
+      expect(() =>
+        validateGrowthEntityMutationResult(
+          validResult,
+          authoritative,
+          growthPathStepMutationResultSchema,
+        ),
+      ).toThrow(
+        expect.objectContaining(
+          invalidExecutionResult,
+        ),
+      );
+    });
+  },
+);

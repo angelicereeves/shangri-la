@@ -114,7 +114,9 @@ export function parseGrowthRevisionMetadata(
       entityId: document.entityId,
       operationId: document.operationId,
       recordedAt: document.recordedAt,
-      reason: document.reason,
+      ...(document.reason !== undefined
+        ? { reason: document.reason }
+        : {}),
     });
 
   const chain =

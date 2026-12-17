@@ -3029,6 +3029,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /users/{uid}/growthCareerDirections/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCareerRoles/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCareerHistory/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
     // Operation receipts are exclusively server-managed.
     match /users/{uid}/growthOperationReceipts/{id} {
       allow read, write: if false;

@@ -90,6 +90,10 @@ import {
   executeGrowthPersonalMutation,
 } from "@/features/growth/server/personal/executeMutation";
 
+import { isGrowthCareerOperation } from "@/lib/validation/growth/careerMutations";
+import { parseGrowthCareerRequest } from "@/lib/validation/growth/careerDispatch";
+import { executeGrowthCareerMutation } from "@/features/growth/server/career/executeMutation";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BYTES = 1_000_000;
@@ -193,6 +197,16 @@ export async function POST(
 
     const operationType =
       readGrowthOperationType(body);
+
+    if (isGrowthCareerOperation(operationType)) {
+      const validated = parseGrowthCareerRequest(body);
+      const result = await executeGrowthCareerMutation(
+        { userId, request: validated },
+        createGrowthEntityTransactionDependencies(),
+      );
+
+      return growthMutationSuccess(result);
+    }
 
     if (isGrowthPersonalOperation(operationType)) {
       const validated =
