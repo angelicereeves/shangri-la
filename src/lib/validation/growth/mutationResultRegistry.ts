@@ -17,6 +17,10 @@ import {
 } from "./pathResultRegistry";
 
 import {
+  findGrowthPersonalResultSchema,
+} from "./personalResultRegistry";
+
+import {
   isGrowthSkillOperation,
 } from "./skillMutations";
 
@@ -76,6 +80,13 @@ export function findGrowthMutationResultSchema(
 
   if (pathResultSchema) {
     return pathResultSchema;
+  }
+
+  const personalResultSchema =
+    findGrowthPersonalResultSchema(operationType);
+
+  if (personalResultSchema) {
+    return personalResultSchema;
   }
 
   return findGrowthOrganizationResultSchema(

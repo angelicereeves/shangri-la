@@ -78,6 +78,18 @@ import {
   executeGrowthPathMutation,
 } from "@/features/growth/server/paths/executeMutation";
 
+import {
+  isGrowthPersonalOperation,
+} from "@/lib/validation/growth/personalMutations";
+
+import {
+  parseGrowthPersonalRequest,
+} from "@/lib/validation/growth/personalDispatch";
+
+import {
+  executeGrowthPersonalMutation,
+} from "@/features/growth/server/personal/executeMutation";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BYTES = 1_000_000;
@@ -181,6 +193,25 @@ export async function POST(
 
     const operationType =
       readGrowthOperationType(body);
+
+    if (isGrowthPersonalOperation(operationType)) {
+      const validated =
+        parseGrowthPersonalRequest(body);
+
+      const dependencies =
+        createGrowthEntityTransactionDependencies();
+
+      const result =
+        await executeGrowthPersonalMutation(
+          {
+            userId,
+            request: validated,
+          },
+          dependencies,
+        );
+
+      return growthMutationSuccess(result);
+    }
 
     if (isGrowthPathOperation(operationType)) {
       const validated =

@@ -471,6 +471,31 @@ try {
 
   const organizationCollections = [
     {
+      name: "growthPaths",
+      readable: true,
+      kinds: ["path"],
+    },
+    {
+      name: "growthPathSteps",
+      readable: true,
+      kinds: ["path-step"],
+    },
+    {
+      name: "growthPathEvents",
+      readable: true,
+      kinds: ["path-event"],
+    },
+    {
+      name: "growthInterests",
+      readable: true,
+      kinds: ["interest"],
+    },
+    {
+      name: "growthDevelopmentAreas",
+      readable: true,
+      kinds: ["development-area"],
+    },
+    {
       name: "growthDomains",
       readable: true,
       kinds: ["domain"],
@@ -936,6 +961,11 @@ try {
   console.log("\n===== COLLECTION GROUP ISOLATION =====");
 
   const protectedCollections = [
+    "growthPaths",
+    "growthPathSteps",
+    "growthPathEvents",
+    "growthInterests",
+    "growthDevelopmentAreas",
     "growthLearningItems",
     "growthLearningUnits",
     "growthLearningProgressEvents",
@@ -977,6 +1007,11 @@ try {
   console.log("\n===== ATOMIC CLIENT WRITE BOUNDARIES =====");
 
   const atomicTargets = [
+    ["growthPaths", "test-path"],
+    ["growthPathSteps", "test-path-step"],
+    ["growthPathEvents", "test-path-event"],
+    ["growthInterests", "test-interest"],
+    ["growthDevelopmentAreas", "test-development-area"],
     ["growthLearningItems", "test-learning-item"],
     ["growthLearningUnits", "test-learning-unit"],
     [

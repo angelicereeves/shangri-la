@@ -3012,6 +3012,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ========================================
+    // GROWTH PERSONAL PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve interests and development areas.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthInterests/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthDevelopmentAreas/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
     // Operation receipts are exclusively server-managed.
     match /users/{uid}/growthOperationReceipts/{id} {
       allow read, write: if false;

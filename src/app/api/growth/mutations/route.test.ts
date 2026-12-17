@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   executeLearning: vi.fn(),
   executePractice: vi.fn(),
   executePath: vi.fn(),
+  executePersonal: vi.fn(),
 }));
 
 vi.mock("@/lib/firebase/serverAuth", () => {
@@ -94,6 +95,14 @@ vi.mock(
   () => ({
     executeGrowthPathMutation:
       mocks.executePath,
+  }),
+);
+
+vi.mock(
+  "@/features/growth/server/personal/executeMutation",
+  () => ({
+    executeGrowthPersonalMutation:
+      mocks.executePersonal,
   }),
 );
 
@@ -219,6 +228,12 @@ function expectNoExecution() {
 
   expect(mocks.executePractice)
     .not.toHaveBeenCalled();
+
+  expect(mocks.executePath)
+    .not.toHaveBeenCalled();
+
+  expect(mocks.executePersonal)
+    .not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -245,6 +260,10 @@ beforeEach(() => {
   );
 
   mocks.executePractice.mockResolvedValue(
+    RESULT,
+  );
+
+  mocks.executePersonal.mockResolvedValue(
     RESULT,
   );
 
@@ -1071,5 +1090,342 @@ describe("Development path mutation routing", () => {
       success: true,
       data: result,
     });
+  });
+});
+
+describe("Personal Growth mutation API routing", () => {
+  const cases = [
+    {
+      operationType: "personal.createInterest",
+      payload: {
+        title: "Guitar",
+      },
+      normalizedPayload: {
+        title: "Guitar",
+        tagIds: [],
+        favorite: false,
+      },
+    },
+    {
+      operationType: "personal.updateInterest",
+      payload: {
+        entityId: "interest-001",
+        expectedVersion: 1,
+        changes: { title: "Music theory" },
+      },
+    },
+    {
+      operationType: "personal.archiveInterest",
+      payload: {
+        entityId: "interest-001",
+        expectedVersion: 1,
+      },
+    },
+    {
+      operationType: "personal.restoreInterest",
+      payload: {
+        entityId: "interest-001",
+        expectedVersion: 2,
+      },
+    },
+    {
+      operationType: "personal.createDevelopmentArea",
+      payload: {
+        title: "Communication",
+        desiredOutcome: "Communicate more effectively",
+      },
+      normalizedPayload: {
+        title: "Communication",
+        desiredOutcome: "Communicate more effectively",
+        tagIds: [],
+        favorite: false,
+      },
+    },
+    {
+      operationType: "personal.updateDevelopmentArea",
+      payload: {
+        entityId: "development-area-001",
+        expectedVersion: 1,
+        changes: {
+          desiredOutcome: "Build confidence",
+        },
+      },
+    },
+    {
+      operationType: "personal.archiveDevelopmentArea",
+      payload: {
+        entityId: "development-area-001",
+        expectedVersion: 1,
+      },
+    },
+    {
+      operationType: "personal.restoreDevelopmentArea",
+      payload: {
+        entityId: "development-area-001",
+        expectedVersion: 2,
+      },
+    },
+  ] as const;
+
+  function personalRequest(
+    operationType: string,
+    payload: unknown,
+  ) {
+    return {
+      operationId: "personal-operation-001",
+      operationType,
+      payload,
+    };
+  }
+
+  it.each(cases)(
+    "dispatches $operationType to the authenticated personal executor",
+    async (entry) => {
+      const body = personalRequest(
+        entry.operationType,
+        entry.payload,
+      );
+
+      const result = {
+        entityId: "personal-entity-001",
+        version:
+          "expectedVersion" in entry.payload
+            ? entry.payload.expectedVersion + 1
+            : 1,
+        changed: true,
+      };
+
+      mocks.executePersonal.mockResolvedValue(result);
+
+      const input = jsonRequest(body);
+      const response = await POST(input);
+
+      expect(response.status).toBe(200);
+
+      expect(response.headers.get("cache-control"))
+        .toBe("no-store");
+
+      expect(response.headers.get("content-type"))
+        .toContain("application/json");
+
+      expect(await response.json()).toStrictEqual({
+        success: true,
+        data: result,
+      });
+
+      expect(mocks.authenticate)
+        .toHaveBeenCalledExactlyOnceWith(input);
+
+      expect(mocks.createEntityDependencies)
+        .toHaveBeenCalledTimes(1);
+
+      expect(mocks.executePersonal)
+        .toHaveBeenCalledExactlyOnceWith(
+          {
+            userId: USER_ID,
+            request: {
+              ...body,
+              payload:
+                "normalizedPayload" in entry
+                  ? entry.normalizedPayload
+                  : entry.payload,
+            },
+          },
+          DEPENDENCIES,
+        );
+
+      expect(mocks.createDependencies)
+        .not.toHaveBeenCalled();
+
+      expect(mocks.execute).not.toHaveBeenCalled();
+      expect(mocks.executeLearning).not.toHaveBeenCalled();
+      expect(mocks.executePractice).not.toHaveBeenCalled();
+      expect(mocks.executePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(cases)(
+    "authenticates before consuming $operationType",
+    async ({ operationType, payload }) => {
+      mocks.authenticate.mockRejectedValue(
+        new ServerAuthenticationError(),
+      );
+
+      const input = jsonRequest(
+        personalRequest(operationType, payload),
+      );
+
+      await expectFailure(
+        await POST(input),
+        401,
+        "UNAUTHENTICATED",
+      );
+
+      expect(input.bodyUsed).toBe(false);
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects malformed $operationType payloads",
+    async ({ operationType }) => {
+      await expectFailure(
+        await POST(jsonRequest(
+          personalRequest(operationType, {}),
+        )),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects client-controlled $operationType envelope ownership",
+    async ({ operationType, payload }) => {
+      await expectFailure(
+        await POST(jsonRequest({
+          ...personalRequest(operationType, payload),
+          userId: "another-user",
+        })),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects client-controlled $operationType payload ownership",
+    async ({ operationType, payload }) => {
+      await expectFailure(
+        await POST(jsonRequest(
+          personalRequest(operationType, {
+            ...payload,
+            userId: "another-user",
+          }),
+        )),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(cases)(
+    "rejects client-controlled $operationType version metadata",
+    async ({ operationType, payload }) => {
+      await expectFailure(
+        await POST(jsonRequest(
+          personalRequest(operationType, {
+            ...payload,
+            version: 99,
+          }),
+        )),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each([
+    "personal.deleteInterest",
+    "personal.deleteDevelopmentArea",
+    "personal.createUnknown",
+    "personal.constructor",
+    "personal.__proto__",
+  ])(
+    "rejects unsupported operation %s",
+    async (operationType) => {
+      await expectFailure(
+        await POST(jsonRequest(
+          personalRequest(operationType, {}),
+        )),
+        400,
+        "VALIDATION_FAILED",
+      );
+
+      expectNoExecution();
+    },
+  );
+
+  it.each(GROWTH_ERROR_CODES)(
+    "maps personal executor error %s to a safe public response",
+    async (code) => {
+      mocks.executePersonal.mockRejectedValue(
+        new GrowthDomainError(
+          code,
+          PRIVATE_MESSAGE,
+          [
+            {
+              path: ["privateField"],
+              message: PRIVATE_MESSAGE,
+            },
+          ],
+        ),
+      );
+
+      const body = await expectFailure(
+        await POST(jsonRequest(
+          personalRequest(
+            "personal.createInterest",
+            { title: "Guitar" },
+          ),
+        )),
+        EXPECTED_STATUSES[code],
+        code,
+      );
+
+      expect(body.error).not.toHaveProperty("fieldErrors");
+      expect(body.error).not.toHaveProperty("stack");
+
+      expect(mocks.executePersonal)
+        .toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("protects unexpected personal executor exception details", async () => {
+    mocks.executePersonal.mockRejectedValue(
+      new Error(PRIVATE_MESSAGE),
+    );
+
+    await expectFailure(
+      await POST(jsonRequest(
+        personalRequest(
+          "personal.createInterest",
+          { title: "Guitar" },
+        ),
+      )),
+      500,
+      "INTEGRITY_ERROR",
+    );
+  });
+
+  it("protects personal dependency initialization failures", async () => {
+    mocks.createEntityDependencies.mockImplementation(
+      () => {
+        throw new Error(PRIVATE_MESSAGE);
+      },
+    );
+
+    await expectFailure(
+      await POST(jsonRequest(
+        personalRequest(
+          "personal.createInterest",
+          { title: "Guitar" },
+        ),
+      )),
+      500,
+      "INTEGRITY_ERROR",
+    );
+
+    expect(mocks.executePersonal)
+      .not.toHaveBeenCalled();
   });
 });

@@ -48,6 +48,10 @@ import type {
   GrowthPracticeOperation,
 } from "@/lib/validation/growth/practiceMutations";
 
+import type {
+  GrowthPersonalOperation,
+} from "@/lib/validation/growth/personalMutations";
+
 import { POST } from "./route";
 
 const ENABLED =
@@ -59,6 +63,8 @@ const FIRESTORE_HOST = "127.0.0.1:8085";
 const USER_PREFIX = "growth-api-test-";
 
 const COLLECTION_NAMES = [
+  COLLECTIONS.GROWTH_INTERESTS,
+  COLLECTIONS.GROWTH_DEVELOPMENT_AREAS,
   COLLECTIONS.GROWTH_LEARNING_ITEMS,
   COLLECTIONS.GROWTH_LEARNING_UNITS,
   COLLECTIONS.GROWTH_LEARNING_PROGRESS_EVENTS,
@@ -282,7 +288,8 @@ describeEmulator(
         | GrowthOrganizationOperation
         | GrowthSkillOperation
         | GrowthLearningOperation
-        | GrowthPracticeOperation,
+        | GrowthPracticeOperation
+        | GrowthPersonalOperation,
       payload: unknown,
       operationId = randomUUID(),
     ) {
@@ -1301,6 +1308,408 @@ describeEmulator(
         await createDomain(
           user.token,
           "Professional development",
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      expect(await readState(user.userId))
+        .toStrictEqual(committed);
+
+      await expectReceiptCount(user.userId, 1);
+    }, 30000);
+
+    const personalCases = [
+      {
+        name: "interest",
+        create: "personal.createInterest",
+        update: "personal.updateInterest",
+        archive: "personal.archiveInterest",
+        restore: "personal.restoreInterest",
+        collectionName: COLLECTIONS.GROWTH_INTERESTS,
+        otherCollectionName: COLLECTIONS.GROWTH_DEVELOPMENT_AREAS,
+      },
+      {
+        name: "development area",
+        create: "personal.createDevelopmentArea",
+        update: "personal.updateDevelopmentArea",
+        archive: "personal.archiveDevelopmentArea",
+        restore: "personal.restoreDevelopmentArea",
+        collectionName: COLLECTIONS.GROWTH_DEVELOPMENT_AREAS,
+        otherCollectionName: COLLECTIONS.GROWTH_INTERESTS,
+      },
+    ] as const;
+
+    describe.each(personalCases)(
+      "Authenticated personal $name mutations",
+      (entry) => {
+        it("persists the complete versioned lifecycle", async () => {
+          const user = await createUser();
+
+          const created = await expectSuccess(
+            await execute(
+              user.token,
+              entry.create,
+              { title: "Personal growth" },
+            ),
+          );
+
+          expect(created).toMatchObject({
+            version: 1,
+            changed: true,
+          });
+
+          const reference = collection(
+            user.userId,
+            entry.collectionName,
+          ).doc(created.entityId);
+
+          expect((await reference.get()).data())
+            .toMatchObject({
+              id: created.entityId,
+              userId: user.userId,
+              title: "Personal growth",
+              version: 1,
+              favorite: false,
+              tagIds: [],
+            });
+
+          const updated = await expectSuccess(
+            await execute(
+              user.token,
+              entry.update,
+              {
+                entityId: created.entityId,
+                expectedVersion: 1,
+                changes: {
+                  title: "Intentional growth",
+                  favorite: true,
+                },
+              },
+            ),
+          );
+
+          expect(updated).toStrictEqual({
+            entityId: created.entityId,
+            version: 2,
+            changed: true,
+          });
+
+          const archived = await expectSuccess(
+            await execute(
+              user.token,
+              entry.archive,
+              {
+                entityId: created.entityId,
+                expectedVersion: 2,
+              },
+            ),
+          );
+
+          expect(archived).toStrictEqual({
+            entityId: created.entityId,
+            version: 3,
+            changed: true,
+          });
+
+          const restored = await expectSuccess(
+            await execute(
+              user.token,
+              entry.restore,
+              {
+                entityId: created.entityId,
+                expectedVersion: 3,
+              },
+            ),
+          );
+
+          expect(restored).toStrictEqual({
+            entityId: created.entityId,
+            version: 4,
+            changed: true,
+          });
+
+          expect((await reference.get()).data())
+            .toMatchObject({
+              id: created.entityId,
+              userId: user.userId,
+              title: "Intentional growth",
+              favorite: true,
+              version: 4,
+            });
+
+          expect(
+            (await collection(
+              user.userId,
+              entry.otherCollectionName,
+            ).get()).empty,
+          ).toBe(true);
+
+          await expectReceiptCount(user.userId, 4);
+        }, 30000);
+
+        it("rejects missing and invalid authentication", async () => {
+          const user = await createUser();
+          const before = await readState(user.userId);
+
+          for (const token of [
+            undefined,
+            "invalid-token",
+          ]) {
+            await expectFailure(
+              await execute(
+                token,
+                entry.create,
+                { title: "Unauthorized creation" },
+              ),
+              401,
+              "UNAUTHENTICATED",
+            );
+          }
+
+          expect(await readState(user.userId))
+            .toStrictEqual(before);
+        }, 30000);
+
+        it("rejects client-controlled metadata without writes", async () => {
+          const user = await createUser();
+          const before = await readState(user.userId);
+
+          for (const controlled of [
+            { userId: "another-user" },
+            { id: "client-controlled-id" },
+            { version: 99 },
+            { createdAt: new Date().toISOString() },
+            { updatedAt: new Date().toISOString() },
+          ]) {
+            await expectFailure(
+              await execute(
+                user.token,
+                entry.create,
+                {
+                  title: "Personal growth",
+                  ...controlled,
+                },
+              ),
+              400,
+              "VALIDATION_FAILED",
+            );
+          }
+
+          expect(await readState(user.userId))
+            .toStrictEqual(before);
+        }, 30000);
+
+        it("prevents cross-user update and lifecycle mutations", async () => {
+          const owner = await createUser();
+          const outsider = await createUser();
+
+          const created = await expectSuccess(
+            await execute(
+              owner.token,
+              entry.create,
+              { title: "Private personal growth" },
+            ),
+          );
+
+          const ownerBefore = await readState(owner.userId);
+          const outsiderBefore = await readState(outsider.userId);
+
+          const target = {
+            entityId: created.entityId,
+            expectedVersion: 1,
+          };
+
+          await expectFailure(
+            await execute(
+              outsider.token,
+              entry.update,
+              {
+                ...target,
+                changes: { favorite: true },
+              },
+            ),
+            404,
+            "NOT_FOUND",
+          );
+
+          for (const operation of [
+            entry.archive,
+            entry.restore,
+          ]) {
+            await expectFailure(
+              await execute(
+                outsider.token,
+                operation,
+                target,
+              ),
+              404,
+              "NOT_FOUND",
+            );
+          }
+
+          expect(await readState(owner.userId))
+            .toStrictEqual(ownerBefore);
+
+          expect(await readState(outsider.userId))
+            .toStrictEqual(outsiderBefore);
+
+          await expectReceiptCount(owner.userId, 1);
+          await expectReceiptCount(outsider.userId, 0);
+        }, 30000);
+
+        it("replays committed receipts without additional writes", async () => {
+          const user = await createUser();
+          const operationId = randomUUID();
+
+          const payload = {
+            title: "Personal growth",
+          };
+
+          const created = await expectSuccess(
+            await execute(
+              user.token,
+              entry.create,
+              payload,
+              operationId,
+            ),
+          );
+
+          const committed = await readState(user.userId);
+
+          const replay = await expectSuccess(
+            await execute(
+              user.token,
+              entry.create,
+              payload,
+              operationId,
+            ),
+          );
+
+          expect(replay).toStrictEqual(created);
+
+          expect(await readState(user.userId))
+            .toStrictEqual(committed);
+
+          await expectFailure(
+            await execute(
+              user.token,
+              entry.create,
+              { title: "Different request" },
+              operationId,
+            ),
+            409,
+            "OPERATION_ID_CONFLICT",
+          );
+
+          expect(await readState(user.userId))
+            .toStrictEqual(committed);
+
+          await expectReceiptCount(user.userId, 1);
+        }, 30000);
+
+        it("rejects stale versions without modifying persisted state", async () => {
+          const user = await createUser();
+
+          const created = await expectSuccess(
+            await execute(
+              user.token,
+              entry.create,
+              { title: "Personal growth" },
+            ),
+          );
+
+          await expectSuccess(
+            await execute(
+              user.token,
+              entry.update,
+              {
+                entityId: created.entityId,
+                expectedVersion: 1,
+                changes: { favorite: true },
+              },
+            ),
+          );
+
+          const committed = await readState(user.userId);
+
+          await expectFailure(
+            await execute(
+              user.token,
+              entry.update,
+              {
+                entityId: created.entityId,
+                expectedVersion: 1,
+                changes: { title: "Stale update" },
+              },
+            ),
+            409,
+            "VERSION_CONFLICT",
+          );
+
+          await expectFailure(
+            await execute(
+              user.token,
+              entry.archive,
+              {
+                entityId: created.entityId,
+                expectedVersion: 1,
+              },
+            ),
+            409,
+            "VERSION_CONFLICT",
+          );
+
+          expect(await readState(user.userId))
+            .toStrictEqual(committed);
+
+          await expectReceiptCount(user.userId, 2);
+        }, 30000);
+      },
+    );
+
+    it("enforces receipt conflicts between personal entity types and Growth workspaces", async () => {
+      const user = await createUser();
+      const operationId = randomUUID();
+
+      await expectSuccess(
+        await execute(
+          user.token,
+          "personal.createInterest",
+          { title: "Personal growth" },
+          operationId,
+        ),
+      );
+
+      const committed = await readState(user.userId);
+
+      await expectFailure(
+        await execute(
+          user.token,
+          "personal.createDevelopmentArea",
+          { title: "Personal growth" },
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      await expectFailure(
+        await execute(
+          user.token,
+          "skill.createSkill",
+          { title: "Personal growth" },
+          operationId,
+        ),
+        409,
+        "OPERATION_ID_CONFLICT",
+      );
+
+      await expectFailure(
+        await createDomain(
+          user.token,
+          "Personal growth",
           operationId,
         ),
         409,
