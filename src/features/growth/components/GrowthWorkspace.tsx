@@ -18,6 +18,7 @@ import {
   GrowthMutationProvider,
 } from "../providers/GrowthMutationProvider";
 import OrganizationWorkspace from "./organization/OrganizationWorkspace";
+import SkillsWorkspace from "./skills/SkillsWorkspace";
 
 function GrowthSectionPlaceholder({
   view,
@@ -71,7 +72,9 @@ function AuthenticatedGrowthWorkspace() {
 
       {activeView === "overview" ? (
         <GrowthOverview onNavigate={navigate} />
-      ) : activeView === "organization" ? (
+      ) : activeView === "skills" ? (
+          <SkillsWorkspace />
+        ) : activeView === "organization" ? (
           <OrganizationWorkspace />
         ) : (
           <GrowthSectionPlaceholder view={activeView} />

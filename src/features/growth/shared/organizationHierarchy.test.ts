@@ -1,3 +1,11 @@
+import {
+  getGrowthOrganizationOptions,
+  getGrowthTagOptions,
+  getOrganizationReferenceKey,
+  getOrganizationReferenceLabel,
+  toggleGrowthSelection,
+} from "./organizationSelection";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -1594,5 +1602,189 @@ describe("Organization search", () => {
     expect(
       countVisibleOrganizationEntities(result),
     ).toBe(3);
+  });
+});
+
+describe("Growth association selection options", () => {
+  const hierarchy = buildOrganizationHierarchy({
+    domains: [
+      domain("technology"),
+      domain("archived-domain", {
+        archivedAt: timestamp,
+      }),
+    ],
+    categories: [
+      category("software", "technology"),
+      category("archived-category", "technology", {
+        archivedAt: timestamp,
+      }),
+      category("inherited-category", "archived-domain"),
+    ],
+    subcategories: [
+      subcategory("frontend", "software"),
+      subcategory("inherited-subcategory", "archived-category"),
+    ],
+    tags: [
+      tag("priority", {
+        color: "#22c55e",
+      }),
+      tag("archived-tag", {
+        archivedAt: timestamp,
+      }),
+    ],
+  });
+
+  it("creates selectable domain references", () => {
+    expect(
+      getGrowthOrganizationOptions(hierarchy),
+    ).toContainEqual({
+      reference: {
+        kind: "domain",
+        id: "technology",
+      },
+      label: "technology",
+      available: true,
+    });
+  });
+
+  it("includes full category paths", () => {
+    expect(
+      getGrowthOrganizationOptions(hierarchy),
+    ).toContainEqual({
+      reference: {
+        kind: "category",
+        id: "software",
+      },
+      label: "technology / software",
+      available: true,
+    });
+  });
+
+  it("includes full subcategory paths", () => {
+    expect(
+      getGrowthOrganizationOptions(hierarchy),
+    ).toContainEqual({
+      reference: {
+        kind: "subcategory",
+        id: "frontend",
+      },
+      label: "technology / software / frontend",
+      available: true,
+    });
+  });
+
+  it("marks directly archived organizations unavailable", () => {
+    const options =
+      getGrowthOrganizationOptions(hierarchy);
+
+    expect(
+      options.find(
+        (option) =>
+          option.reference.id === "archived-domain",
+      )?.available,
+    ).toBe(false);
+
+    expect(
+      options.find(
+        (option) =>
+          option.reference.id === "archived-category",
+      )?.available,
+    ).toBe(false);
+  });
+
+  it("marks inherited archival unavailable", () => {
+    const options =
+      getGrowthOrganizationOptions(hierarchy);
+
+    expect(
+      options.find(
+        (option) =>
+          option.reference.id === "inherited-category",
+      )?.available,
+    ).toBe(false);
+
+    expect(
+      options.find(
+        (option) =>
+          option.reference.id === "inherited-subcategory",
+      )?.available,
+    ).toBe(false);
+  });
+
+  it("preserves organization labels for archived references", () => {
+    expect(
+      getOrganizationReferenceLabel(
+        getGrowthOrganizationOptions(hierarchy),
+        {
+          kind: "domain",
+          id: "archived-domain",
+        },
+      ),
+    ).toBe("archived-domain");
+  });
+
+  it("distinguishes references by kind and identity", () => {
+    expect(
+      getOrganizationReferenceKey({
+        kind: "domain",
+        id: "shared-id",
+      }),
+    ).not.toBe(
+      getOrganizationReferenceKey({
+        kind: "category",
+        id: "shared-id",
+      }),
+    );
+  });
+
+  it("handles missing organization references", () => {
+    expect(
+      getOrganizationReferenceLabel([], {
+        kind: "domain",
+        id: "missing",
+      }),
+    ).toBe("Unavailable organization");
+  });
+
+  it("preserves tag colors", () => {
+    expect(
+      getGrowthTagOptions(hierarchy),
+    ).toContainEqual({
+      id: "priority",
+      name: "priority",
+      color: "#22c55e",
+      available: true,
+    });
+  });
+
+  it("marks archived tags unavailable", () => {
+    expect(
+      getGrowthTagOptions(hierarchy).find(
+        (option) => option.id === "archived-tag",
+      )?.available,
+    ).toBe(false);
+  });
+
+  it("adds an unselected identifier", () => {
+    expect(
+      toggleGrowthSelection(["one"], "two"),
+    ).toEqual(["one", "two"]);
+  });
+
+  it("removes a selected identifier", () => {
+    expect(
+      toggleGrowthSelection(
+        ["one", "two"],
+        "one",
+      ),
+    ).toEqual(["two"]);
+  });
+
+  it("does not mutate the existing selection", () => {
+    const selected = ["one"];
+
+    toggleGrowthSelection(selected, "two");
+
+    expect(selected).toEqual(["one"]);
   });
 });
