@@ -309,3 +309,25 @@ export async function loadGrowthOrganizationNameReservation(
     },
   );
 }
+
+// The runner creates a new context for each retry. A transaction can read
+// the same document twice before staging writes, so track canonical IDs.
+const stagedReservations = new WeakMap<GrowthNameReservationLoadingContext, Set<string>>();
+
+export function consumeGrowthNameReservations(
+  context: GrowthNameReservationLoadingContext,
+  ...loads: GrowthNameReservationLoadingResult[]
+): void {
+  const staged = stagedReservations.get(context) ?? new Set<string>();
+  for (const loaded of loads) {
+    assertGrowthNameReservationProvenance(context, loaded);
+    if (staged.has(loaded.documentId)) {
+      throw new GrowthDomainError(
+        "INTEGRITY_ERROR",
+        "Reservation already staged in this transaction attempt.",
+      );
+    }
+  }
+  for (const loaded of loads) staged.add(loaded.documentId);
+  stagedReservations.set(context, staged);
+}

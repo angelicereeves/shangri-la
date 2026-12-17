@@ -1,3 +1,4 @@
+import { assertGrowthMutationTarget } from "@/features/growth/shared/mutationTarget";
 import { z } from "zod";
 
 import { auth } from "@/lib/firebase/client";
@@ -119,6 +120,8 @@ export async function executeGrowthMutation<
   // Never replace its operation identifier during transport.
   const body = JSON.stringify(request);
 
+  const sent = JSON.parse(body) as { operationType: string; payload: unknown };
+
   let response: Response;
   let data: unknown;
 
@@ -200,5 +203,6 @@ export async function executeGrowthMutation<
 
   assertCurrentAccount();
 
+  assertGrowthMutationTarget(sent.operationType, sent.payload, result.data);
   return result.data as GrowthClientMutationResult<Operation>;
 }

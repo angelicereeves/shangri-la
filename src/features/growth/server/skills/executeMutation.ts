@@ -4,6 +4,7 @@ import type {
   Firestore,
 } from "firebase-admin/firestore";
 
+import { assertGrowthMutationTarget } from "@/features/growth/shared/mutationTarget";
 import { COLLECTIONS } from "@/config/database";
 
 import {
@@ -203,9 +204,11 @@ export async function executeGrowthSkillMutation(
       );
 
       if (resolution.state === "replay") {
-        return growthEntityMutationResultSchema.parse(
+        const replay = growthEntityMutationResultSchema.parse(
           resolution.result,
         );
+        assertGrowthMutationTarget(request.operationType, request.payload, replay);
+        return replay;
       }
 
       // Refresh the trusted timestamp for each transaction
@@ -268,6 +271,8 @@ export async function executeGrowthSkillMutation(
           "Invalid skill mutation result.",
         );
       }
+
+      assertGrowthMutationTarget(request.operationType, request.payload, validated.data);
 
       const receipt =
         createGrowthOperationReceipt(

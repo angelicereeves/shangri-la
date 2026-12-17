@@ -451,7 +451,11 @@ describe("Growth entity document preparation", () => {
 
   it("rejects schemas that remove controlled metadata", () => {
     const transformedSchema = schema.transform(
-      ({ version: _version, ...remaining }) => remaining,
+      (value) => {
+        const remaining = { ...value };
+        Reflect.deleteProperty(remaining, "version");
+        return remaining;
+      },
     );
 
     expectIntegrityError(() =>

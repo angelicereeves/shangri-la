@@ -326,6 +326,7 @@ describe("Growth assessment revision snapshot", () => {
     const initial = revision("revision-001");
 
     const corrected = revision("revision-002", {
+      snapshot: { ...initial.data.snapshot, proficiency: 4 },
       revisionNumber: 2,
       previousRevisionId: "revision-001",
       action: "corrected",
@@ -340,6 +341,23 @@ describe("Growth assessment revision snapshot", () => {
 
     expect(result.map((item) => item.id))
       .toEqual(["revision-002", "revision-001"]);
+  });
+
+  it("rejects empty corrections and content edits hidden inside a void", () => {
+    const initial = revision("revision-001");
+    for (const changes of [
+      { action: "corrected" },
+      { action: "voided", snapshot: {
+        ...initial.data.snapshot, status: "voided", proficiency: 4,
+      } },
+    ]) {
+      const next = revision("revision-002", {
+        revisionNumber: 2, previousRevisionId: initial.id, ...changes,
+      });
+      expect(() => buildGrowthSkillRevisionSnapshot(
+        USER, "assessment-001", [initial, next],
+      )).toThrow(expect.objectContaining({ code: "INTEGRITY_ERROR" }));
+    }
   });
 
   it("rejects incomplete revision sequences", () => {

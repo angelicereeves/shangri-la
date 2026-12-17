@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   assertGrowthNameReservationProvenance,
+  consumeGrowthNameReservations,
 } from "./nameReservationLoader";
 
 import {
@@ -106,6 +107,8 @@ export function releaseGrowthOrganizationNameReservation(
       "The entity does not own the reservation being released.",
     );
   }
+
+  consumeGrowthNameReservations(context, loaded);
 
   context.transaction.delete(
     expectedReference,

@@ -449,12 +449,8 @@ describe.each(harnesses)(
         archivedAt: ARCHIVED_AT,
       };
 
-      const candidate = { ...stored };
-
-      const {
-        archivedAt: _archivedAt,
-        ...restored
-      } = candidate;
+      const restored = { ...stored };
+      Reflect.deleteProperty(restored, "archivedAt");
 
       expect(() =>
         harness.assertIntegrity(

@@ -245,9 +245,10 @@ function createStepExecution() {
       ({ ...stepResult }),
   );
 
-  const resultSchemaFor = vi.fn(
-    (_request: GrowthEntityMutationRequest) =>
-      growthPathStepMutationResultSchema,
+  const resultSchemaFor = vi.fn<
+    (request: GrowthEntityMutationRequest) => typeof growthPathStepMutationResultSchema
+  >(
+    () => growthPathStepMutationResultSchema,
   );
 
   const execution: GrowthEntityMutationExecutionWithResult<
@@ -1263,6 +1264,16 @@ describe("Shared executor concurrent receipt resolution", () => {
     return harness.getStoredReceipt();
   }
 
+  it("rejects a validly shaped receipt for another parent path", async () => {
+    const receipt = await createCommittedStepReceipt(stepRequest, stepResult);
+    const harness = createHarness({ ...receipt as object, result: { ...stepResult, pathId: "other" } });
+    const configuration = createStepExecution();
+    await expect(executeGrowthEntityMutation(
+      { userId, request: stepRequest }, harness.dependencies, configuration.execution,
+    )).rejects.toMatchObject({ code: "INTEGRITY_ERROR" });
+    expect(configuration.execute).not.toHaveBeenCalled();
+  });
+
   it("replays an identical step operation committed by a concurrent transaction", async () => {
     const winnerReceipt =
       await createCommittedStepReceipt();
@@ -1994,5 +2005,17 @@ describe("Shared executor corrupted receipt handling", () => {
       expect(harness.getStoredReceipt())
         .toEqual(validReceipt);
     });
+  });
+});
+
+describe("Mutation target binding", () => {
+  it("rejects a wrong entity before staging its receipt", async () => {
+    const harness = createHarness();
+    const configuration = createEntityExecution();
+    configuration.execute.mockResolvedValueOnce({ ...entityResult, entityId: "other" });
+    await expect(executeGrowthEntityMutation(
+      { userId, request: entityRequest }, harness.dependencies, configuration.execution,
+    )).rejects.toMatchObject({ code: "INTEGRITY_ERROR" });
+    expect(harness.create).not.toHaveBeenCalled();
   });
 });

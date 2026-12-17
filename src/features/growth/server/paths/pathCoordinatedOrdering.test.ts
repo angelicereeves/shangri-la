@@ -53,9 +53,6 @@ const PATH_ID = "path-1";
 const CREATED_AT =
   "2026-12-16T08:00:00.000Z";
 
-const COMPLETED_AT =
-  "2026-12-16T10:00:00.000Z";
-
 const ARCHIVED_AT =
   "2026-12-16T11:00:00.000Z";
 

@@ -614,3 +614,36 @@ describe("reservation mutation retry-attempt isolation", () => {
     fixture.expectNoEffects();
   });
 });
+
+describe("reservation write consumption", () => {
+  it.each([
+    ["acquisition", "acquisition"],
+    ["release", "release"],
+    ["transfer", "transfer"],
+    ["release", "transfer"],
+    ["acquisition", "transfer"],
+    ["transfer", "release"],
+    ["transfer", "acquisition"],
+  ] as const)("rejects %s followed by overlapping %s", async (first, second) => {
+    const fixture = await createFixture();
+    execute(first, fixture);
+    fixture.create.mockClear();
+    fixture.remove.mockClear();
+    expect(() => execute(second, fixture)).toThrow(
+      expect.objectContaining({ code: "INTEGRITY_ERROR" }),
+    );
+    fixture.expectNoEffects();
+  });
+
+  it("allows disjoint writes but rejects another load of the same key", async () => {
+    const fixture = await createFixture();
+    const duplicate = await loadTestNameReservation(
+      fixture.context, createExisting("Development"),
+    );
+    execute("acquisition", fixture);
+    execute("release", fixture);
+    expect(() => execute("release", fixture, fixture.context, duplicate))
+      .toThrow(expect.objectContaining({ code: "INTEGRITY_ERROR" }));
+    expect(fixture.remove).toHaveBeenCalledTimes(1);
+  });
+});

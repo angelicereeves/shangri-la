@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   assertGrowthNameReservationProvenance,
+  consumeGrowthNameReservations,
 } from "./nameReservationLoader";
 
 import {
@@ -109,6 +110,8 @@ export function acquireGrowthOrganizationNameReservation(
         identity: loaded.identity,
       },
     );
+
+  consumeGrowthNameReservations(context, loaded);
 
   context.transaction.create(
     expectedReference,

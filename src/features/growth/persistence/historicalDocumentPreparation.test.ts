@@ -650,8 +650,11 @@ describe("Growth historical revision document preparation", () => {
   it("rejects schema removal of optional protected metadata", () => {
     const transformedSchema =
       revisionSchema.transform(
-        ({ reason: _reason, ...remaining }) =>
-          remaining,
+        (value) => {
+          const remaining = { ...value };
+          Reflect.deleteProperty(remaining, "reason");
+          return remaining;
+        },
       );
 
     expectDomainError(() =>

@@ -6,6 +6,7 @@ import type {
   Firestore,
 } from "firebase-admin/firestore";
 
+import { assertGrowthMutationTarget } from "@/features/growth/shared/mutationTarget";
 import {
   getFirebaseAdminFirestore,
 } from "@/lib/firebase/admin";
@@ -245,7 +246,7 @@ export async function executeGrowthEntityMutation<
     execution.allocateIdentifiers(
       database,
       userId,
-      request,
+      structuredClone(request),
     );
 
   return database.runTransaction(
@@ -272,11 +273,13 @@ export async function executeGrowthEntityMutation<
       );
 
       if (resolution.state === "replay") {
-        return validateGrowthEntityMutationResult(
+        const replay = validateGrowthEntityMutationResult(
           resolution.result,
           resultSchema,
           executionSchema,
         );
+        assertGrowthMutationTarget(request.operationType, request.payload, replay);
+        return replay;
       }
 
       const timestamp =
@@ -308,6 +311,8 @@ export async function executeGrowthEntityMutation<
           resultSchema,
           executionSchema,
         );
+
+      assertGrowthMutationTarget(request.operationType, request.payload, validated);
 
       const receipt =
         createGrowthOperationReceipt(

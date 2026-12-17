@@ -107,6 +107,15 @@ vi.mock(
   }),
 );
 
+import { GROWTH_ORGANIZATION_OPERATION_REGISTRY } from "@/lib/validation/growth/organizationRegistry";
+import { findGrowthMutationResultSchema } from "@/lib/validation/growth/mutationResultRegistry";
+import type { GrowthOperationType } from "@/types/growth/operations";
+import { GROWTH_SKILL_REQUEST_SCHEMAS } from "@/lib/validation/growth/skillMutations";
+import { GROWTH_LEARNING_REQUEST_SCHEMAS } from "@/lib/validation/growth/learningMutations";
+import { GROWTH_PRACTICE_REQUEST_SCHEMAS } from "@/lib/validation/growth/practiceMutations";
+import { GROWTH_PATH_REQUEST_SCHEMAS } from "@/lib/validation/growth/pathMutations";
+import { GROWTH_PERSONAL_REQUEST_SCHEMAS } from "@/lib/validation/growth/personalMutations";
+import { GROWTH_CAREER_REQUEST_SCHEMAS } from "@/lib/validation/growth/careerMutations";
 import { POST, runtime } from "./route";
 
 import { parseGrowthCareerRequest } from "@/lib/validation/growth/careerDispatch";
@@ -1486,4 +1495,30 @@ describe("Career client and API routing", () => {
     await expect(executeGrowthMutation(USER_ID, { ...body, payload: { title: "Designer" } }))
       .rejects.toMatchObject({ code: "INTEGRITY_ERROR" });
   });
+});
+
+it("routes every registered operation to its own validator and has a client result contract", async () => {
+  const schemas = {
+    ...Object.fromEntries(Object.entries(GROWTH_ORGANIZATION_OPERATION_REGISTRY)
+      .map(([name, definition]) => [name, definition.requestSchema])),
+    ...GROWTH_SKILL_REQUEST_SCHEMAS,
+    ...GROWTH_LEARNING_REQUEST_SCHEMAS,
+    ...GROWTH_PRACTICE_REQUEST_SCHEMAS,
+    ...GROWTH_PATH_REQUEST_SCHEMAS,
+    ...GROWTH_PERSONAL_REQUEST_SCHEMAS,
+    ...GROWTH_CAREER_REQUEST_SCHEMAS,
+  };
+
+  // Intentionally stop at validation. Valid payloads and transaction effects
+  // are exercised in the individual operation suites.
+  for (const [operationType, schema] of Object.entries(schemas)) {
+    expect(findGrowthMutationResultSchema(operationType as GrowthOperationType), operationType)
+      .toBeDefined();
+    const parse = vi.spyOn(schema, "safeParse");
+    const response = await POST(jsonRequest({ operationType }));
+    expect(parse, operationType).toHaveBeenCalledOnce();
+    expect(response.status, operationType).toBe(400);
+    parse.mockRestore();
+  }
+  expectNoExecution();
 });

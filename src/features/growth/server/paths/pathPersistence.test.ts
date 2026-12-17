@@ -141,12 +141,8 @@ function createHarness(
     kind: "query",
   };
 
-  const where = vi.fn(
-    (
-      _field: string,
-      _operator: string,
-      _value: unknown,
-    ) => query,
+  const where = vi.fn<(field: string, operator: string, value: unknown) => typeof query>(
+    () => query,
   );
 
   const collection = vi.fn(

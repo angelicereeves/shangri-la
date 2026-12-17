@@ -203,24 +203,13 @@ function createHarness(
     },
   );
 
-  const create = vi.fn(
-    (_ref: DocumentReference, _document: unknown) =>
-      undefined,
-  );
+  const create = vi.fn<(ref: DocumentReference, document: unknown) => undefined>();
 
-  const set = vi.fn(
-    (_ref: DocumentReference, _document: unknown) =>
-      undefined,
-  );
+  const set = vi.fn<(ref: DocumentReference, document: unknown) => undefined>();
 
-  const update = vi.fn(
-    (_ref: DocumentReference, _document: unknown) =>
-      undefined,
-  );
+  const update = vi.fn<(ref: DocumentReference, document: unknown) => undefined>();
 
-  const remove = vi.fn(
-    (_ref: DocumentReference) => undefined,
-  );
+  const remove = vi.fn<(ref: DocumentReference) => undefined>();
 
   const database = {
     collection,

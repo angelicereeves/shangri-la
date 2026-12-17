@@ -134,6 +134,17 @@ export function buildGrowthSkillAssessmentSnapshot(
   );
 }
 
+function sameAssessmentContent(
+  first: GrowthSkillAssessmentRevision["snapshot"],
+  second: GrowthSkillAssessmentRevision["snapshot"],
+): boolean {
+  return first.skillId === second.skillId &&
+    first.proficiency === second.proficiency &&
+    first.assessedAt === second.assessedAt &&
+    first.notes === second.notes &&
+    first.evidence === second.evidence;
+}
+
 export function buildGrowthSkillRevisionSnapshot(
   userId: string,
   assessmentId: string,
@@ -208,6 +219,11 @@ export function buildGrowthSkillRevisionSnapshot(
       );
     }
 
+    if ((current.action === "corrected") ===
+        sameAssessmentContent(previous.snapshot, current.snapshot)) {
+      return integrityError("Assessment changes do not match the revision action.");
+    }
+
     if (
       previous.snapshot.status === "voided"
         ? current.action !== "restored"
@@ -236,6 +252,7 @@ export function assertGrowthAssessmentRevisionConsistency(
     latest.entityId !== assessment.id ||
     latest.userId !== assessment.userId ||
     latest.recordedAt !== assessment.updatedAt ||
+    revisions[revisions.length - 1].recordedAt !== assessment.createdAt ||
     revisions.length !== assessment.revisionNumber
   ) {
     return integrityError(
@@ -246,12 +263,8 @@ export function assertGrowthAssessmentRevisionConsistency(
   const snapshot = latest.snapshot;
 
   if (
-    snapshot.skillId !== assessment.skillId ||
-    snapshot.proficiency !== assessment.proficiency ||
-    snapshot.assessedAt !== assessment.assessedAt ||
     snapshot.status !== assessment.status ||
-    snapshot.notes !== assessment.notes ||
-    snapshot.evidence !== assessment.evidence
+    !sameAssessmentContent(snapshot, assessment)
   ) {
     return integrityError(
       "Assessment does not match its current revision.",

@@ -36,12 +36,6 @@ import type {
   GrowthLoadedPathStep,
 } from "./pathPersistence";
 
-import {
-  getGrowthPathAggregateProgress,
-  getGrowthPathConsistentProgress,
-  assertGrowthPathAggregateProgress,
-} from "./pathAggregateProgress";
-
 vi.mock("server-only", () => ({}));
 
 /* =========================================================
@@ -65,11 +59,6 @@ const UPDATED_AT =
 
 const MAXIMUM_STEPS =
   GROWTH_PATH_LIMITS.maximumSteps;
-
-const EXPECTATION = {
-  userId: USER_ID,
-  pathId: PATH_ID,
-} as const;
 
 /* =========================================================
    Canonical fixtures
@@ -174,15 +163,6 @@ function createAggregate(
   };
 }
 
-function expectError(
-  operation: () => unknown,
-  code: string,
-): void {
-  expect(operation).toThrow(
-    expect.objectContaining({ code }),
-  );
-}
-
 /* =========================================================
    Progress projection fixtures
 ========================================================= */
@@ -229,51 +209,6 @@ function createProgressAggregate(
 
 type ProgressAggregate =
   ReturnType<typeof createProgressAggregate>;
-
-function project(
-  input: ProgressAggregate,
-) {
-  return getGrowthPathAggregateProgress(
-    input,
-    EXPECTATION,
-  );
-}
-
-/* =========================================================
-   Consistency test helpers
-========================================================= */
-
-function consistentProgress(
-  input: ProgressAggregate,
-) {
-  return getGrowthPathConsistentProgress(
-    input,
-    EXPECTATION,
-  );
-}
-
-function assertConsistent(
-  input: ProgressAggregate,
-): void {
-  assertGrowthPathAggregateProgress(
-    input,
-    EXPECTATION,
-  );
-}
-
-function expectInconsistent(
-  input: ProgressAggregate,
-): void {
-  expectError(
-    () => consistentProgress(input),
-    "INTEGRITY_ERROR",
-  );
-
-  expectError(
-    () => assertConsistent(input),
-    "INTEGRITY_ERROR",
-  );
-}
 
 function createConsistentAggregate(
   states: readonly ProgressStepState[],

@@ -115,6 +115,18 @@ describe("Growth client mutation transport", () => {
     ).resolves.toEqual(stepResult);
   });
 
+  it("validates the target captured before token retrieval", async () => {
+    const payload = { entityId: "original", expectedVersion: 1 };
+    fetchMock.mockResolvedValue(Response.json({
+      success: true, data: { ...result, entityId: "other", version: 2 },
+    }));
+    const pending = executeGrowthMutation(USER_ID, {
+      ...request, operationType: "career.archiveRole", payload,
+    });
+    payload.entityId = "other";
+    await expect(pending).rejects.toMatchObject({ code: "INTEGRITY_ERROR" });
+  });
+
   it("rejects unauthenticated and mismatched accounts", async () => {
     await expect(
       executeGrowthMutation("different-owner", request),
