@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   createEntityDependencies: vi.fn(),
   executeLearning: vi.fn(),
   executePractice: vi.fn(),
+  executePath: vi.fn(),
 }));
 
 vi.mock("@/lib/firebase/serverAuth", () => {
@@ -87,6 +88,14 @@ vi.mock(
 import {
   ServerAuthenticationError,
 } from "@/lib/firebase/serverAuth";
+
+vi.mock(
+  "@/features/growth/server/paths/executeMutation",
+  () => ({
+    executeGrowthPathMutation:
+      mocks.executePath,
+  }),
+);
 
 import { POST, runtime } from "./route";
 
@@ -969,4 +978,98 @@ describe("Growth Learning and Practice API routing", () => {
       );
     },
   );
+});
+
+
+describe("Development path mutation routing", () => {
+  it("dispatches authenticated path creation", async () => {
+    mocks.createEntityDependencies.mockReturnValue(
+      DEPENDENCIES,
+    );
+
+    mocks.executePath.mockResolvedValue(RESULT);
+
+    const response = await POST(jsonRequest({
+      operationId: "path-operation-001",
+      operationType: "path.createPath",
+      payload: {
+        title: "Development plan",
+      },
+    }));
+
+    expect(response.status).toBe(200);
+
+    expect(mocks.executePath).toHaveBeenCalledTimes(1);
+
+    expect(mocks.executePath).toHaveBeenCalledWith(
+      {
+        userId: USER_ID,
+        request: {
+          operationId: "path-operation-001",
+          operationType: "path.createPath",
+          payload: {
+            title: "Development plan",
+            tagIds: [],
+            skillIds: [],
+            favorite: false,
+          },
+        },
+      },
+      DEPENDENCIES,
+    );
+
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.executeLearning).not.toHaveBeenCalled();
+    expect(mocks.executePractice).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid path requests before execution", async () => {
+    const response = await POST(jsonRequest({
+      operationId: "path-operation-002",
+      operationType: "path.createPath",
+      payload: {},
+    }));
+
+    await expectFailure(
+      response,
+      400,
+      "VALIDATION_FAILED",
+    );
+
+    expect(mocks.executePath).not.toHaveBeenCalled();
+    expectNoExecution();
+  });
+
+  it("preserves path step result metadata", async () => {
+    const result = {
+      entityId: "step-001",
+      version: 1,
+      changed: true,
+      pathId: "path-001",
+      pathVersion: 2,
+    };
+
+    mocks.createEntityDependencies.mockReturnValue(
+      DEPENDENCIES,
+    );
+
+    mocks.executePath.mockResolvedValue(result);
+
+    const response = await POST(jsonRequest({
+      operationId: "path-operation-003",
+      operationType: "path.createStep",
+      payload: {
+        pathId: "path-001",
+        expectedPathVersion: 1,
+        title: "First step",
+      },
+    }));
+
+    expect(response.status).toBe(200);
+
+    expect(await response.json()).toMatchObject({
+      success: true,
+      data: result,
+    });
+  });
 });

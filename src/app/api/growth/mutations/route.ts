@@ -66,6 +66,18 @@ import {
   executeGrowthPracticeMutation,
 } from "@/features/growth/server/practice/executeMutation";
 
+import {
+  isGrowthPathOperation,
+} from "@/lib/validation/growth/pathMutations";
+
+import {
+  parseGrowthPathRequest,
+} from "@/lib/validation/growth/pathDispatch";
+
+import {
+  executeGrowthPathMutation,
+} from "@/features/growth/server/paths/executeMutation";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BYTES = 1_000_000;
@@ -169,6 +181,25 @@ export async function POST(
 
     const operationType =
       readGrowthOperationType(body);
+
+    if (isGrowthPathOperation(operationType)) {
+      const validated =
+        parseGrowthPathRequest(body);
+
+      const dependencies =
+        createGrowthEntityTransactionDependencies();
+
+      const result =
+        await executeGrowthPathMutation(
+          {
+            userId,
+            request: validated,
+          },
+          dependencies,
+        );
+
+      return growthMutationSuccess(result);
+    }
 
     if (isGrowthLearningOperation(operationType)) {
       const validated =
