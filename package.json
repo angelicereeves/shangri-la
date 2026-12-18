@@ -16,7 +16,8 @@
     "emulators:status": "node scripts/emulators/status.mjs",
     "emulators:fresh": "node scripts/emulators/start.mjs --fresh",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:growth:server": "firebase emulators:exec --config firebase.growth-server-test.json --only auth,firestore --project demo-shangri-la \"node scripts/test-growth-server.mjs\""
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

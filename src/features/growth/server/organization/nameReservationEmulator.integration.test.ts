@@ -1,3 +1,4 @@
+import { testFirestoreHost, testAuthHost, testFirestorePort } from "@/features/growth/testing/serverEmulators";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -92,7 +93,7 @@ import {
 const emulator = {
   enabled: process.env.GROWTH_EMULATOR_TESTS === "1",
   projectId: "demo-shangri-la",
-  address: "127.0.0.1:8085",
+  address: testFirestoreHost,
 };
 
 const TIMESTAMP = "2026-12-13T12:00:00.000Z";
@@ -1602,7 +1603,7 @@ describe.skipIf(!emulator.enabled)(
 
           connectAuthEmulator(
             auth,
-            "http://127.0.0.1:9099",
+            `http://${testAuthHost}`,
             { disableWarnings: true },
           );
 
@@ -1611,7 +1612,7 @@ describe.skipIf(!emulator.enabled)(
           connectFirestoreEmulator(
             clientDb,
             "127.0.0.1",
-            8085,
+            testFirestorePort,
           );
 
           if (accessType !== "unauthenticated") {
