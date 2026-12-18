@@ -1,9 +1,10 @@
 "use client";
 
+import ColorPicker from "@/components/shared/ColorPicker";
+
 import { useId } from "react";
 
 import {
-  Check,
   Palette,
 } from "lucide-react";
 
@@ -28,6 +29,8 @@ interface TemplateAppearancePickerProps {
 
   disabled?: boolean;
 
+  onInvalidColorChange: (invalid: boolean) => void;
+
   onColorChange: (
     color: ScheduleColorId
   ) => void;
@@ -45,6 +48,7 @@ export default function TemplateAppearancePicker({
   color,
   icon,
   disabled = false,
+  onInvalidColorChange,
   onColorChange,
   onIconChange,
 }: TemplateAppearancePickerProps) {
@@ -76,68 +80,22 @@ export default function TemplateAppearancePicker({
 
       {/* Color selection */}
 
-      <fieldset
+      <ColorPicker
+        label="Template color"
+        value={color}
+        presets={Object.entries(ACTIVITY_COLORS).map(
+          ([value, appearance]) => ({
+            value,
+            color: appearance.hex,
+            label: appearance.label,
+          })
+        )}
         disabled={disabled}
-        className="space-y-3 disabled:opacity-60"
-      >
-        <legend className="text-sm font-medium text-foreground">
-          Template color
-        </legend>
-
-        <div className="flex flex-wrap gap-2.5">
-          {Object.entries(ACTIVITY_COLORS).map(
-            ([colorId, appearance]) => {
-              const selected = color === colorId;
-
-              return (
-                <label
-                  key={colorId}
-                  title={appearance.label}
-                  className={`relative flex size-11 cursor-pointer items-center justify-center rounded-full border-2 transition-colors focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 focus-within:ring-offset-surface ${
-                    selected
-                      ? "border-foreground"
-                      : "border-transparent hover:border-border"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-color`}
-                    value={colorId}
-                    checked={selected}
-                    onChange={() =>
-                      onColorChange(
-                        colorId as ScheduleColorId
-                      )
-                    }
-                    aria-label={appearance.label}
-                    className="sr-only"
-                  />
-
-                  <span
-                    className="flex size-8 items-center justify-center rounded-full"
-                    style={{
-                      backgroundColor: appearance.hex,
-                    }}
-                  >
-                    {selected && (
-                      <Check
-                        size={18}
-                        strokeWidth={2.5}
-                        className="text-white drop-shadow-sm"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </span>
-                </label>
-              );
-            }
-          )}
-        </div>
-
-        <p className="text-xs text-muted">
-          Selected color: {ACTIVITY_COLORS[color].label}
-        </p>
-      </fieldset>
+        onChange={(value) =>
+          onColorChange(value as ScheduleColorId)
+        }
+        onInvalidInputChange={onInvalidColorChange}
+      />
 
       {/* Icon selection */}
 

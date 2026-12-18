@@ -245,6 +245,7 @@ function TemplateActivityPreview({
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-background p-3">
       <div
+        style={appearance.style}
         className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${appearance.background} ${appearance.foreground}`}
       >
         <Icon
@@ -345,6 +346,7 @@ function TemplateCard({
 
       <div className="flex items-start gap-3">
         <div
+          style={appearance.style}
           className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${appearance.background} ${appearance.foreground}`}
         >
           <Icon
@@ -467,6 +469,7 @@ function SelectedTemplateDetails({
 
       <div className="flex items-start gap-3">
         <div
+          style={appearance.style}
           className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${appearance.background} ${appearance.foreground}`}
         >
           <Icon

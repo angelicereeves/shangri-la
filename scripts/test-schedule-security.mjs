@@ -306,6 +306,140 @@ async function testScheduleRecordProtections(t, ownerA, ownerB) {
     assert.equal((await getOwnerData(ownerA, templates)).version, changes.version);
   });
 
+  await t.test("template colors accept presets and valid hexadecimal colors only", async () => {
+    const templateRef = documentRef(ownerA, ownerA, templates);
+
+    async function colorBatch(color) {
+      const current = await getOwnerData(ownerA, templates);
+      const metadataBefore = await getOwnerData(ownerA, metadata);
+
+      const batch = writeBatch(ownerA.db);
+
+      batch.update(templateRef, {
+        color,
+        version: current.version + 1,
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.update(revisionRef, {
+        revision: metadataBefore.revision + 1,
+        updatedAt: serverTimestamp(),
+      });
+
+      return batch;
+    }
+
+    for (const color of [
+      "#123ABC",
+      "#abcdef",
+      "#FFFFFF",
+      "#000000",
+      "emerald",
+    ]) {
+      const batch = await colorBatch(color);
+      await batch.commit();
+      ownerA.revision += 1;
+
+      assert.equal(
+        (await getOwnerData(ownerA, templates)).color,
+        color
+      );
+    }
+
+    const templateBefore = await getOwnerData(ownerA, templates);
+    const metadataBefore = await getOwnerData(ownerA, metadata);
+
+    for (const color of [
+      "#123",
+      "#12345678",
+      "#GGGGGG",
+      "123456",
+      "invalid",
+      "",
+      null,
+      123456,
+    ]) {
+      const batch = await colorBatch(color);
+      await expectDenied(() => batch.commit());
+    }
+
+    assert.deepEqual(
+      await getOwnerData(ownerA, templates),
+      templateBefore
+    );
+
+    assert.deepEqual(
+      await getOwnerData(ownerA, metadata),
+      metadataBefore
+    );
+  });
+
+  await t.test("schedule library validation accepts custom activity colors and rejects malformed colors", async () => {
+    const current = await getOwnerData(ownerA, templates);
+
+    const activities = current.activities.map((activity) => ({
+      ...activity,
+      color: "#A1b2C3",
+    }));
+
+    assert(activities.length > 0);
+
+    const approval = await approve(ownerA, templates, {
+      ...current,
+      activities,
+    });
+
+    const metadataBefore = await getOwnerData(ownerA, metadata);
+    const batch = writeBatch(ownerA.db);
+
+    batch.update(documentRef(ownerA, ownerA, templates), {
+      activities,
+      ...approval,
+      version: current.version + 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.update(revisionRef, {
+      revision: metadataBefore.revision + 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    ownerA.revision += 1;
+
+    assert.deepEqual(
+      (await getOwnerData(ownerA, templates)).activities,
+      activities
+    );
+
+    for (const color of ["#123", "#GGGGGG", "#12345678"]) {
+      const response = await fetch(
+        new URL("/api/schedule/library-validation", api),
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${await ownerA.user.getIdToken()}`,
+          },
+          body: JSON.stringify({
+            collection: templates.name,
+            id: templates.id,
+            lists: {
+              activities: activities.map((activity) => ({
+                ...activity,
+                color,
+              })),
+            },
+          }),
+        }
+      );
+
+      assert(
+        response.status >= 400 && response.status < 500,
+        `Expected malformed color ${color} to be rejected; received ${response.status}`
+      );
+    }
+  });
+
   await t.test("ordinary activity progress and notes leave both revision domains unchanged", async () => {
     const before = await getOwnerData(ownerA, dailyRecords);
     const beforeRevision = await getOwnerData(ownerA, metadata);

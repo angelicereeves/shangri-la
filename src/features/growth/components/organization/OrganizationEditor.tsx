@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
+import ColorPicker from "@/components/shared/ColorPicker";
 
 import {
   useState,
@@ -8,7 +9,6 @@ import {
 } from "react";
 
 import {
-  Check,
   Pencil,
   Plus,
   X,
@@ -69,10 +69,12 @@ export default function OrganizationEditor({
   const [localError, setLocalError] =
     useState<string | null>(null);
 
-  const dirty = isOrganizationDraftDirty(
-    draft,
-    initial,
-  );
+  const [invalidColor, setInvalidColor] =
+    useState(false);
+
+  const dirty =
+    invalidColor ||
+    isOrganizationDraftDirty(draft, initial);
 
   const locked =
     mutation.isSaving ||
@@ -138,6 +140,7 @@ export default function OrganizationEditor({
 
     if (
       locked ||
+      invalidColor ||
       !canSubmit ||
       !hasChanges ||
       mutation.hasUnresolvedOperation()
@@ -289,60 +292,19 @@ export default function OrganizationEditor({
             />
           </label>
 
-          <fieldset className="space-y-3">
-            <legend className="text-sm font-medium">
-              Color
-              <span className="ml-2 font-normal text-muted">
-                Optional
-              </span>
-            </legend>
-
-            <div className="flex flex-wrap gap-3">
-              {ORGANIZATION_COLORS.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  aria-label={`Select color ${color}`}
-                  aria-pressed={draft.color === color}
-                  onClick={() =>
-                    update("color", color)
-                  }
-                  style={{ backgroundColor: color }}
-                  className={`flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110 ${
-                    draft.color === color
-                      ? "ring-2 ring-primary ring-offset-2 ring-offset-surface"
-                      : ""
-                  }`}
-                >
-                  {draft.color === color && (
-                    <Check className="h-5 w-5 text-white drop-shadow-md" />
-                  )}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                aria-pressed={draft.color === ""}
-                onClick={() => update("color", "")}
-                className="rounded-xl border border-border px-3 text-xs text-muted hover:bg-surface-secondary"
-              >
-                No color
-              </button>
-            </div>
-
-            <label className="flex items-center gap-3 text-sm text-muted">
-              <input
-                type="color"
-                value={draft.color || "#22c55e"}
-                onChange={(event) =>
-                  update("color", event.target.value)
-                }
-                className="h-9 w-12 cursor-pointer rounded-lg border border-border bg-transparent"
-              />
-
-              Custom color
-            </label>
-          </fieldset>
+          <ColorPicker
+            label="Color (optional)"
+            value={draft.color}
+            presets={ORGANIZATION_COLORS.map((color) => ({
+              value: color,
+              color,
+            }))}
+            allowEmpty
+            allowCustom
+            disabled={locked}
+            onChange={(color) => update("color", color)}
+            onInvalidInputChange={setInvalidColor}
+          />
         </fieldset>
 
         {(localError || validationError) && (
@@ -375,6 +337,7 @@ export default function OrganizationEditor({
             type="submit"
             disabled={
               locked ||
+              invalidColor ||
               !canSubmit ||
               !hasChanges ||
               !draft.name.trim() ||

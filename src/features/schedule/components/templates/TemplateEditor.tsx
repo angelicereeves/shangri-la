@@ -117,6 +117,8 @@ export default function TemplateEditor({
   const [submitting, setSubmitting] =
     useState(false);
 
+  const [invalidColor, setInvalidColor] = useState(false);
+
   const submissionLock = useRef(false);
 
   const activityEditorRef =
@@ -139,7 +141,7 @@ export default function TemplateEditor({
   ------------------------------------------------------- */
 
   useEffect(() => {
-    if (!isDirty && !activityEditor && !busy) {
+    if (!isDirty && !invalidColor && !activityEditor && !busy) {
       return;
     }
 
@@ -161,7 +163,7 @@ export default function TemplateEditor({
         handleBeforeUnload
       );
     };
-  }, [isDirty, activityEditor, busy]);
+  }, [isDirty, invalidColor, activityEditor, busy]);
 
   /* -------------------------------------------------------
      Scroll to activity editor
@@ -186,7 +188,7 @@ export default function TemplateEditor({
     }
 
     if (
-      (isDirty || activityEditor) &&
+      (isDirty || invalidColor || activityEditor) &&
       !window.confirm(
         "Discard your unsaved template changes?"
       )
@@ -348,6 +350,10 @@ export default function TemplateEditor({
   ------------------------------------------------------- */
 
   async function handleSave(): Promise<void> {
+    if (invalidColor) {
+      return;
+    }
+
     if (
       busy ||
       submissionLock.current ||
@@ -433,7 +439,7 @@ export default function TemplateEditor({
 
           <button
             type="button"
-            disabled={busy || Boolean(activityEditor)}
+            disabled={busy || invalidColor || Boolean(activityEditor)}
             onClick={() => {
               void handleSave();
             }}
@@ -545,6 +551,7 @@ export default function TemplateEditor({
             icon={draft.icon}
             disabled={busy}
             onColorChange={setColor}
+            onInvalidColorChange={setInvalidColor}
             onIconChange={setIcon}
           />
 
@@ -681,7 +688,7 @@ export default function TemplateEditor({
 
           <button
             type="button"
-            disabled={busy || Boolean(activityEditor)}
+            disabled={busy || invalidColor || Boolean(activityEditor)}
             onClick={() => {
               void handleSave();
             }}

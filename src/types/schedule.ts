@@ -72,8 +72,12 @@ export const SCHEDULE_COLOR_IDS = [
   "slate",
 ] as const;
 
-export type ScheduleColorId =
+export type SchedulePresetColorId =
   (typeof SCHEDULE_COLOR_IDS)[number];
+
+export type ScheduleColorId =
+  | SchedulePresetColorId
+  | `#${string}`;
 
 /* =========================================================
    Activity icons

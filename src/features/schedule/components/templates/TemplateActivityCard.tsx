@@ -117,6 +117,7 @@ export default function TemplateActivityCard({
 
   return (
     <article
+      style={appearance.style}
       className={`min-w-0 overflow-hidden rounded-2xl border border-l-4 border-border bg-surface ${appearance.border}`}
     >
       <div className="p-4 sm:p-5">
@@ -136,6 +137,7 @@ export default function TemplateActivityCard({
           </div>
 
           <div
+            style={appearance.style}
             className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${appearance.background} ${appearance.foreground}`}
           >
             <Icon

@@ -408,6 +408,7 @@ function ScheduleActivityCardContent({
 
         <div className="flex items-start gap-3">
           <div
+            style={color.style}
             className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${color.background} ${color.foreground}`}
           >
             <Icon

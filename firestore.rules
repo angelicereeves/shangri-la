@@ -1085,7 +1085,8 @@ service cloud.firestore {
           'custom'
         ]
 
-        && data.color in [
+        && (
+          data.color in [
           'emerald',
           'teal',
           'cyan',
@@ -1104,6 +1105,12 @@ service cloud.firestore {
           'green',
           'slate'
         ]
+          || (
+            data.color is string
+            && data.color.size() == 7
+            && data.color.matches('^#[0-9a-fA-F]{6}$')
+          )
+        )
 
         && data.icon in [
           'activity',
@@ -2346,13 +2353,18 @@ service cloud.firestore {
     }
 
     function habitValidColor(value) {
-      return value in [
+      return (value in [
         'emerald', 'teal', 'cyan', 'sky',
         'blue', 'indigo', 'violet', 'purple',
         'fuchsia', 'pink', 'rose', 'red',
         'amber', 'yellow', 'lime', 'green',
         'slate'
-      ];
+      ])
+        || (
+          value is string
+          && value.size() == 7
+          && value.matches('^#[0-9a-fA-F]{6}$')
+        );
     }
 
     function habitValidIcon(value) {

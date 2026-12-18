@@ -818,6 +818,7 @@ function ActivityChangeCard({
     <article className="min-w-0 rounded-2xl border border-border bg-surface p-4">
       <div className="flex items-start gap-3">
         <div
+          style={activityAppearance.style}
           className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${activityAppearance.background} ${activityAppearance.foreground}`}
         >
           <ActivityIcon
