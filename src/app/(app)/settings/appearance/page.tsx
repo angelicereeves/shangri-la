@@ -1,8 +1,12 @@
 "use client";
 
+import { useUnsavedDraftProtection } from "@/hooks/useUnsavedDraftProtection";
+
+import { useToast } from "@/components/shared/ToastProvider";
+
 import { useEffect, useState } from "react";
 
-import Link from "next/link";
+import GuardedLink from "@/components/shared/GuardedLink";
 
 import {
   ArrowLeft,
@@ -80,7 +84,7 @@ export default function AppearanceSettingsPage() {
 
   const [error, setError] = useState<string | null>(null);
 
-  const [success, setSuccess] = useState<string | null>(null);
+  const { notify } = useToast();
 
   const [invalidAccent, setInvalidAccent] = useState(false);
   const [pickerVersion, setPickerVersion] = useState(0);
@@ -101,6 +105,13 @@ export default function AppearanceSettingsPage() {
   const busy =
     saving || savingMotion || savingMode !== null;
 
+  useUnsavedDraftProtection({
+    dirty: hasChanges || invalidAccent,
+    saving: busy,
+    description:
+      "Your appearance changes have not been saved.",
+  });
+
   useEffect(() => {
     return () => {
       cancelPreview();
@@ -113,7 +124,6 @@ export default function AppearanceSettingsPage() {
     }
 
     setError(null);
-    setSuccess(null);
 
     if (themeId !== "midnight" && invalidAccent) {
       previewMidnightAccent(savedMidnightAccent);
@@ -128,7 +138,6 @@ export default function AppearanceSettingsPage() {
     }
 
     setError(null);
-    setSuccess(null);
     previewMidnightAccent(color);
   }
 
@@ -138,7 +147,6 @@ export default function AppearanceSettingsPage() {
     }
 
     setError(null);
-    setSuccess(null);
 
     try {
       await saveAppearance(
@@ -146,7 +154,7 @@ export default function AppearanceSettingsPage() {
         midnightAccent === savedMidnightAccent ? undefined : midnightAccent
       );
 
-      setSuccess("Your appearance has been saved.");
+      notify({ title: "Your appearance has been saved.", tone: "success" });
     } catch {
       setError(
         "We could not save your appearance. Please try again."
@@ -156,13 +164,12 @@ export default function AppearanceSettingsPage() {
 
   async function handleReducedMotion() {
     setError(null);
-    setSuccess(null);
     setSavingMotion(true);
 
     try {
       await saveReducedMotion(!reducedMotion);
 
-      setSuccess("Your motion preference has been saved.");
+      notify({ title: "Your motion preference has been saved.", tone: "success" });
     } catch {
       setError(
         "We could not save your motion preference. Please try again."
@@ -180,15 +187,12 @@ export default function AppearanceSettingsPage() {
     }
 
     setError(null);
-    setSuccess(null);
     setSavingMode(mode);
 
     try {
       await saveAppearanceMode(mode);
 
-      setSuccess(
-        "Your appearance mode has been saved."
-      );
+      notify({ title: "Your appearance mode has been saved.", tone: "success" });
     } catch {
       setError(
         "We could not save your appearance mode. Please try again."
@@ -203,7 +207,6 @@ export default function AppearanceSettingsPage() {
     setInvalidAccent(false);
     setPickerVersion((current) => current + 1);
     setError(null);
-    setSuccess(null);
   }
 
   return (
@@ -214,15 +217,14 @@ export default function AppearanceSettingsPage() {
         description="Create an environment that feels comfortable, personal and uniquely yours."
         icon={Palette}
         actions={
-          <Link
+          <GuardedLink
             href={ROUTES.SETTINGS.ROOT}
-            onClick={cancelPreview}
             className="button-secondary"
           >
             <ArrowLeft size={17} />
 
             Back to Settings
-          </Link>
+          </GuardedLink>
         }
       />
 
@@ -877,21 +879,6 @@ export default function AppearanceSettingsPage() {
         </div>
       )}
 
-      {success && (
-        <div
-          role="status"
-          className="
-            mt-6 flex items-center gap-3
-            rounded-xl border border-success/20
-            bg-success/10 p-4
-            text-sm text-success
-          "
-        >
-          <Check size={19} />
-
-          {success}
-        </div>
-      )}
 
       <p
         className="

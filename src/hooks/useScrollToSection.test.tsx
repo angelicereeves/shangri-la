@@ -35,18 +35,20 @@ vi.mock("@/lib/utils/scrollToSection", () => ({
 interface HarnessProps {
   trigger: string | null;
   enabled?: boolean;
+  scrollOnMount?: boolean;
   children?: ReactNode;
 }
 
 function Harness({
   trigger,
   enabled = true,
+  scrollOnMount = true,
   children,
 }: HarnessProps) {
   const { ref } =
     useScrollToSection<HTMLDivElement>(
       trigger,
-      { enabled },
+      { enabled, scrollOnMount },
     );
 
   return (
@@ -137,6 +139,61 @@ afterEach(() => {
 });
 
 describe("useScrollToSection", () => {
+
+  it("does not scroll on initial mount when configured", () => {
+    render({
+      trigger: "overview",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    expect(mocks.scrollToSection).not.toHaveBeenCalled();
+  });
+
+  it("scrolls after navigation when initial scrolling is disabled", () => {
+    render({
+      trigger: "overview",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    render({
+      trigger: "learning",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    expect(mocks.scrollToSection).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls when returning to the initial destination", () => {
+    render({
+      trigger: "overview",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    render({
+      trigger: "learning",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    render({
+      trigger: "overview",
+      scrollOnMount: false,
+    });
+
+    flushScroll();
+
+    expect(mocks.scrollToSection).toHaveBeenCalledTimes(2);
+  });
+
   it("scrolls after the destination is rendered", () => {
     render({ trigger: "learning-1" });
 

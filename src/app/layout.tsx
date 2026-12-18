@@ -12,6 +12,8 @@ import {
 import { AuthProvider } from "@/providers/AuthProvider";
 
 import { ThemeProvider } from "@/providers/ThemeProvider";
+import { ToastProvider } from "@/components/shared/ToastProvider";
+import { ConfirmationProvider } from "@/components/shared/ConfirmationProvider";
 
 import { DEFAULT_THEME } from "@/config/themes";
 
@@ -95,7 +97,11 @@ export default function RootLayout({
       >
         <AuthProvider>
           <ThemeProvider>
-            {children}
+            <ToastProvider>
+              <ConfirmationProvider>
+                {children}
+              </ConfirmationProvider>
+            </ToastProvider>
           </ThemeProvider>
         </AuthProvider>
       </body>

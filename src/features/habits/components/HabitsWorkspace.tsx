@@ -1,5 +1,9 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
+import { useToast } from "@/components/shared/ToastProvider";
+
 import HabitDuplicateDialog from "./HabitDuplicateDialog";
 
 import {
@@ -96,6 +100,7 @@ interface WorkspaceNotice {
 function AuthenticatedHabitsWorkspace({
   userId,
 }: AuthenticatedHabitsWorkspaceProps) {
+  const { notify } = useToast();
   const {
     dateKey,
     timezone,
@@ -250,12 +255,11 @@ function AuthenticatedHabitsWorkspace({
     try {
       await createHabit(userId, input);
 
-      setNotice({
-        type: "success",
-        title: "Habit created",
-        message:
-          `${input.name} has been added to your habits.`,
-      });
+      notify({
+          tone: "success",
+          title: "Habit created",
+          description: `${input.name} has been added to your habits.`,
+        });
 
       returnToManagement();
     } catch (error) {
@@ -329,11 +333,10 @@ function AuthenticatedHabitsWorkspace({
       );
 
       if (!result.changed) {
-        setNotice({
-          type: "success",
+        notify({
+          tone: "success",
           title: "Already up to date",
-          message:
-            "No changes were needed. Your habit " +
+          description: "No changes were needed. Your habit " +
             "configuration remains unchanged.",
         });
 
@@ -362,11 +365,10 @@ function AuthenticatedHabitsWorkspace({
             "the currently effective configuration.",
         });
       } else {
-        setNotice({
-          type: "success",
+        notify({
+          tone: "success",
           title: "Habit updated",
-          message:
-            `${result.habit.name} has been updated successfully. ` +
+          description: `${result.habit.name} has been updated successfully. ` +
             "Your previous check-ins have been preserved.",
         });
       }
@@ -447,13 +449,12 @@ function AuthenticatedHabitsWorkspace({
         }
       );
 
-      setNotice({
-        type: "success",
-        title: "Habit duplicated",
-        message:
-          duplicate.name +
+      notify({
+          tone: "success",
+          title: "Habit duplicated",
+          description: duplicate.name +
           " was created as a new active habit. Your original habit and its history remain unchanged.",
-      });
+        });
 
       setDuplicateSource(null);
       returnToManagement();
@@ -567,11 +568,10 @@ function AuthenticatedHabitsWorkspace({
             "have been preserved.",
         });
       } else {
-        setNotice({
-          type: "success",
+        notify({
+          tone: "success",
           title: "Habit " + completedAction,
-          message:
-            result.habit.name +
+          description: result.habit.name +
             " has been " +
             completedAction +
             " successfully. Your previous check-ins " +
@@ -669,25 +669,27 @@ function AuthenticatedHabitsWorkspace({
 
     return (
       <div className="mx-auto max-w-4xl pb-8">
-        <HabitCreateForm
-          key={
-            initialHabit
-              ? `${initialHabit.id}:${initialHabit.version}`
-              : "create"
-          }
-          today={formToday}
-          timezone={
-            initialHabit?.timezone ?? timezone
-          }
-          initialHabit={initialHabit}
-          onSubmit={
-            form.mode === "edit"
-              ? (input) =>
-                  handleEditSubmit(form.habit, input)
-              : handleCreateSubmit
-          }
-          onCancel={() => setForm(null)}
-        />
+        <ScrollSection trigger={true}>
+          <HabitCreateForm
+            key={
+              initialHabit
+                ? `${initialHabit.id}:${initialHabit.version}`
+                : "create"
+            }
+            today={formToday}
+            timezone={
+              initialHabit?.timezone ?? timezone
+            }
+            initialHabit={initialHabit}
+            onSubmit={
+              form.mode === "edit"
+                ? (input) =>
+                    handleEditSubmit(form.habit, input)
+                : handleCreateSubmit
+            }
+            onCancel={() => setForm(null)}
+          />
+        </ScrollSection>
       </div>
     );
   }
@@ -785,94 +787,97 @@ function AuthenticatedHabitsWorkspace({
 
       {/* Collection loading */}
 
-      {loading ? (
-        <div
-          role="status"
-          className="flex items-center justify-center gap-3 rounded-2xl border border-primary/10 py-16 text-muted"
-        >
-          <RefreshCw className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+      <ScrollSection trigger={activeView} scrollOnMount={false} className="space-y-6">
+        {loading ? (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-3 rounded-2xl border border-primary/10 py-16 text-muted"
+          >
+            <RefreshCw className="h-5 w-5 animate-spin motion-reduce:animate-none" />
 
-          Loading your habits...
-        </div>
-      ) : error ? (
-        <section
-          role="alert"
-          className="rounded-2xl border border-danger/20 bg-danger/5 p-6"
-        >
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
-
-            <div>
-              <h2 className="font-semibold">
-                Unable to load habits
-              </h2>
-
-              <p className="mt-2 text-sm text-muted">
-                {error}
-              </p>
-
-              <button
-                type="button"
-                onClick={refresh}
-                className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
-              >
-                <RefreshCw className="h-4 w-4" />
-
-                Try again
-              </button>
-            </div>
+            Loading your habits...
           </div>
-        </section>
-      ) : (
-        <>
-          {/* Today */}
+        ) : error ? (
+          <section
+            role="alert"
+            className="rounded-2xl border border-danger/20 bg-danger/5 p-6"
+          >
+            <div className="flex items-start gap-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
 
-          {activeView === "today" && (
-            <HabitsToday
-              hasHabits={habits.length > 0}
-              onCreate={handleCreate}
-            />
-          )}
+              <div>
+                <h2 className="font-semibold">
+                  Unable to load habits
+                </h2>
 
-          {/* My Habits */}
+                <p className="mt-2 text-sm text-muted">
+                  {error}
+                </p>
 
-          {activeView === "manage" && (
-            <HabitsManage
-              habits={habits}
-              onCreate={
-                dateKey ? handleCreate : undefined
-              }
-              onEdit={
-                dateKey ? handleEdit : undefined
-              }
-              onDuplicate={
-                dateKey ? handleDuplicate : undefined
-              }
-              onLifecycle={
-                dateKey ? handleLifecycle : undefined
-              }
-            />
-          )}
+                <button
+                  type="button"
+                  onClick={refresh}
+                  className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                >
+                  <RefreshCw className="h-4 w-4" />
 
-          {/* History */}
+                  Try again
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* Today */}
 
-          {activeView === "history" && (
-            <HabitsHistory
-              onInteractionChange={setHistoryInteractionActive}
-            />
-          )}
+            {activeView === "today" && (
+              <HabitsToday
+                hasHabits={habits.length > 0}
+                onCreate={handleCreate}
+              />
+            )}
 
-          {/* Statistics */}
+            {/* My Habits */}
 
-          {activeView === "statistics" && (
-            <HabitsStatistics
-              onCreate={
-                dateKey ? handleCreate : undefined
-              }
-            />
-          )}
-        </>
-      )}
+            {activeView === "manage" && (
+              <HabitsManage
+                habits={habits}
+                onCreate={
+                  dateKey ? handleCreate : undefined
+                }
+                onEdit={
+                  dateKey ? handleEdit : undefined
+                }
+                onDuplicate={
+                  dateKey ? handleDuplicate : undefined
+                }
+                onLifecycle={
+                  dateKey ? handleLifecycle : undefined
+                }
+              />
+            )}
+
+            {/* History */}
+
+            {activeView === "history" && (
+              <HabitsHistory
+                onInteractionChange={setHistoryInteractionActive}
+              />
+            )}
+
+            {/* Statistics */}
+
+            {activeView === "statistics" && (
+              <HabitsStatistics
+                onCreate={
+                  dateKey ? handleCreate : undefined
+                }
+              />
+            )}
+          </>
+        )}
+      </ScrollSection>
+
     </div>
   );
 }

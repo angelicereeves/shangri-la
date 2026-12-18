@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import {
   useMemo,
   useState,
@@ -806,75 +808,81 @@ export default function OrganizationWorkspace() {
           />
 
           {actionSelection && !completedEditor && (
-            <OrganizationActionEditor
-              key={`${actionSelection.action}:${actionSelection.target.kind}:${actionSelection.target.entityId}`}
-              selection={actionSelection}
-              canSubmit={
-                query.isReady &&
-                !hasIntegrityIssue &&
-                actionAvailable
-              }
-              validationError={
-                !actionAvailable
-                  ? actionSelection.action === "restore"
-                    ? "Restoration is unavailable. The entity may have changed, or its parent must be restored first."
-                    : "This entity changed or is no longer eligible for the selected action. Close and reopen the editor."
-                  : validationError
-              }
-              onClearValidation={() =>
-                setValidationError(null)
-              }
-              onSubmit={submitAction}
-              onClose={closeEditor}
-            />
+            <ScrollSection trigger={true}>
+              <OrganizationActionEditor
+                key={`${actionSelection.action}:${actionSelection.target.kind}:${actionSelection.target.entityId}`}
+                selection={actionSelection}
+                canSubmit={
+                  query.isReady &&
+                  !hasIntegrityIssue &&
+                  actionAvailable
+                }
+                validationError={
+                  !actionAvailable
+                    ? actionSelection.action === "restore"
+                      ? "Restoration is unavailable. The entity may have changed, or its parent must be restored first."
+                      : "This entity changed or is no longer eligible for the selected action. Close and reopen the editor."
+                    : validationError
+                }
+                onClearValidation={() =>
+                  setValidationError(null)
+                }
+                onSubmit={submitAction}
+                onClose={closeEditor}
+              />
+            </ScrollSection>
           )}
 
           {movementTarget && !completedEditor && (
-            <OrganizationMovementEditor
-              key={`${movementTarget.kind}:${movementTarget.entityId}`}
-              target={movementTarget}
-              currentParentName={
-                movementParentName ?? "Unavailable parent"
-              }
-              destinations={movementDestinations}
-              availability={movementAvailability}
-              canSubmit={
-                query.isReady &&
-                !hasIntegrityIssue &&
-                movementAvailability === "current"
-              }
-              validationError={validationError}
-              onClearValidation={() =>
-                setValidationError(null)
-              }
-              onSubmit={submitMovement}
-              onClose={closeEditor}
-            />
+            <ScrollSection trigger={true}>
+              <OrganizationMovementEditor
+                key={`${movementTarget.kind}:${movementTarget.entityId}`}
+                target={movementTarget}
+                currentParentName={
+                  movementParentName ?? "Unavailable parent"
+                }
+                destinations={movementDestinations}
+                availability={movementAvailability}
+                canSubmit={
+                  query.isReady &&
+                  !hasIntegrityIssue &&
+                  movementAvailability === "current"
+                }
+                validationError={validationError}
+                onClearValidation={() =>
+                  setValidationError(null)
+                }
+                onSubmit={submitMovement}
+                onClose={closeEditor}
+              />
+            </ScrollSection>
           )}
 
           {editorTarget && !completedEditor && (
-            <OrganizationEditor
-              key={`${editorTarget.kind}:${editorTarget.entity?.id ?? "new"}`}
-              target={editorTarget}
-              parents={editorParents}
-              canSubmit={
-                query.isReady &&
-                !hasIntegrityIssue &&
-                editAvailability === "current"
-              }
-              validationError={
-                editAvailability === "changed"
-                  ? "This entity has changed since you opened the editor. Your draft is preserved, but saving is disabled. Close and reopen the editor to use the latest version."
-                  : editAvailability === "unavailable"
-                    ? "This entity is no longer available for editing."
-                    : validationError
-              }
-              onClearValidation={() =>
-                setValidationError(null)
-              }
-              onSubmit={submitEditor}
-              onClose={closeEditor}
-            />
+            <ScrollSection trigger={true}>
+              <OrganizationEditor
+                key={`${editorTarget.kind}:${editorTarget.entity?.id ?? "new"}`}
+                target={editorTarget}
+                parents={editorParents}
+                canSubmit={
+                  query.isReady &&
+                  !hasIntegrityIssue &&
+                  editAvailability === "current"
+                }
+                validationError={
+                  editAvailability === "changed"
+                    ? "This entity has changed since you opened the editor. Your draft is preserved, but saving is disabled. Close and reopen the editor to use the latest version."
+                    : editAvailability === "unavailable"
+                      ? "This entity is no longer available for editing."
+                      : validationError
+                }
+                onClearValidation={() =>
+                  setValidationError(null)
+                }
+                onSubmit={submitEditor}
+                onClose={closeEditor}
+              />
+            </ScrollSection>
           )}
 
           <OrganizationSearch

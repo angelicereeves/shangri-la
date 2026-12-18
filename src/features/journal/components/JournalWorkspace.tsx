@@ -1,6 +1,9 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useMemo, useState } from "react";
+import { useConfirmation } from "@/components/shared/ConfirmationProvider";
 
 import {
   AlertCircle,
@@ -101,6 +104,7 @@ function AuthenticatedJournalWorkspace({
   ------------------------------------------------------- */
 
   const editor = useJournalEditor(timezone);
+  const confirm = useConfirmation();
 
   const [editorBusy, setEditorBusy] =
     useState(false);
@@ -403,11 +407,14 @@ function AuthenticatedJournalWorkspace({
         return;
       }
 
-      const discard = window.confirm(
-        "Your latest changes could not be saved. " +
-          "Return to your journal and discard " +
-          "the unsaved changes?"
-      );
+      const discard = await confirm({
+        title: "Discard unsaved writing?",
+        description:
+          "Your latest changes could not be saved. Returning to your journal will discard those changes.",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep writing",
+        tone: "danger",
+      });
 
       if (discard) {
         autosave.cancelScheduledSave();
@@ -435,23 +442,22 @@ function AuthenticatedJournalWorkspace({
 
     const session = editor.session;
 
-    const reload = window.confirm(
-      "This entry has changed elsewhere. " +
-        "Loading the latest saved version will " +
-        "discard your current unsaved changes. " +
-        "You can cancel and copy your writing " +
-        "before continuing. Load the latest version?"
-    );
-
-    if (!reload) {
-      return;
-    }
-
     setEditorBusy(true);
 
-    autosave.cancelScheduledSave();
-
     try {
+      const reload = await confirm({
+        title: "Load the latest saved version?",
+        description:
+          "This entry has changed elsewhere. Loading the saved version will discard your unsaved writing. You can cancel and copy your writing first.",
+        confirmLabel: "Load saved version",
+        cancelLabel: "Keep my writing",
+        tone: "danger",
+      });
+
+      if (!reload) return;
+
+      autosave.cancelScheduledSave();
+
       const latestEntry =
         await getJournalEntry(
           userId,
@@ -508,35 +514,37 @@ function AuthenticatedJournalWorkspace({
   if (editor.session) {
     return (
       <div className="mx-auto w-full max-w-7xl pb-8">
-        <ProtectedJournalEditor
-          key={editor.session.sessionId}
-          session={editor.session}
-          wordCount={editor.wordCount}
-          isDirty={editor.isDirty}
-          canPublish={editor.canPublish}
-          busy={editorBusy}
-          flush={autosave.flush}
-          cancelScheduledSave={
-            autosave.cancelScheduledSave
-          }
-          setBusy={setEditorBusy}
-          onChange={editor.updateField}
-          onAddTag={editor.addTag}
-          onRemoveTag={editor.removeTag}
-          onRemovePrompt={editor.removePrompt}
-          onSave={handleSave}
-          onPublish={() =>
-            handleStatusChange("published")
-          }
-          onUnpublish={() =>
-            handleStatusChange("draft")
-          }
-          onRetry={handleRetry}
-          onClose={handleCloseEditor}
-          onResolveConflict={
-            handleResolveConflict
-          }
-        />
+        <ScrollSection trigger={editor.session.sessionId}>
+          <ProtectedJournalEditor
+            key={editor.session.sessionId}
+            session={editor.session}
+            wordCount={editor.wordCount}
+            isDirty={editor.isDirty}
+            canPublish={editor.canPublish}
+            busy={editorBusy}
+            flush={autosave.flush}
+            cancelScheduledSave={
+              autosave.cancelScheduledSave
+            }
+            setBusy={setEditorBusy}
+            onChange={editor.updateField}
+            onAddTag={editor.addTag}
+            onRemoveTag={editor.removeTag}
+            onRemovePrompt={editor.removePrompt}
+            onSave={handleSave}
+            onPublish={() =>
+              handleStatusChange("published")
+            }
+            onUnpublish={() =>
+              handleStatusChange("draft")
+            }
+            onRetry={handleRetry}
+            onClose={handleCloseEditor}
+            onResolveConflict={
+              handleResolveConflict
+            }
+          />
+        </ScrollSection>
       </div>
     );
   }

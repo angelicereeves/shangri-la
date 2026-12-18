@@ -1,5 +1,10 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
+import { useConfirmation } from "@/components/shared/ConfirmationProvider";
+import { useRegisterNavigationGuard } from "@/hooks/useNavigationGuard";
+
 import {
   useEffect,
   useRef,
@@ -121,10 +126,32 @@ export default function TemplateEditor({
 
   const submissionLock = useRef(false);
 
-  const activityEditorRef =
-    useRef<HTMLDivElement>(null);
 
   const busy = saving || submitting;
+  const confirm = useConfirmation();
+
+  const protectedDraft =
+    isDirty || invalidColor || Boolean(activityEditor);
+
+  async function canLeave(): Promise<boolean> {
+    if (busy || submissionLock.current) return false;
+    if (!protectedDraft) return true;
+
+    return confirm({
+      title: "Discard template changes?",
+      description:
+        "Your unsaved template and activity changes will be lost.",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      tone: "danger",
+    });
+  }
+
+  useRegisterNavigationGuard(
+    protectedDraft || busy,
+    canLeave,
+    () => !busy && !submissionLock.current
+  );
 
   const editing = Boolean(template);
 
@@ -169,34 +196,13 @@ export default function TemplateEditor({
      Scroll to activity editor
   ------------------------------------------------------- */
 
-  useEffect(() => {
-    if (activityEditor) {
-      activityEditorRef.current?.scrollIntoView({
-        behavior: "instant",
-        block: "start",
-      });
-    }
-  }, [activityEditor]);
 
   /* -------------------------------------------------------
      Cancel template editing
   ------------------------------------------------------- */
 
-  function handleCancel(): void {
-    if (busy || submissionLock.current) {
-      return;
-    }
-
-    if (
-      (isDirty || invalidColor || activityEditor) &&
-      !window.confirm(
-        "Discard your unsaved template changes?"
-      )
-    ) {
-      return;
-    }
-
-    onCancel();
+  async function handleCancel(): Promise<void> {
+    if (await canLeave()) onCancel();
   }
 
   /* -------------------------------------------------------
@@ -272,15 +278,19 @@ export default function TemplateEditor({
      Cancel activity editing
   ------------------------------------------------------- */
 
-  function handleActivityCancel(): void {
+  async function handleActivityCancel(): Promise<void> {
     if (busy) {
       return;
     }
 
     if (
-      !window.confirm(
-        "Discard changes to this activity?"
-      )
+      !(await confirm({
+        title: "Discard activity changes?",
+        description: "Your current activity changes will not be saved.",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        tone: "danger",
+      }))
     ) {
       return;
     }
@@ -318,9 +328,9 @@ export default function TemplateEditor({
      Remove activity
   ------------------------------------------------------- */
 
-  function handleRemoveActivity(
+  async function handleRemoveActivity(
     activityId: EntityId
-  ): void {
+  ): Promise<void> {
     if (busy || activityEditor) {
       return;
     }
@@ -333,9 +343,13 @@ export default function TemplateEditor({
       return;
     }
 
-    const confirmed = window.confirm(
-      `Remove "${activity.title}" from this template?`
-    );
+    const confirmed = await confirm({
+      title: "Remove activity?",
+      description: `Remove "${activity.title}" from this template?`,
+      confirmLabel: "Remove activity",
+      cancelLabel: "Keep activity",
+      tone: "danger",
+    });
 
     if (!confirmed) {
       return;
@@ -578,9 +592,9 @@ export default function TemplateEditor({
           {/* Inline activity editor */}
 
           {activityEditor && (
-            <div
-              ref={activityEditorRef}
-              className="min-w-0 scroll-mt-24 space-y-4"
+            <ScrollSection
+              trigger={true}
+              className="min-w-0 space-y-4"
             >
               {activityError && (
                 <div
@@ -610,7 +624,7 @@ export default function TemplateEditor({
                 onSubmit={handleActivitySubmit}
                 onCancel={handleActivityCancel}
               />
-            </div>
+            </ScrollSection>
           )}
         </div>
 

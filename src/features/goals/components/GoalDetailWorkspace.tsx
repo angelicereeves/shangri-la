@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 import GuardedLink from "@/components/shared/GuardedLink";
 import { useNavigationGuard } from "@/hooks/useNavigationGuard";
@@ -381,71 +383,74 @@ function AuthenticatedGoalDetailWorkspace({
             }}
           />
 
-          {activeView === "overview" && (
-            <div className="space-y-6">
-              {workspace.canRecordProgress && dateKey !== null && (
-                <GoalProgressForm
-                  key={`${goal.id}:${goal.measurementRevision}`}
-                  goal={goal}
-                  today={dateKey}
-                  saving={workspace.isSaving}
-                  onSubmit={async (input) => {
-                    const result =
-                      await workspace.addProgress(goal, input);
+          <ScrollSection trigger={activeView} scrollOnMount={false} className="space-y-6">
+            {activeView === "overview" && (
+              <div className="space-y-6">
+                {workspace.canRecordProgress && dateKey !== null && (
+                  <GoalProgressForm
+                    key={`${goal.id}:${goal.measurementRevision}`}
+                    goal={goal}
+                    today={dateKey}
+                    saving={workspace.isSaving}
+                    onSubmit={async (input) => {
+                      const result =
+                        await workspace.addProgress(goal, input);
 
-                    return result.status === "success";
-                  }}
+                      return result.status === "success";
+                    }}
+                  />
+                )}
+
+                <GoalDetailOverview
+                goal={goal}
+                milestoneCount={workspace.milestones.length}
+                completedMilestoneCount={
+                  workspace.completedMilestones.length
+                }
+                actionCount={workspace.actions.length}
+                completedActionCount={
+                  workspace.completedActions.length
+                }
                 />
-              )}
+              </div>
+            )}
 
-              <GoalDetailOverview
-              goal={goal}
-              milestoneCount={workspace.milestones.length}
-              completedMilestoneCount={
-                workspace.completedMilestones.length
-              }
-              actionCount={workspace.actions.length}
-              completedActionCount={
-                workspace.completedActions.length
-              }
+            {activeView === "milestones" && (
+              <GoalChildrenWorkspace
+                key="milestones"
+                kind="milestone"
+                goal={goal}
+                workspace={workspace}
               />
-            </div>
-          )}
+            )}
 
-          {activeView === "milestones" && (
-            <GoalChildrenWorkspace
-              key="milestones"
-              kind="milestone"
-              goal={goal}
-              workspace={workspace}
-            />
-          )}
+            {activeView === "actions" && (
+              <GoalChildrenWorkspace
+                key="actions"
+                kind="action"
+                goal={goal}
+                workspace={workspace}
+              />
+            )}
 
-          {activeView === "actions" && (
-            <GoalChildrenWorkspace
-              key="actions"
-              kind="action"
-              goal={goal}
-              workspace={workspace}
-            />
-          )}
+            {activeView === "writing" && dateKey !== null && (
+              <GoalPersonalWritingWorkspace
+                goal={goal}
+                today={dateKey}
+                parentReady={workspace.isReady && !workspace.isBusy}
+                onParentChanged={workspace.refresh}
+              />
+            )}
 
-          {activeView === "writing" && dateKey !== null && (
-            <GoalPersonalWritingWorkspace
-              goal={goal}
-              today={dateKey}
-              parentReady={workspace.isReady && !workspace.isBusy}
-              onParentChanged={workspace.refresh}
-            />
-          )}
+            {activeView === "history" && dateKey !== null && (
+              <GoalProgressHistory
+                goal={goal}
+                workspace={workspace}
+                today={dateKey}
+              />
+            )}
+          </ScrollSection>
 
-          {activeView === "history" && dateKey !== null && (
-            <GoalProgressHistory
-              goal={goal}
-              workspace={workspace}
-              today={dateKey}
-            />
-          )}
         </>
       )}
 

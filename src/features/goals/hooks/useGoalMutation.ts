@@ -1,5 +1,7 @@
 "use client";
 
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useCallback,
   useLayoutEffect,
@@ -93,6 +95,7 @@ export function useGoalMutation(
   scopeKey: string | null,
   onRefresh: () => void,
 ) {
+  const { notify } = useToast();
   const [state, setState] =
     useState<MutationState | null>(null);
 
@@ -153,6 +156,31 @@ export function useGoalMutation(
           error: null,
         });
 
+        const successTitles: Record<string, string> = {
+          "create-goal": "Goal created",
+          "edit-goal": "Goal updated",
+          "edit-goal-measurement": "Measurement updated",
+          "goal-lifecycle": "Goal status updated",
+          "goal-archive": "Goal archived",
+          "goal-restore": "Goal restored",
+          "create-milestone": "Milestone created",
+          "mutate-milestone": "Milestone updated",
+          "change-milestone-weighting": "Milestone weighting updated",
+          "create-action": "Action created",
+          "mutate-action": "Action updated",
+          "record-progress": "Progress recorded",
+          "progress-correct": "Progress corrected",
+          "progress-void": "Progress voided",
+          "progress-restore": "Progress restored",
+        };
+
+        if (!operation.startsWith("reorder-")) {
+          notify({
+            title: successTitles[operation] ?? "Changes saved",
+            tone: "success",
+          });
+        }
+
         return {
           status: "success",
           data,
@@ -188,7 +216,7 @@ export function useGoalMutation(
         session.busy = false;
       }
     },
-    [scopeKey, onRefresh],
+    [scopeKey, onRefresh, notify],
   );
 
   const currentState =

@@ -1,10 +1,10 @@
 "use client";
 
-import { useAuth } from "@/hooks/useAuth";
+import ScrollSection from "@/components/shared/ScrollSection";
 
-import {
-  ToastProvider,
-} from "@/components/shared/ToastProvider";
+import { Fragment } from "react";
+
+import { useAuth } from "@/hooks/useAuth";
 
 import FeatureGate from "@/components/shared/FeatureGate";
 import LoadingScreen from "@/components/shared/LoadingScreen";
@@ -75,17 +75,19 @@ function AuthenticatedGrowthWorkspace() {
 
       <GrowthMutationBanner />
 
-      {activeView === "overview" ? (
-        <GrowthOverview onNavigate={navigate} />
-      ) : activeView === "skills" ? (
-          <SkillsWorkspace />
-        ) : activeView === "learning" ? (
-          <LearningWorkspace />
-        ) : activeView === "organization" ? (
-          <OrganizationWorkspace />
-        ) : (
-          <GrowthSectionPlaceholder view={activeView} />
-      )}
+      <ScrollSection trigger={activeView} scrollOnMount={false}>
+        {activeView === "overview" ? (
+          <GrowthOverview onNavigate={navigate} />
+        ) : activeView === "skills" ? (
+            <SkillsWorkspace />
+          ) : activeView === "learning" ? (
+            <LearningWorkspace />
+          ) : activeView === "organization" ? (
+            <OrganizationWorkspace />
+          ) : (
+            <GrowthSectionPlaceholder view={activeView} />
+        )}
+      </ScrollSection>
     </div>
   );
 }
@@ -99,13 +101,13 @@ export default function GrowthWorkspace() {
 
   return (
     <FeatureGate feature="growth">
-      <ToastProvider key={user.uid}>
+      <Fragment key={user.uid}>
         <GrowthMutationProvider
           userId={user.uid}
         >
           <AuthenticatedGrowthWorkspace />
         </GrowthMutationProvider>
-      </ToastProvider>
+      </Fragment>
     </FeatureGate>
   );
 }

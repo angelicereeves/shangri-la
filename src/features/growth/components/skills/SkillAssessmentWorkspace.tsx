@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 
 import {
@@ -200,42 +202,50 @@ export default function SkillAssessmentWorkspace({
       )}
 
       {recording && (
-        <SkillAssessmentEditor
-          skill={skill}
-          canSubmit={canRecord}
-          onClose={() => setRecording(false)}
-        />
+        <ScrollSection trigger={true}>
+          <SkillAssessmentEditor
+            skill={skill}
+            canSubmit={canRecord}
+            onClose={() => setRecording(false)}
+          />
+        </ScrollSection>
       )}
 
       {selection?.mode === "correct" && (
-        <SkillAssessmentEditor
-          key={selection.original.id}
-          skill={skill}
-          original={selection.original}
-          canSubmit={
-            canModifyHistory &&
-            selectedAssessment?.status === "recorded"
-          }
-          onClose={() => setSelection(null)}
-        />
+        <ScrollSection trigger={true}>
+          <SkillAssessmentEditor
+            key={selection.original.id}
+            skill={skill}
+            original={selection.original}
+            canSubmit={
+              canModifyHistory &&
+              selectedAssessment?.status === "recorded"
+            }
+            onClose={() => setSelection(null)}
+          />
+        </ScrollSection>
       )}
 
       {selection?.mode === "lifecycle" && (
-        <AssessmentLifecycleEditor
-          key={selection.original.id}
-          assessment={selection.original}
-          canSubmit={canModifyHistory}
-          onClose={() => setSelection(null)}
-        />
+        <ScrollSection trigger={true}>
+          <AssessmentLifecycleEditor
+            key={selection.original.id}
+            assessment={selection.original}
+            canSubmit={canModifyHistory}
+            onClose={() => setSelection(null)}
+          />
+        </ScrollSection>
       )}
 
       {selection?.mode === "history" && selectedAssessment && (
-        <AssessmentRevisionHistory
-          key={selectedAssessment.id}
-          assessment={selectedAssessment}
-          refreshRevision={mutation.refreshRevision}
-          onClose={() => setSelection(null)}
-        />
+        <ScrollSection trigger={true}>
+          <AssessmentRevisionHistory
+            key={selectedAssessment.id}
+            assessment={selectedAssessment}
+            refreshRevision={mutation.refreshRevision}
+            onClose={() => setSelection(null)}
+          />
+        </ScrollSection>
       )}
 
       {selection?.mode === "history" &&

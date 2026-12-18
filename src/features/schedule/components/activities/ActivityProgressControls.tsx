@@ -1,5 +1,9 @@
 "use client";
 
+import { useUnsavedDraftProtection } from "@/hooks/useUnsavedDraftProtection";
+
+import { useToast } from "@/components/shared/ToastProvider";
+
 import { useId, useState } from "react";
 
 import {
@@ -273,8 +277,7 @@ function ActivityProgressForm({
   const [error, setError] =
     useState<string | null>(null);
 
-  const [successMessage, setSuccessMessage] =
-    useState<string | null>(null);
+  const { notify } = useToast();
 
   const percentageId = useId();
 
@@ -320,6 +323,13 @@ function ActivityProgressForm({
     daily.refreshing ||
     activitySaving ||
     pendingAction !== null;
+
+  useUnsavedDraftProtection({
+    dirty: hasUnsavedChanges,
+    saving: activitySaving || pendingAction !== null,
+    description:
+      "Your activity progress and notes have not been saved.",
+  });
 
   const canStart =
     progress.status === "pending" ||
@@ -378,7 +388,6 @@ function ActivityProgressForm({
 
     setError(null);
 
-    setSuccessMessage(null);
   }
 
   function discardChanges(): void {
@@ -390,7 +399,6 @@ function ActivityProgressForm({
 
     setError(null);
 
-    setSuccessMessage(null);
   }
 
   /* -------------------------------------------------------
@@ -528,7 +536,6 @@ function ActivityProgressForm({
 
     setError(null);
 
-    setSuccessMessage(null);
 
     setPendingAction(action);
 
@@ -549,9 +556,10 @@ function ActivityProgressForm({
 
         setConfirmation(null);
 
-        setSuccessMessage(
-          "Activity progress has been reset."
-        );
+        notify({
+        title: "Activity progress has been reset.",
+        tone: "success",
+      });
 
         return;
       }
@@ -640,9 +648,10 @@ function ActivityProgressForm({
 
       setConfirmation(null);
 
-      setSuccessMessage(
-        "Activity progress saved."
-      );
+      notify({
+        title: "Activity progress saved.",
+        tone: "success",
+      });
     } catch {
       setError(
         action === "reset"
@@ -1169,22 +1178,6 @@ function ActivityProgressForm({
         </div>
       )}
 
-      {/* Success feedback */}
-
-      {successMessage && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-xl border border-success/20 bg-success/5 p-3 text-xs text-success"
-        >
-          <CheckCircle2
-            size={16}
-            className="shrink-0"
-            aria-hidden="true"
-          />
-
-          {successMessage}
-        </div>
-      )}
 
       {/* Accessible mutation feedback */}
 

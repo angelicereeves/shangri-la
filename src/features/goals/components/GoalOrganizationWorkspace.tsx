@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 
 import {
@@ -229,23 +231,25 @@ function OrganizationCollection({
       </div>
 
       {editor && (
-        <GoalOrganizationEditor
-          key={
-            editor.type === "edit"
-              ? editor.entity.id
-              : "create"
-          }
-          kind={kind}
-          entity={
-            editor.type === "edit"
-              ? editor.entity
-              : undefined
-          }
-          saving={busy}
-          error={workspace.mutationError}
-          onCancel={closeEditor}
-          onSubmit={handleSubmit}
-        />
+        <ScrollSection trigger={true}>
+          <GoalOrganizationEditor
+            key={
+              editor.type === "edit"
+                ? editor.entity.id
+                : "create"
+            }
+            kind={kind}
+            entity={
+              editor.type === "edit"
+                ? editor.entity
+                : undefined
+            }
+            saving={busy}
+            error={workspace.mutationError}
+            onCancel={closeEditor}
+            onSubmit={handleSubmit}
+          />
+        </ScrollSection>
       )}
 
       {archiveTarget && (

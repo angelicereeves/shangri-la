@@ -15,6 +15,7 @@ import {
 interface UseScrollToSectionOptions
   extends ScrollToSectionOptions {
   enabled?: boolean;
+  scrollOnMount?: boolean;
   onScrolled?: () => void;
 }
 
@@ -24,6 +25,7 @@ export function useScrollToSection<
   trigger: string | number | boolean | null,
   {
     enabled = true,
+    scrollOnMount = true,
     focus = true,
     force = false,
     offset = DEFAULT_SECTION_SCROLL_OFFSET,
@@ -34,6 +36,8 @@ export function useScrollToSection<
   const ref = useRef<Element | null>(null);
 
   const onScrolledRef = useRef(onScrolled);
+  const initialTrigger = useRef(trigger);
+  const hasChangedTrigger = useRef(false);
 
   useEffect(() => {
     onScrolledRef.current = onScrolled;
@@ -52,6 +56,14 @@ export function useScrollToSection<
   );
 
   useEffect(() => {
+    if (trigger !== initialTrigger.current) {
+      hasChangedTrigger.current = true;
+    }
+
+    if (!scrollOnMount && !hasChangedTrigger.current) {
+      return;
+    }
+
     if (
       !enabled ||
       trigger === null ||
@@ -79,7 +91,7 @@ export function useScrollToSection<
         window.cancelAnimationFrame(secondFrame);
       }
     };
-  }, [enabled, trigger, scroll]);
+  }, [enabled, trigger, scroll, scrollOnMount]);
 
   return {
     ref,

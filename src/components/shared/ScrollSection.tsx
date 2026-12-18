@@ -17,6 +17,7 @@ interface ScrollSectionProps {
   className?: string;
   label?: string;
   enabled?: boolean;
+  scrollOnMount?: boolean;
   focus?: boolean;
   force?: boolean;
   offset?: number;
@@ -30,6 +31,7 @@ export default function ScrollSection({
   className,
   label,
   enabled = true,
+  scrollOnMount = true,
   focus = true,
   force = false,
   offset = DEFAULT_SECTION_SCROLL_OFFSET,
@@ -40,6 +42,7 @@ export default function ScrollSection({
       trigger,
       {
         enabled,
+        scrollOnMount,
         focus,
         force,
         offset,

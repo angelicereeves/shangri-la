@@ -1,16 +1,28 @@
 "use client";
 
 import { useEffect } from "react";
+import { useConfirmation } from "@/components/shared/ConfirmationProvider";
 import { useRegisterNavigationGuard } from "@/hooks/useNavigationGuard";
 
 export function useGoalDraftNavigationGuard(dirty: boolean, saving: boolean) {
   const protectedDraft = dirty || saving;
 
-  function canLeave() {
-    return !saving && (!dirty || window.confirm("Discard your unsaved changes?"));
+  const confirm = useConfirmation();
+
+  async function canLeave(): Promise<boolean> {
+    if (saving) return false;
+    if (!dirty) return true;
+
+    return confirm({
+      title: "Discard unsaved changes?",
+      description: "Your changes have not been saved.",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      tone: "danger",
+    });
   }
 
-  useRegisterNavigationGuard(protectedDraft, canLeave);
+  useRegisterNavigationGuard(protectedDraft, canLeave, () => !saving);
 
   useEffect(() => {
     if (!protectedDraft) return;

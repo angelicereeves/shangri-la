@@ -1,5 +1,8 @@
 "use client";
 
+
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 
 import { useSchedule } from "@/hooks/useSchedule";
@@ -38,6 +41,7 @@ export default function ScheduleWorkspace() {
   } = useScheduleSelection();
 
   const [refreshing, setRefreshing] = useState(false);
+
 
   /* =======================================================
      Manual synchronization
@@ -165,12 +169,14 @@ export default function ScheduleWorkspace() {
 
       {/* Active workspace content */}
 
-      <section
-        aria-label="Schedule content"
+      <ScrollSection
+        trigger={activeView}
+        scrollOnMount={false}
+        label="Schedule content"
         className="min-w-0"
       >
         {renderActiveView()}
-      </section>
+      </ScrollSection>
 
     </div>
   );

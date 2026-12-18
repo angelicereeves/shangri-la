@@ -464,8 +464,8 @@ export default function GoalRecurringWorkspace({
               type="button"
               className={buttonClass}
               disabled={busy}
-              onClick={() => {
-                if (canLeave()) {
+              onClick={async () => {
+                if (await canLeave()) {
                   setCreating(false);
                   setTemplateDraft(initialTemplate);
                   setFrequency("weekly");
@@ -580,8 +580,8 @@ export default function GoalRecurringWorkspace({
                       type="button"
                       className={buttonClass}
                       disabled={busy}
-                      onClick={() => {
-                        if (canLeave()) setEditingDefinition(null);
+                      onClick={async () => {
+                        if (await canLeave()) setEditingDefinition(null);
                       }}
                     >
                       Cancel

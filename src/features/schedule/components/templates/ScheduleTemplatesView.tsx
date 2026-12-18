@@ -1,5 +1,9 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
+import { useToast } from "@/components/shared/ToastProvider";
+
 import { useState } from "react";
 
 import {
@@ -57,6 +61,7 @@ interface TemplateMessage {
 ========================================================= */
 
 export default function ScheduleTemplatesView() {
+  const { notify } = useToast();
   /* -------------------------------------------------------
      Workspace state
   ------------------------------------------------------- */
@@ -154,10 +159,6 @@ export default function ScheduleTemplatesView() {
     setEditingTemplate(null);
     setMode("create");
 
-    window.scrollTo({
-      top: 0,
-      behavior: "instant",
-    });
   }
 
   /* -------------------------------------------------------
@@ -168,10 +169,6 @@ export default function ScheduleTemplatesView() {
     setEditingTemplate(null);
     setMode("library");
 
-    window.scrollTo({
-      top: 0,
-      behavior: "instant",
-    });
   }
 
   /* -------------------------------------------------------
@@ -187,19 +184,17 @@ export default function ScheduleTemplatesView() {
 
     clearFilters();
 
-    setMessage({
-      type: "success",
-
-      text: `"${template.name}" was ${editingTemplate ? "updated" : "created"} successfully.`,
+    notify({
+      title: editingTemplate
+        ? "Template updated"
+        : "Template created",
+      description: `"${template.name}" was saved successfully.`,
+      tone: "success",
     });
 
     setEditingTemplate(null);
     setMode("library");
 
-    window.scrollTo({
-      top: 0,
-      behavior: "instant",
-    });
   }
 
   /* -------------------------------------------------------
@@ -223,7 +218,6 @@ export default function ScheduleTemplatesView() {
     setMessage(null);
     setEditingTemplate(structuredClone(template));
     setMode("edit");
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function handleDuplicate(
@@ -293,7 +287,7 @@ export default function ScheduleTemplatesView() {
 
   if (mode === "create" || (mode === "edit" && editingTemplate)) {
     return (
-      <div className="min-w-0 lg:px-2">
+      <ScrollSection trigger={mode} className="min-w-0 lg:px-2">
         <TemplateEditor
           key={editingTemplate?.id ?? "create-template"}
           template={editingTemplate ?? undefined}
@@ -301,7 +295,7 @@ export default function ScheduleTemplatesView() {
           onSave={handleSaveTemplate}
           onCancel={handleCancelEditor}
         />
-      </div>
+      </ScrollSection>
     );
   }
 
@@ -392,7 +386,7 @@ export default function ScheduleTemplatesView() {
   ------------------------------------------------------- */
 
   return (
-    <div className="min-w-0 space-y-5 sm:space-y-6 lg:px-2">
+    <ScrollSection trigger={mode} className="min-w-0 space-y-5 sm:space-y-6 lg:px-2">
 
       {/* Library header */}
 
@@ -552,6 +546,6 @@ export default function ScheduleTemplatesView() {
           onClearFilters={clearFilters}
         />
       )}
-    </div>
+    </ScrollSection>
   );
 }

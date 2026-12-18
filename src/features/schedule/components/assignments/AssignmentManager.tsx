@@ -1,5 +1,9 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useRef,
   useState,
@@ -120,6 +124,7 @@ export default function AssignmentManager({
   onBack,
   onOpenTemplates,
 }: Props) {
+  const { notify } = useToast();
   /* =======================================================
      Manager view
   ======================================================= */
@@ -429,9 +434,7 @@ export default function AssignmentManager({
 
       setManagerError(null);
 
-      setMessage(
-        "Assignment created successfully."
-      );
+      notify({ title: "Assignment created", tone: "success" });
 
       setView({
         mode: "library",
@@ -559,9 +562,7 @@ export default function AssignmentManager({
       setManagerError(null);
 
       if (result.mode === "direct") {
-        setMessage(
-          "Assignment updated successfully."
-        );
+        notify({ title: "Assignment updated", tone: "success" });
       } else {
         setMessage(
           `Your updated routine begins on ` +
@@ -846,9 +847,7 @@ export default function AssignmentManager({
             current.id
           );
 
-          setMessage(
-            "Assignment enabled successfully."
-          );
+          notify({ title: "Assignment enabled", tone: "success" });
 
           break;
         }
@@ -858,9 +857,7 @@ export default function AssignmentManager({
             current.id
           );
 
-          setMessage(
-            "Assignment disabled successfully."
-          );
+          notify({ title: "Assignment disabled", tone: "success" });
 
           break;
         }
@@ -925,21 +922,23 @@ export default function AssignmentManager({
 
   if (view.mode === "create") {
     return (
-      <AssignmentEditor
-        key="create-assignment"
-        today={today}
-        templates={
-          templates.activeTemplates
-        }
-        assignments={
-          data.allAssignments
-        }
-        saving={
-          actions.creating
-        }
-        onSave={save}
-        onCancel={closeEditor}
-      />
+      <ScrollSection trigger={view.mode}>
+        <AssignmentEditor
+          key="create-assignment"
+          today={today}
+          templates={
+            templates.activeTemplates
+          }
+          assignments={
+            data.allAssignments
+          }
+          saving={
+            actions.creating
+          }
+          onSave={save}
+          onCancel={closeEditor}
+        />
+      </ScrollSection>
     );
   }
 
@@ -949,27 +948,29 @@ export default function AssignmentManager({
 
   if (view.mode === "edit") {
     return (
-      <AssignmentEditor
-        key={`edit-assignment-${view.assignment.id}`}
-        today={today}
-        assignment={
-          view.assignment
-        }
-        templates={
-          templates.allTemplates
-        }
-        assignments={
-          data.allAssignments
-        }
-        saving={
-          actions.isAssignmentSaving(
-            view.assignment.id
-          )
-        }
-        onSave={save}
-        onSaveEdit={saveEdit}
-        onCancel={closeEditor}
-      />
+      <ScrollSection trigger={view.mode}>
+        <AssignmentEditor
+          key={`edit-assignment-${view.assignment.id}`}
+          today={today}
+          assignment={
+            view.assignment
+          }
+          templates={
+            templates.allTemplates
+          }
+          assignments={
+            data.allAssignments
+          }
+          saving={
+            actions.isAssignmentSaving(
+              view.assignment.id
+            )
+          }
+          onSave={save}
+          onSaveEdit={saveEdit}
+          onCancel={closeEditor}
+        />
+      </ScrollSection>
     );
   }
 
@@ -990,7 +991,7 @@ export default function AssignmentManager({
   ======================================================= */
 
   return (
-    <div className="space-y-6">
+    <ScrollSection trigger={view.mode} className="space-y-6">
       {/* =================================================
           Manager header
       ================================================= */}
@@ -1280,7 +1281,7 @@ export default function AssignmentManager({
       ================================================= */}
 
       {pending?.kind === "end" && (
-        <section className="surface-card space-y-4 p-5">
+        <ScrollSection trigger={true} className="surface-card space-y-4 p-5">
           <div className="space-y-1">
             <h3 className="font-semibold text-foreground">
               Choose an inclusive end date
@@ -1372,7 +1373,7 @@ export default function AssignmentManager({
                 : "Save end date"}
             </button>
           </div>
-        </section>
+        </ScrollSection>
       )}
 
       {/* =================================================
@@ -1404,6 +1405,6 @@ export default function AssignmentManager({
             }
           />
         )}
-    </div>
+    </ScrollSection>
   );
 }

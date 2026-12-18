@@ -1,5 +1,7 @@
 "use client";
 
+import { useUnsavedDraftProtection } from "@/hooks/useUnsavedDraftProtection";
+
 import {
   useEffect,
   useRef,
@@ -154,6 +156,15 @@ export default function AssignmentEditor({
 
   const busy =
     saving || submitting;
+
+  useUnsavedDraftProtection({
+    dirty: isDirty,
+    saving: busy,
+    isSubmissionLocked: () => submissionLock.current,
+    protectBrowserExit: false,
+    description:
+      "Your assignment changes have not been saved.",
+  });
 
   /* =======================================================
      Template availability

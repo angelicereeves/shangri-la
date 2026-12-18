@@ -1,5 +1,7 @@
 "use client";
 
+import { useUnsavedDraftProtection } from "@/hooks/useUnsavedDraftProtection";
+
 import {
   useRef,
   useState,
@@ -188,6 +190,20 @@ export default function HabitHistoryEditForm({
     parsedValue !== record.value ||
     notes !== record.notes;
 
+  const { canLeave } = useUnsavedDraftProtection({
+    dirty: hasChanges,
+    saving,
+    isSubmissionLocked: () => submissionInProgress.current,
+    description:
+      "Your changes to this habit check-in have not been saved.",
+  });
+
+  async function handleCancel() {
+    if (await canLeave()) {
+      onCancel();
+    }
+  }
+
   const validNumericValue =
     Number.isFinite(parsedValue) &&
     parsedValue >= 0 &&
@@ -320,7 +336,7 @@ export default function HabitHistoryEditForm({
       <button
         type="button"
         disabled={saving}
-        onClick={onCancel}
+        onClick={handleCancel}
         className="inline-flex items-center gap-2 rounded-xl px-2 py-2 text-sm font-medium text-muted transition-colors hover:text-primary disabled:opacity-50"
       >
         <ArrowLeft className="h-4 w-4" />
@@ -707,7 +723,7 @@ export default function HabitHistoryEditForm({
           <button
             type="button"
             disabled={saving}
-            onClick={onCancel}
+            onClick={handleCancel}
             className="rounded-xl border border-primary/15 px-5 py-3 text-sm font-medium text-muted transition-colors hover:bg-primary/5 hover:text-primary disabled:opacity-50"
           >
             Cancel

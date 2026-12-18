@@ -111,8 +111,8 @@ export default function GoalPersonalWritingEditor({
     saving,
   );
 
-  function cancel() {
-    if (canLeave()) onCancel();
+  async function cancel() {
+    if (await canLeave()) onCancel();
   }
 
   const [validationError, setValidationError] =

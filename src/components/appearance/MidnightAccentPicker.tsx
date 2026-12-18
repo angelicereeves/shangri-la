@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import ColorPicker from "@/components/shared/ColorPicker";
 import { Check, Palette, RotateCcw } from "lucide-react";
 
@@ -26,6 +26,8 @@ export function MidnightAccentPicker({
   onInvalidInputChange,
   disabled = false,
 }: MidnightAccentPickerProps) {
+  const [resetVersion, setResetVersion] = useState(0);
+
   const selectedPreset = MIDNIGHT_ACCENT_PRESETS.find(
     (preset) => preset.color === value
   );
@@ -43,6 +45,10 @@ export function MidnightAccentPicker({
   );
 
   function selectColor(color: HexColor | null) {
+    if (color === null) {
+      setResetVersion((current) => current + 1);
+    }
+
     onInvalidInputChange(false);
     onChange(color);
   }
@@ -105,6 +111,7 @@ export function MidnightAccentPicker({
       </button>
 
       <ColorPicker
+        key={resetVersion}
         label="Accent presets"
         value={value ?? ""}
         presets={MIDNIGHT_ACCENT_PRESETS.map((preset) => ({

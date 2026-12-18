@@ -3,6 +3,7 @@
 import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
 
 import { useState } from "react";
+import { useOperationCompletion } from "@/hooks/useOperationCompletion";
 
 import {
   ClipboardCheck,
@@ -80,9 +81,11 @@ export default function SkillAssessmentEditor({
   const [submittedOperationId, setSubmittedOperationId] =
     useState<string | null>(null);
 
-  const completed =
-    submittedOperationId !== null &&
-    mutation.completedOperationId === submittedOperationId;
+  const completed = useOperationCompletion({
+    operationId: submittedOperationId,
+    completedOperationId: mutation.completedOperationId,
+    onComplete: onClose,
+  });
 
   const locked =
     mutation.isSaving ||
@@ -126,31 +129,7 @@ export default function SkillAssessmentEditor({
   }
 
   if (completed) {
-    return (
-      <div
-        role="status"
-        className="space-y-3 rounded-2xl border border-success/30 bg-success/5 p-5"
-      >
-        <p className="font-semibold text-success">
-          {correcting
-            ? "Assessment corrected successfully."
-            : "Assessment recorded successfully."}
-        </p>
-
-        <p className="text-sm text-muted">
-          Your proficiency and assessment history
-          will reflect the updated skill data.
-        </p>
-
-        <button
-          type="button"
-          className="button-secondary"
-          onClick={onClose}
-        >
-          Done
-        </button>
-      </div>
-    );
+    return null;
   }
 
   return (

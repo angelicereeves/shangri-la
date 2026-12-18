@@ -1,5 +1,7 @@
 "use client";
 
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useRef,
   useState,
@@ -63,6 +65,7 @@ export function useHabitHistoryMutations({
   onRefresh,
 }: UseHabitHistoryMutationsOptions) {
   const { user } = useAuth();
+  const { notify } = useToast();
 
   const userId = user?.uid ?? null;
 
@@ -199,7 +202,17 @@ export function useHabitHistoryMutations({
     nextNotice: HabitHistoryMutationNotice
   ) {
     setSelection(null);
-    setNotice(nextNotice);
+    if (nextNotice.type === "success") {
+      setNotice(null);
+
+      notify({
+        title: nextNotice.title,
+        description: nextNotice.message,
+        tone: "success",
+      });
+    } else {
+      setNotice(nextNotice);
+    }
 
     onRefresh();
   }

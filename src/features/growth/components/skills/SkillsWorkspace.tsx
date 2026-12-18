@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useMemo, useState } from "react";
 
 import {
@@ -482,28 +484,32 @@ export default function SkillsWorkspace() {
           <SkillStatistics statistics={statistics} />
 
           {lifecycleSkill && (
-            <SkillLifecycleEditor
-              key={lifecycleSkill.id}
-              original={lifecycleSkill}
-              canSubmit={
-                query.isReady &&
-                currentLifecycleSkill?.version ===
-                  lifecycleSkill.version
-              }
-              onClose={() => {
-                setLifecycleSkill(null);
-                mutation.clearError();
-              }}
-            />
+            <ScrollSection trigger={true}>
+              <SkillLifecycleEditor
+                key={lifecycleSkill.id}
+                original={lifecycleSkill}
+                canSubmit={
+                  query.isReady &&
+                  currentLifecycleSkill?.version ===
+                    lifecycleSkill.version
+                }
+                onClose={() => {
+                  setLifecycleSkill(null);
+                  mutation.clearError();
+                }}
+              />
+            </ScrollSection>
           )}
 
           {assessmentSkill && (
-            <SkillAssessmentWorkspace
-              key={assessmentSkill.id}
-              skill={assessmentSkill}
-              skillReady={query.isReady}
-              onClose={() => setAssessmentSkillId(null)}
-            />
+            <ScrollSection trigger={true}>
+              <SkillAssessmentWorkspace
+                key={assessmentSkill.id}
+                skill={assessmentSkill}
+                skillReady={query.isReady}
+                onClose={() => setAssessmentSkillId(null)}
+              />
+            </ScrollSection>
           )}
 
           {assessmentSkillId !== null &&
@@ -528,27 +534,29 @@ export default function SkillsWorkspace() {
             )}
 
           {editor && hierarchy && !completedEditor && (
-            <SkillEditor
-              key={original?.id ?? "new-skill"}
-              original={original}
-              hierarchy={hierarchy}
-              skills={query.data}
-              canSubmit={
-                query.isReady &&
-                associationsReady &&
-                editAvailability === "current"
-              }
-              validationError={
-                editAvailability === "changed"
-                  ? "This skill has changed. Reopen the editor before saving."
-                  : editAvailability === "unavailable"
-                    ? "This skill is no longer available for editing."
-                    : validationError
-              }
-              onClearValidation={() => setValidationError(null)}
-              onSubmit={submitEditor}
-              onClose={closeEditor}
-            />
+            <ScrollSection trigger={true}>
+              <SkillEditor
+                key={original?.id ?? "new-skill"}
+                original={original}
+                hierarchy={hierarchy}
+                skills={query.data}
+                canSubmit={
+                  query.isReady &&
+                  associationsReady &&
+                  editAvailability === "current"
+                }
+                validationError={
+                  editAvailability === "changed"
+                    ? "This skill has changed. Reopen the editor before saving."
+                    : editAvailability === "unavailable"
+                      ? "This skill is no longer available for editing."
+                      : validationError
+                }
+                onClearValidation={() => setValidationError(null)}
+                onSubmit={submitEditor}
+                onClose={closeEditor}
+              />
+            </ScrollSection>
           )}
 
           {query.isRefreshing && (

@@ -3,6 +3,7 @@
 import ConfirmationDialogHost from "@/components/shared/ConfirmationDialogHost";
 
 import { useState } from "react";
+import { useOperationCompletion } from "@/hooks/useOperationCompletion";
 
 import type {
   GrowthSkillAssessment,
@@ -45,9 +46,11 @@ export default function AssessmentLifecycleEditor({
   const [operationId, setOperationId] =
     useState<string | null>(null);
 
-  const completed =
-    operationId !== null &&
-    mutation.completedOperationId === operationId;
+  const completed = useOperationCompletion({
+    operationId: operationId,
+    completedOperationId: mutation.completedOperationId,
+    onComplete: onClose,
+  });
 
   const locked =
     mutation.isSaving ||
@@ -65,23 +68,7 @@ export default function AssessmentLifecycleEditor({
   });
 
   if (completed) {
-    return (
-      <div role="status" className="space-y-3 rounded-xl bg-success/10 p-4">
-        <p className="font-medium text-success">
-          {restoring
-            ? "Assessment restored."
-            : "Assessment voided."}
-        </p>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="button-secondary"
-        >
-          Done
-        </button>
-      </div>
-    );
+    return null;
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOperationCompletion } from "@/hooks/useOperationCompletion";
 
 import {
   Archive,
@@ -43,9 +44,11 @@ export default function SkillLifecycleEditor({
   const [error, setError] =
     useState<string | null>(null);
 
-  const completed =
-    operationId !== null &&
-    mutation.completedOperationId === operationId;
+  const completed = useOperationCompletion({
+    operationId: operationId,
+    completedOperationId: mutation.completedOperationId,
+    onComplete: onClose,
+  });
 
   const locked =
     mutation.isSaving ||
@@ -54,25 +57,7 @@ export default function SkillLifecycleEditor({
   const Icon = restoring ? RotateCcw : Archive;
 
   if (completed) {
-    return (
-      <div
-        role="status"
-        className="space-y-3 rounded-2xl border border-success/30 bg-success/5 p-5"
-      >
-        <p className="font-semibold text-success">
-          {original.title} has been{" "}
-          {restoring ? "restored" : "archived"}.
-        </p>
-
-        <button
-          type="button"
-          className="button-secondary"
-          onClick={onClose}
-        >
-          Done
-        </button>
-      </div>
-    );
+    return null;
   }
 
   return (

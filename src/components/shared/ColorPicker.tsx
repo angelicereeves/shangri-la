@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check } from "lucide-react";
 
 import {
@@ -70,6 +70,17 @@ export default function ColorPicker({
   const invalid =
     draft?.source === value &&
     !isHexColor(draft.text);
+
+  // Discard drafts belonging to a previous external value.
+  if (draft !== null && draft.source !== value) {
+    setDraft(null);
+  }
+
+  // Keep the parent validation state synchronized with
+  // the currently displayed input.
+  useEffect(() => {
+    onInvalidInputChange?.(invalid);
+  }, [invalid, onInvalidInputChange]);
 
   const previewColor =
     resolvedColor && isHexColor(resolvedColor)
