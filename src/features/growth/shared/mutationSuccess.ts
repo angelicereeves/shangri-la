@@ -3,6 +3,18 @@ import type {
 } from "@/types/growth/operations";
 
 const SUCCESS_MESSAGES: Readonly<Record<string, string>> = {
+  "path.createPath": "Development path created",
+  "path.updatePath": "Development path updated",
+  "path.setStatus": "Path status updated",
+  "path.archivePath": "Development path archived",
+  "path.restorePath": "Development path restored",
+  "path.createStep": "Development step added",
+  "path.updateStep": "Development step updated",
+  "path.setStepStatus": "Step status updated",
+  "path.archiveStep": "Development step archived",
+  "path.restoreStep": "Development step restored",
+  "path.reorderStep": "Development steps reordered",
+  "path.setStepDependencies": "Prerequisites updated",
   "practice.recordSession": "Practice session recorded",
   "practice.correctSession": "Practice session corrected",
   "practice.voidSession": "Practice session voided",
