@@ -47,11 +47,11 @@ export default function OrganizationStatistics({
           className="rounded-2xl border border-border bg-surface p-4 sm:p-5"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-muted">
+            <p className="min-w-0 text-sm font-medium wrap-anywhere text-muted">
               {label}
             </p>
 
-            <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
+            <div className="hidden rounded-xl bg-primary/10 p-2.5 text-primary min-[480px]:block">
               <Icon className="h-5 w-5" />
             </div>
           </div>

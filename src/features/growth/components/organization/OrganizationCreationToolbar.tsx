@@ -76,14 +76,14 @@ export default function OrganizationCreationToolbar({
             title={!available ? reason : undefined}
             className="group flex min-w-0 items-center gap-3 rounded-xl border border-border bg-surface p-3 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-40 sm:p-4"
           >
-            <span className="rounded-lg bg-primary/10 p-2 text-primary">
+            <span className="hidden rounded-lg bg-primary/10 p-2 text-primary min-[480px]:block">
               <Icon
                 className="h-5 w-5"
                 aria-hidden="true"
               />
             </span>
 
-            <span className="flex-1 text-sm font-medium">
+            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
               {label}
             </span>
 
