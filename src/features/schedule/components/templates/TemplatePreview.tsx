@@ -107,6 +107,7 @@ export default function TemplatePreview({
 
           <div className="flex items-start justify-between gap-3">
             <div
+              style={appearance.style}
               className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${appearance.background} ${appearance.foreground}`}
             >
               <Icon

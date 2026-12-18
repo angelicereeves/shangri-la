@@ -1,5 +1,7 @@
 "use client";
 
+import ColorPicker from "@/components/shared/ColorPicker";
+
 import { useState } from "react";
 import type { FormEvent } from "react";
 
@@ -196,6 +198,8 @@ export default function HabitCreateForm({
   const [customCategory, setCustomCategory] =
     useState(initialHabit?.customCategory ?? "");
 
+  const [invalidColor, setInvalidColor] = useState(false);
+
   const [color, setColor] =
     useState<CreateHabitInput["color"]>(
       initialHabit?.color ?? "emerald"
@@ -352,7 +356,7 @@ export default function HabitCreateForm({
   ) {
     event.preventDefault();
 
-    if (saving) {
+    if (saving || invalidColor) {
       return;
     }
 
@@ -583,38 +587,22 @@ export default function HabitCreateForm({
               </h3>
             </div>
 
-            <div className="space-y-3">
-              <p className="field-label">
-                Habit color
-              </p>
-
-              <div className="flex flex-wrap gap-3">
-                {colors.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-label={`${option.id} color`}
-                    aria-pressed={color === option.id}
-                    onClick={() => setColor(option.id)}
-                    style={{
-                      backgroundColor: option.hex,
-                    }}
-                    className={[
-                      "flex h-10 w-10 items-center justify-center",
-                      "rounded-full text-white transition-transform",
-                      "hover:scale-105 motion-reduce:transform-none",
-                      color === option.id
-                        ? "ring-2 ring-primary ring-offset-2"
-                        : "",
-                    ].join(" ")}
-                  >
-                    {color === option.id && (
-                      <Check className="h-5 w-5 drop-shadow-sm" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ColorPicker
+              label="Habit color"
+              value={color}
+              presets={colors.map((option) => ({
+                value: option.id,
+                color: option.hex,
+                label:
+                  option.id.charAt(0).toUpperCase() +
+                  option.id.slice(1),
+              }))}
+              disabled={saving}
+              onChange={(value) =>
+                setColor(value as CreateHabitInput["color"])
+              }
+              onInvalidInputChange={setInvalidColor}
+            />
 
             <label className="block space-y-2">
               <span className="field-label">
@@ -972,7 +960,7 @@ export default function HabitCreateForm({
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || invalidColor}
             className="flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 font-medium text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {saving ? (

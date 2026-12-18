@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useToast } from "@/components/shared/ToastProvider";
 
 import {
   usePathname,
@@ -40,6 +41,7 @@ export default function GuardedLink({
   ...props
 }: GuardedLinkProps) {
   const router = useRouter();
+  const { notify } = useToast();
 
   const pathname = usePathname();
 
@@ -93,10 +95,12 @@ export default function GuardedLink({
             });
           }
         }).catch(() => {
-          window.alert(
-            "Navigation could not be completed. " +
-              "Please try again."
-          );
+          notify({
+            title: "Navigation could not be completed",
+            description: "Please try again.",
+            tone: "error",
+            dedupeKey: "navigation-error",
+          });
         });
       }}
     />

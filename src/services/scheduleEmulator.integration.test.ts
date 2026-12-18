@@ -35,7 +35,7 @@ import { getScheduleEditingContext } from "./scheduleEditingContextService";
 import { createCustomDay, getScheduleOverride } from "./scheduleOverrideService";
 import { getScheduleRevisionSnapshot } from "./scheduleRevisionService";
 import {
-  createScheduleTemplate, duplicateScheduleTemplate, saveScheduleTemplateDraft,
+  createScheduleTemplate, duplicateScheduleTemplate, getScheduleTemplate, saveScheduleTemplateDraft,
 } from "./scheduleTemplateService";
 
 const emulator = vi.hoisted(() => ({
@@ -106,6 +106,222 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
       recurrence: { type: "daily", startDate: priorDate },
       enabled: true,
       priority: 10,
+    });
+  }, 30_000);
+
+
+  const growthTemplateInput = {
+    name: "Growth compatibility",
+    type: "custom" as const,
+    color: "emerald" as const,
+    icon: "calendar" as const,
+    activities: [activity],
+    archived: false,
+  };
+
+  function growthLink(
+    feature: "growth" | "professional-growth" | "personal-growth"
+  ) {
+    return {
+      feature,
+      autoComplete: false,
+    };
+  }
+
+  it("creates and retrieves a template with a canonical Growth link", async () => {
+    const link = growthLink("growth");
+
+    const template = await createScheduleTemplate(uid, {
+      ...growthTemplateInput,
+      activities: [{ ...activity, link }],
+    });
+
+    expect(template.activities[0].link).toEqual(link);
+
+    const stored = await getScheduleTemplate(uid, template.id);
+
+    expect(stored?.activities[0].link).toEqual(link);
+
+    const raw = await getDocFromServer(
+      doc(db, "users", uid, "scheduleTemplates", template.id)
+    );
+
+    expect(raw.data()?.activities[0].link).toEqual(link);
+  }, 30_000);
+
+  it.each([
+    "professional-growth",
+    "personal-growth",
+  ] as const)(
+    "preserves historical %s links during template editing",
+    async (feature) => {
+      const template = await createScheduleTemplate(
+        uid,
+        growthTemplateInput
+      );
+
+      const link = growthLink(feature);
+
+      const historical = {
+        ...activity,
+        link,
+      };
+
+      const target = doc(
+        db,
+        "users",
+        uid,
+        "scheduleTemplates",
+        template.id
+      );
+
+      await adminDb.doc(target.path).update({
+        activities: [historical],
+      });
+
+      const loaded = await getScheduleTemplate(uid, template.id);
+
+      expect(loaded?.activities[0].link).toEqual(link);
+
+      const edited = {
+        ...historical,
+        title: "Edited historical Growth activity",
+      };
+
+      const saved = await saveScheduleTemplateDraft(
+        uid,
+        template.id,
+        {
+          ...growthTemplateInput,
+          activities: [edited],
+        },
+        template.version
+      );
+
+      expect(saved.activities[0].title).toBe(edited.title);
+      expect(saved.activities[0].link).toEqual(link);
+
+      const raw = await getDocFromServer(target);
+
+      expect(raw.data()?.activities[0].link).toEqual(link);
+    },
+    30_000
+  );
+
+  it.each([
+    "growth",
+    "professional-growth",
+    "personal-growth",
+  ] as const)(
+    "initializes and persists a daily record with a %s link",
+    async (feature) => {
+      const link = growthLink(feature);
+      const schedule = (await context()).currentSchedule;
+
+      const templateId = schedule.templateId;
+
+      if (!templateId) {
+        throw new Error("Expected an assigned template.");
+      }
+
+      await adminDb
+        .doc(`users/${uid}/scheduleTemplates/${templateId}`)
+        .update({
+          activities: [{ ...activity, link }],
+        });
+
+      const record = await initialize();
+
+      expect(record.activities[0].activity.link).toEqual(link);
+
+      const stored = await getDailyRecord(uid, today);
+
+      expect(stored?.activities[0].activity.link).toEqual(link);
+
+      const raw = await getDocFromServer(
+        dailyRecordDocument(uid, today)
+      );
+
+      expect(raw.data()?.activities[0].activity.link).toEqual(link);
+    },
+    30_000
+  );
+
+  it("preserves canonical Growth links when duplicating a template", async () => {
+    const link = growthLink("growth");
+
+    const template = await createScheduleTemplate(uid, {
+      ...growthTemplateInput,
+      activities: [{ ...activity, link }],
+    });
+
+    const duplicate = await duplicateScheduleTemplate(
+      uid,
+      template.id
+    );
+
+    expect(duplicate.id).not.toBe(template.id);
+
+    expect(duplicate.activities[0].id)
+      .not.toBe(template.activities[0].id);
+
+    expect(duplicate.activities[0].link).toEqual(link);
+
+    expect(
+      (await getScheduleTemplate(uid, duplicate.id))
+        ?.activities[0].link
+    ).toEqual(link);
+  }, 30_000);
+
+  it("rejects unknown feature identifiers through the template service", async () => {
+    const invalidLink = {
+      feature: "unknown-growth-feature",
+      autoComplete: false,
+    } as unknown as ReturnType<typeof growthLink>;
+
+    await expect(
+      createScheduleTemplate(uid, {
+        ...growthTemplateInput,
+        activities: [{ ...activity, link: invalidLink }],
+      })
+    ).rejects.toThrow();
+  }, 30_000);
+
+  it("rejects unknown feature identifiers through the server approval endpoint", async () => {
+    const api = process.env.SCHEDULE_TEST_API_URL;
+
+    if (!api || !user) {
+      throw new Error("Isolated API and authenticated user required.");
+    }
+
+    const response = await fetch(
+      new URL("/api/schedule/library-validation", api),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${await user.getIdToken()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          collection: "scheduleTemplates",
+          id: "invalid-growth-template",
+          lists: {
+            activities: [{
+              ...activity,
+              link: {
+                feature: "unknown-growth-feature",
+                autoComplete: false,
+              },
+            }],
+          },
+        }),
+      }
+    );
+
+    expect(response.status).toBe(400);
+
+    expect(await response.json()).toEqual({
+      message: "Invalid Schedule activity data.",
     });
   }, 30_000);
 

@@ -323,3 +323,99 @@ describe("Invalid preference updates", () => {
     ).rejects.toThrow("Permission denied");
   });
 });
+
+describe("Canonical Growth preference persistence", () => {
+  it.each([true, false])(
+    "updates Growth independently to %s",
+    async (enabled) => {
+      await setFeatureEnabled(uid, "growth", enabled);
+
+      expectWrite({
+        "features.growth": enabled,
+      });
+    }
+  );
+
+  it("patches Growth without replacing the feature map", async () => {
+    await patchFeaturePreferences(uid, {
+      growth: false,
+    });
+
+    expectWrite({
+      "features.growth": false,
+    });
+  });
+
+  it("updates Growth alongside unrelated features atomically", async () => {
+    await patchFeaturePreferences(uid, {
+      growth: true,
+      habits: false,
+      goals: true,
+    });
+
+    expectWrite({
+      "features.growth": true,
+      "features.habits": false,
+      "features.goals": true,
+    });
+  });
+
+  it.each([
+    "professional-growth",
+    "personal-growth",
+    "library",
+  ])("rejects retired feature toggle %s", async (feature) => {
+    await expect(
+      setFeatureEnabled(
+        uid,
+        feature as Parameters<typeof setFeatureEnabled>[1],
+        true
+      )
+    ).rejects.toThrow();
+
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "professional-growth",
+    "personal-growth",
+    "library",
+  ])("rejects retired feature patch %s", async (feature) => {
+    await expect(
+      patchFeaturePreferences(uid, {
+        [feature]: true,
+      })
+    ).rejects.toThrow();
+
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it("preserves independent concurrent Growth and Habit updates", async () => {
+    await Promise.all([
+      patchFeaturePreferences(uid, {
+        growth: false,
+      }),
+      patchFeaturePreferences(uid, {
+        habits: true,
+      }),
+    ]);
+
+    expect(mocks.updateDoc).toHaveBeenCalledTimes(2);
+
+    expect(mocks.updateDoc).toHaveBeenCalledWith(
+      documentReference,
+      {
+        "features.growth": false,
+        updatedAt: timestamp,
+      }
+    );
+
+    expect(mocks.updateDoc).toHaveBeenCalledWith(
+      documentReference,
+      {
+        "features.habits": true,
+        updatedAt: timestamp,
+      }
+    );
+  });
+});

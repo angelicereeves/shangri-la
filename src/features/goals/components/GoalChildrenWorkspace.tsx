@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 
 import {
@@ -467,29 +469,33 @@ export default function GoalChildrenWorkspace({
       )}
 
       {weighting && supportsWeighting && (
-        <GoalMilestoneWeightingEditor
-          key={weighting.goal.id + ":" + weighting.goal.version}
-          goal={weighting.goal}
-          currentGoal={goal}
-          milestones={weighting.milestones}
-          saving={workspace.isSaving}
-          canSave={canEditWeighting}
-          error={workspace.mutationError}
-          onCancel={closeWeighting}
-          onSave={saveWeighting}
-        />
+        <ScrollSection trigger={true}>
+          <GoalMilestoneWeightingEditor
+            key={weighting.goal.id + ":" + weighting.goal.version}
+            goal={weighting.goal}
+            currentGoal={goal}
+            milestones={weighting.milestones}
+            saving={workspace.isSaving}
+            canSave={canEditWeighting}
+            error={workspace.mutationError}
+            onCancel={closeWeighting}
+            onSave={saveWeighting}
+          />
+        </ScrollSection>
       )}
 
       {editor && (
-        <GoalChildEditor
-          key={`${editor.editor.kind}:${editor.editor.entity?.id ?? "new"}`}
-          editor={editor.editor}
-          milestones={workspace.milestones}
-          saving={workspace.isSaving}
-          error={workspace.mutationError}
-          onCancel={closeEditor}
-          onSubmit={handleSave}
-        />
+        <ScrollSection trigger={true}>
+          <GoalChildEditor
+            key={`${editor.editor.kind}:${editor.editor.entity?.id ?? "new"}`}
+            editor={editor.editor}
+            milestones={workspace.milestones}
+            saving={workspace.isSaving}
+            error={workspace.mutationError}
+            onCancel={closeEditor}
+            onSubmit={handleSave}
+          />
+        </ScrollSection>
       )}
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-primary/15 p-4">

@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 
 import {
@@ -224,19 +226,21 @@ function WritingCollection({
       )}
 
       {editor && (
-        <GoalPersonalWritingEditor
-          key={editor.type === "edit" ? editor.entry.id : "create"}
-          kind={kind}
-          entry={editor.type === "edit" ? editor.entry : undefined}
-          today={today}
-          userId={goal.userId}
-          goalId={goal.id}
-          saving={busy}
-          canSubmit={canManage}
-          error={workspace.mutationError}
-          onCancel={closeEditor}
-          onSubmit={handleSubmit}
-        />
+        <ScrollSection trigger={true}>
+          <GoalPersonalWritingEditor
+            key={editor.type === "edit" ? editor.entry.id : "create"}
+            kind={kind}
+            entry={editor.type === "edit" ? editor.entry : undefined}
+            today={today}
+            userId={goal.userId}
+            goalId={goal.id}
+            saving={busy}
+            canSubmit={canManage}
+            error={workspace.mutationError}
+            onCancel={closeEditor}
+            onSubmit={handleSubmit}
+          />
+        </ScrollSection>
       )}
 
       {archiveTarget && (

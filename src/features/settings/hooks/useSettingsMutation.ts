@@ -1,5 +1,7 @@
 "use client";
 
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useRef,
   useState,
@@ -19,6 +21,7 @@ interface MutationOptions {
 }
 
 export function useSettingsMutation() {
+  const { notify } = useToast();
   const { user } = useAuth();
 
   const activeOperation = useRef(false);
@@ -70,10 +73,12 @@ export function useSettingsMutation() {
         return false;
       }
 
-      setSuccess(
-        options.successMessage ??
-          "Your changes have been saved."
-      );
+      notify({
+        title:
+          options.successMessage ??
+          "Your changes have been saved.",
+        tone: "success",
+      });
 
       return true;
     } catch (cause) {

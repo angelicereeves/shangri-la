@@ -12,7 +12,7 @@ import {
   HABIT_LIMITS,
 } from "@/config/habits";
 
-import { scheduleColors } from "@/config/scheduleColors";
+import { isScheduleColor } from "@/lib/validation/scheduleColor";
 import { scheduleIcons } from "@/config/scheduleIcons";
 
 import type {
@@ -218,12 +218,7 @@ export const habitWeekdaySchema = z.enum(
 ========================================================= */
 
 export const habitColorSchema = z.custom<ScheduleColorId>(
-  (value) =>
-    typeof value === "string" &&
-    Object.prototype.hasOwnProperty.call(
-      scheduleColors,
-      value
-    ),
+  isScheduleColor,
   "Invalid habit color."
 );
 

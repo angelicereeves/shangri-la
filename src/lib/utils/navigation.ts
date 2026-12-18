@@ -235,16 +235,8 @@ export function getMobileNavigation(
 
   const growthPaths: string[] = [];
 
-  if (preferences["professional-growth"]) {
-    growthPaths.push(
-      ROUTES.GROWTH.PROFESSIONAL
-    );
-  }
-
-  if (preferences["personal-growth"]) {
-    growthPaths.push(
-      ROUTES.GROWTH.PERSONAL
-    );
+  if (preferences.growth) {
+    growthPaths.push(ROUTES.GROWTH.ROOT);
   }
 
   if (preferences.habits) {
@@ -256,24 +248,26 @@ export function getMobileNavigation(
   }
 
   if (growthPaths.length > 0) {
+    const label = preferences.growth
+      ? "Growth"
+      : preferences.habits && preferences.goals
+        ? "Development"
+        : preferences.habits
+          ? "Habits"
+          : "Goals";
+
     items.push({
       id: "growth",
 
-      label: "Growth",
+      label,
 
       icon: mobileNavigationIcons.growth,
 
-      href:
-        growthPaths.length === 1
-          ? growthPaths[0]
-          : ROUTES.GROWTH.ROOT,
+      href: growthPaths[0],
 
       action: "navigate",
 
-      activePaths: [
-        ROUTES.GROWTH.ROOT,
-        ...growthPaths,
-      ],
+      activePaths: [...growthPaths],
     });
   }
 

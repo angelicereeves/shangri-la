@@ -40,6 +40,32 @@ it("reports incomplete or empty edits, normalizes valid hex, and follows externa
     await render(null);
     expect(input().value).toBe("");
     expect(invalid).toHaveBeenLastCalledWith(false);
+
+    // Returning to a previous color must not resurrect
+    // an invalid draft associated with that color.
+    await render("#A1B2C3");
+    expect(input().value.toUpperCase()).toBe("#A1B2C3");
+    expect(input().getAttribute("aria-invalid")).toBe("false");
+    expect(invalid).toHaveBeenLastCalledWith(false);
+
+    // Explicitly resetting an already-monochrome picker
+    // must also clear an incomplete custom color.
+    await render(null);
+    await type("#12");
+    expect(invalid).toHaveBeenLastCalledWith(true);
+
+    const monochrome = [...container.querySelectorAll("button")]
+      .find((button) =>
+        button.textContent?.includes("Original monochrome")
+      );
+
+    expect(monochrome).toBeDefined();
+
+    await act(async () => monochrome!.click());
+
+    expect(input().value).toBe("");
+    expect(input().getAttribute("aria-invalid")).toBe("false");
+    expect(invalid).toHaveBeenLastCalledWith(false);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

@@ -37,11 +37,17 @@ import {
 
 const PROJECT_ID = "demo-shangri-la";
 
-const AUTH_URL = "http://127.0.0.1:9099";
+const AUTH_PORT = Number(process.env.JOURNAL_TEST_AUTH_PORT);
+const AUTH_URL = `http://127.0.0.1:${AUTH_PORT}`;
 
 const FIRESTORE_HOST = "127.0.0.1";
 
-const FIRESTORE_PORT = 8085;
+const FIRESTORE_PORT = Number(process.env.JOURNAL_TEST_FIRESTORE_PORT);
+for (const port of [AUTH_PORT, FIRESTORE_PORT]) {
+  assert(Number.isInteger(port) && port > 0 && port <= 65535 &&
+    ![8085, 9099].includes(port), "Specify isolated Journal emulator ports.");
+}
+assert.notEqual(AUTH_PORT, FIRESTORE_PORT);
 
 const runId = randomUUID();
 

@@ -1,3 +1,8 @@
+import type { CSSProperties } from "react";
+
+import { isHexColor } from "@/lib/appearance/accentColor";
+import { createItemColorPalette } from "@/lib/appearance/itemColor";
+
 import {
   Activity,
   AlarmClock,
@@ -38,6 +43,7 @@ import type { LucideIcon } from "lucide-react";
 import type {
   ScheduleCategoryId,
   ScheduleColorId,
+  SchedulePresetColorId,
   ScheduleIconId,
   ScheduleTimingMode,
 } from "@/types/schedule";
@@ -64,6 +70,8 @@ export interface ActivityColorAppearance {
   border: string;
 
   swatch: string;
+
+  style?: CSSProperties;
 }
 
 export interface ActivityCategoryAppearance {
@@ -258,7 +266,7 @@ export const ACTIVITY_ICONS: Record<
 ========================================================= */
 
 export const ACTIVITY_COLORS: Record<
-  ScheduleColorId,
+  SchedulePresetColorId,
   ActivityColorAppearance
 > = {
   emerald: {
@@ -573,10 +581,37 @@ export function getActivityIcon(
 export function getActivityColorAppearance(
   colorId: ScheduleColorId
 ): ActivityColorAppearance {
-  return (
-    ACTIVITY_COLORS[colorId] ??
-    ACTIVITY_COLORS.slate
-  );
+  if (isHexColor(colorId)) {
+    const light = createItemColorPalette(colorId, "light");
+    const dark = createItemColorPalette(colorId, "dark");
+
+    return {
+      label: `Custom color · ${colorId.toUpperCase()}`,
+      hex: colorId,
+      background:
+        "bg-[var(--activity-bg-light)] [[data-mode=dark]_&]:bg-[var(--activity-bg-dark)]",
+      foreground:
+        "text-[color:var(--activity-fg-light)] [[data-mode=dark]_&]:text-[color:var(--activity-fg-dark)]",
+      border:
+        "border-l-[color:var(--activity-color)]",
+      swatch:
+        "bg-[var(--activity-color)]",
+      style: {
+        "--activity-color": colorId,
+        "--activity-bg-light": light.background,
+        "--activity-bg-dark": dark.background,
+        "--activity-fg-light": light.foreground,
+        "--activity-fg-dark": dark.foreground,
+      } as CSSProperties,
+    };
+  }
+
+  return Object.prototype.hasOwnProperty.call(
+    ACTIVITY_COLORS,
+    colorId
+  )
+    ? ACTIVITY_COLORS[colorId as SchedulePresetColorId]
+    : ACTIVITY_COLORS.slate;
 }
 
 export function getActivityCategoryAppearance(

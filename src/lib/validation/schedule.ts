@@ -1,10 +1,11 @@
+import { isScheduleColor } from "@/lib/validation/scheduleColor";
+import type { ScheduleColorId } from "@/types/schedule";
 import { z } from "zod";
 
-import { FEATURE_IDS } from "@/types/features";
+import { SCHEDULE_LINKED_FEATURE_IDS } from "@/types/features";
 
 import {
   SCHEDULE_CATEGORY_IDS,
-  SCHEDULE_COLOR_IDS,
   SCHEDULE_ICON_IDS,
   SCHEDULE_TEMPLATE_TYPES,
   SCHEDULE_VIEW_IDS,
@@ -88,9 +89,11 @@ export const scheduleCategorySchema = z.enum(
   SCHEDULE_CATEGORY_IDS
 );
 
-export const scheduleColorSchema = z.enum(
-  SCHEDULE_COLOR_IDS
-);
+export const scheduleColorSchema =
+  z.custom<ScheduleColorId>(
+    isScheduleColor,
+    "Invalid schedule color."
+  );
 
 export const scheduleIconSchema = z.enum(
   SCHEDULE_ICON_IDS
@@ -271,10 +274,7 @@ export const scheduleActivityTimingSchema = z
 
 export const scheduleActivityLinkSchema = z
   .object({
-    feature: z.enum([
-      ...FEATURE_IDS,
-      "library",
-    ]),
+    feature: z.enum(SCHEDULE_LINKED_FEATURE_IDS),
 
     entityType: z
       .string()

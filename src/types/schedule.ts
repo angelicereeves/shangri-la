@@ -10,7 +10,10 @@ import type {
   BaseEntity,
 } from "./common";
 
-import type { FeatureId } from "./features";
+import {
+  SCHEDULE_LINKED_FEATURE_IDS,
+  type FeatureId,
+} from "./features";
 
 import type {
   RemovedDailyActivityRecord,
@@ -69,8 +72,12 @@ export const SCHEDULE_COLOR_IDS = [
   "slate",
 ] as const;
 
-export type ScheduleColorId =
+export type SchedulePresetColorId =
   (typeof SCHEDULE_COLOR_IDS)[number];
+
+export type ScheduleColorId =
+  | SchedulePresetColorId
+  | `#${string}`;
 
 /* =========================================================
    Activity icons
@@ -162,8 +169,7 @@ export interface ScheduleActivityTiming {
  * schedule links for historical compatibility.
  */
 export type ScheduleLinkedFeatureId =
-  | FeatureId
-  | "library";
+  (typeof SCHEDULE_LINKED_FEATURE_IDS)[number];
 
 export interface ScheduleActivityLink {
   feature: ScheduleLinkedFeatureId;

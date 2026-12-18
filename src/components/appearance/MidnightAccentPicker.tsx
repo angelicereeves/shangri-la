@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import ColorPicker from "@/components/shared/ColorPicker";
 import { Check, Palette, RotateCcw } from "lucide-react";
 
 import {
@@ -25,22 +26,7 @@ export function MidnightAccentPicker({
   onInvalidInputChange,
   disabled = false,
 }: MidnightAccentPickerProps) {
-  const inputId = useId();
-  const errorId = useId();
-
-  const [draft, setDraft] = useState<{ value: HexColor | null; text: string } | null>(null);
-  const customInput = draft?.value === value ? draft.text : null;
-
-  const inputValue = customInput ?? value ?? "";
-
-  const normalizedInput = normalizeAccentColor(inputValue);
-
-  const invalidInput =
-    customInput !== null && normalizedInput === null;
-
-  useEffect(() => {
-    onInvalidInputChange(invalidInput);
-  }, [invalidInput, onInvalidInputChange]);
+  const [resetVersion, setResetVersion] = useState(0);
 
   const selectedPreset = MIDNIGHT_ACCENT_PRESETS.find(
     (preset) => preset.color === value
@@ -59,7 +45,10 @@ export function MidnightAccentPicker({
   );
 
   function selectColor(color: HexColor | null) {
-    setDraft(null);
+    if (color === null) {
+      setResetVersion((current) => current + 1);
+    }
+
     onInvalidInputChange(false);
     onChange(color);
   }
@@ -121,128 +110,32 @@ export function MidnightAccentPicker({
         )}
       </button>
 
-      <div>
-        <h4 className="mb-3 text-sm font-semibold text-foreground">
-          Accent presets
-        </h4>
+      <ColorPicker
+        key={resetVersion}
+        label="Accent presets"
+        value={value ?? ""}
+        presets={MIDNIGHT_ACCENT_PRESETS.map((preset) => ({
+          value: preset.color,
+          color: preset.color,
+          label: preset.name,
+        }))}
+        disabled={disabled}
+        allowCustom
+        fallbackColor="#71717A"
+        onInvalidInputChange={onInvalidInputChange}
+        onChange={(next) => {
+          const color = normalizeAccentColor(next);
 
-        <div className="grid grid-cols-2 gap-3 min-[400px]:grid-cols-3 sm:grid-cols-4">
-          {MIDNIGHT_ACCENT_PRESETS.map((preset) => {
-            const selected = value === preset.color;
+          if (color) {
+            selectColor(color);
+          }
+        }}
+      />
 
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={disabled}
-                aria-pressed={selected}
-                aria-label={`${preset.name} accent`}
-                onClick={() => selectColor(preset.color)}
-                className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border p-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50 ${
-                  selected
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-surface-secondary"
-                }`}
-              >
-                <span
-                  className="relative flex h-10 w-10 items-center justify-center rounded-full border border-black/10"
-                  style={{ backgroundColor: preset.color }}
-                  aria-hidden="true"
-                >
-                  {selected && (
-                    <span className="rounded-full bg-black p-1 text-white">
-                      <Check className="h-3 w-3" />
-                    </span>
-                  )}
-                </span>
-
-                <span className="text-center text-xs font-medium text-foreground">
-                  {preset.name}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        <h4 className="text-sm font-semibold text-foreground">
-          Custom color
-        </h4>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="shrink-0">
-            <label
-              htmlFor={`${inputId}-picker`}
-              className="mb-2 block text-xs font-medium text-muted"
-            >
-              Color picker
-            </label>
-
-            <input
-              id={`${inputId}-picker`}
-              type="color"
-              value={value ?? "#71717A"}
-              disabled={disabled}
-              onChange={(event) => {
-                const color = normalizeAccentColor(
-                  event.target.value
-                );
-
-                if (color) {
-                  selectColor(color);
-                }
-              }}
-              className="h-11 w-16 cursor-pointer rounded-lg border border-border bg-surface-secondary p-1 disabled:cursor-not-allowed"
-            />
-          </div>
-
-          <div className="min-w-32 flex-1">
-            <label
-              htmlFor={inputId}
-              className="mb-2 block text-xs font-medium text-muted"
-            >
-              Hexadecimal color
-            </label>
-
-            <input
-              id={inputId}
-              type="text"
-              value={inputValue}
-              placeholder="#10B981"
-              maxLength={32}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={disabled}
-              aria-invalid={invalidInput}
-              aria-describedby={invalidInput ? errorId : undefined}
-              onChange={(event) => {
-                const next = event.target.value.toUpperCase();
-
-                const color = normalizeAccentColor(next);
-                if (color) {
-                  selectColor(color);
-                } else {
-                  setDraft({ text: next, value });
-                  onInvalidInputChange(true);
-                }
-              }}
-              className="h-11 w-full rounded-lg border border-border bg-surface-secondary px-3 font-mono text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-            />
-          </div>
-        </div>
-
-        {invalidInput && (
-          <p id={errorId} className="text-xs text-muted" role="status">
-            Enter a valid six-digit hexadecimal color, such as #10B981.
-          </p>
-        )}
-
-        <p className="text-xs leading-relaxed text-muted">
-          Your selected color is automatically adjusted for light
-          and dark appearance to improve readability.
-        </p>
-      </div>
+      <p className="text-xs leading-relaxed text-muted">
+        Your selected color is automatically adjusted for light
+        and dark appearance to improve readability.
+      </p>
 
       <div className="space-y-4 rounded-xl border border-border bg-surface-secondary p-4"
         data-theme="midnight" data-mode={mode}>

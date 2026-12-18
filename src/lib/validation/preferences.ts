@@ -15,6 +15,10 @@ import type { ThemeId } from "@/config/themes";
 
 import { FEATURE_IDS } from "@/types/features";
 
+import {
+  normalizeFeaturePreferences,
+} from "@/lib/preferences/normalizeFeaturePreferences";
+
 /* =========================================================
    Shared validation schemas
 ========================================================= */
@@ -180,49 +184,11 @@ export const privacyPreferencesSchema = z.object({
 ========================================================= */
 
 /**
- * Accept the retired Library preference in existing documents.
- * Once Library is removed from the active feature registry,
- * omit its obsolete preference from normalized application data.
+ * Normalize historical feature identifiers before
+ * validating the complete canonical preference map.
  */
 export const featurePreferencesSchema = z.preprocess(
-  (value) => {
-    if (
-      typeof value !== "object" ||
-      value === null ||
-      Array.isArray(value)
-    ) {
-      return value;
-    }
-
-    const features = value as Record<string, unknown>;
-
-    if (
-      !Object.prototype.hasOwnProperty.call(
-        features,
-        "library"
-      )
-    ) {
-      return value;
-    }
-
-    if (typeof features.library !== "boolean") {
-      return value;
-    }
-
-    if (
-      FEATURE_IDS.some(
-        (feature) => String(feature) === "library"
-      )
-    ) {
-      return value;
-    }
-
-    const normalized = { ...features };
-
-    delete normalized.library;
-
-    return normalized;
-  },
+  normalizeFeaturePreferences,
   z.record(
     z.enum(FEATURE_IDS),
     z.boolean()

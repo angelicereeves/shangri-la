@@ -1,5 +1,7 @@
 "use client";
 
+import { useToast } from "@/components/shared/ToastProvider";
+
 import { useId, useState } from "react";
 
 import {
@@ -88,8 +90,7 @@ function DailyScheduleNotesForm({
   const [error, setError] =
     useState<string | null>(null);
 
-  const [successMessage, setSuccessMessage] =
-    useState<string | null>(null);
+  const { notify } = useToast();
 
   const notesId = useId();
 
@@ -168,7 +169,6 @@ function DailyScheduleNotesForm({
 
     setError(null);
 
-    setSuccessMessage(null);
   }
 
   /* -------------------------------------------------------
@@ -189,7 +189,6 @@ function DailyScheduleNotesForm({
 
     setError(null);
 
-    setSuccessMessage(null);
   }
 
   /* -------------------------------------------------------
@@ -205,7 +204,6 @@ function DailyScheduleNotesForm({
 
     setError(null);
 
-    setSuccessMessage(null);
   }
 
   /* -------------------------------------------------------
@@ -224,7 +222,6 @@ function DailyScheduleNotesForm({
 
     setError(null);
 
-    setSuccessMessage(null);
 
     try {
       const updatedRecord =
@@ -245,9 +242,10 @@ function DailyScheduleNotesForm({
 
       setBaselineNotes(savedNotes);
 
-      setSuccessMessage(
-        "Your daily notes have been saved."
-      );
+      notify({
+        title: "Your daily notes have been saved.",
+        tone: "success",
+      });
     } catch {
       setError(
         "Unable to save your daily notes. Your draft is still available to retry."
@@ -573,24 +571,6 @@ function DailyScheduleNotesForm({
           </div>
         )}
 
-        {/* Success feedback */}
-
-        {successMessage &&
-          !hasChangesToSave &&
-          !hasExternalChanges && (
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-xl border border-success/20 bg-success/5 p-3 text-sm text-success"
-            >
-              <CheckCircle2
-                size={17}
-                className="shrink-0"
-                aria-hidden="true"
-              />
-
-              {successMessage}
-            </div>
-          )}
       </div>
 
       {/* Accessible mutation announcement */}

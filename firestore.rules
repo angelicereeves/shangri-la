@@ -109,6 +109,9 @@ service cloud.firestore {
         && data.sleepGoalMinutes <= 1440;
     }
 
+    // Accept canonical and historical feature preference maps.
+    // Historical identifiers remain readable without requiring
+    // an eager migration of existing user documents.
     function validFeatures(data) {
       return data is map
 
@@ -116,8 +119,6 @@ service cloud.firestore {
           'schedule',
           'physical-wellness',
           'mental-wellness',
-          'professional-growth',
-          'personal-growth',
           'habits',
           'goals',
           'journal',
@@ -136,6 +137,7 @@ service cloud.firestore {
           'schedule',
           'physical-wellness',
           'mental-wellness',
+          'growth',
           'professional-growth',
           'personal-growth',
           'habits',
@@ -156,8 +158,16 @@ service cloud.firestore {
         && data.schedule is bool
         && data['physical-wellness'] is bool
         && data['mental-wellness'] is bool
-        && data['professional-growth'] is bool
-        && data['personal-growth'] is bool
+
+        && (!('growth' in data)
+          || data.growth is bool)
+
+        && (!('professional-growth' in data)
+          || data['professional-growth'] is bool)
+
+        && (!('personal-growth' in data)
+          || data['personal-growth'] is bool)
+
         && data.habits is bool
         && data.goals is bool
         && data.journal is bool
@@ -171,6 +181,52 @@ service cloud.firestore {
         && data['job-search'] is bool
         && data.projects is bool
         && data.learning is bool;
+    }
+
+    // Requires prior validation through validFeatures().
+    // New documents must use the canonical feature contract.
+    function canonicalFeatures(data) {
+      return 'growth' in data
+        && !data.keys().hasAny([
+          'professional-growth',
+          'personal-growth',
+          'library'
+        ]);
+    }
+
+    // Historical identifiers may remain unchanged.
+    // Once canonical Growth exists, historical identifiers
+    // may also be removed, but never added or modified.
+    function validHistoricalFeatureTransition(previous, next, key) {
+      return (
+        !(key in next)
+        && (!(key in previous) || 'growth' in next)
+      )
+      || (
+        key in previous
+        && key in next
+        && previous[key] == next[key]
+      );
+    }
+
+    // Requires prior validation of next through validFeatures().
+    // Permit lazy migration without allowing canonical
+    // preferences to regress into historical representations.
+    function validFeatureTransition(previous, next) {
+      return (!('growth' in previous) || 'growth' in next)
+        && validHistoricalFeatureTransition(
+          previous, next, 'professional-growth'
+        )
+        && validHistoricalFeatureTransition(
+          previous, next, 'personal-growth'
+        )
+        && (
+          !('library' in next)
+          || (
+            'library' in previous
+            && next.library == previous.library
+          )
+        );
     }
 
     function validIntentions(values) {
@@ -695,7 +751,7 @@ service cloud.firestore {
           && validPreferences(request.resource.data)
           && validNotifications(request.resource.data.notifications)
           && validPrivacy(request.resource.data.privacy)
-          && !('library' in request.resource.data.features);
+          && canonicalFeatures(request.resource.data.features);
 
         allow update: if isOwner(userId)
           && preferenceId == 'general'
@@ -704,8 +760,10 @@ service cloud.firestore {
             || validNotifications(request.resource.data.notifications))
           && (request.resource.data.privacy == resource.data.privacy
             || validPrivacy(request.resource.data.privacy))
-          && (!('library' in request.resource.data.features)
-            || request.resource.data.features.library == resource.data.features.get('library', null));
+          && validFeatureTransition(
+            resource.data.features,
+            request.resource.data.features
+          );
 
         allow delete: if false;
       }
@@ -735,7 +793,10 @@ service cloud.firestore {
           && !('completedAt'
             in request.resource.data)
           && request.resource.data.currentStep == 'welcome'
-          && request.resource.data.completedSteps.size() == 0;
+          && request.resource.data.completedSteps.size() == 0
+          && canonicalFeatures(
+            request.resource.data.data.features
+          );
 
         allow update: if isOwner(userId)
 
@@ -746,6 +807,11 @@ service cloud.firestore {
           )
 
           && !('completedAt' in resource.data)
+
+          && validFeatureTransition(
+            resource.data.data.features,
+            request.resource.data.data.features
+          )
 
           && request.resource.data.version
             == resource.data.version
@@ -1019,7 +1085,8 @@ service cloud.firestore {
           'custom'
         ]
 
-        && data.color in [
+        && (
+          data.color in [
           'emerald',
           'teal',
           'cyan',
@@ -1038,6 +1105,12 @@ service cloud.firestore {
           'green',
           'slate'
         ]
+          || (
+            data.color is string
+            && data.color.size() == 7
+            && data.color.matches('^#[0-9a-fA-F]{6}$')
+          )
+        )
 
         && data.icon in [
           'activity',
@@ -2280,13 +2353,18 @@ service cloud.firestore {
     }
 
     function habitValidColor(value) {
-      return value in [
+      return (value in [
         'emerald', 'teal', 'cyan', 'sky',
         'blue', 'indigo', 'violet', 'purple',
         'fuchsia', 'pink', 'rose', 'red',
         'amber', 'yellow', 'lime', 'green',
         'slate'
-      ];
+      ])
+        || (
+          value is string
+          && value.size() == 7
+          && value.matches('^#[0-9a-fA-F]{6}$')
+        );
     }
 
     function habitValidIcon(value) {
@@ -2841,8 +2919,157 @@ service cloud.firestore {
     }
 
     // ========================================
+    // GROWTH ORGANIZATION PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve organization records.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthDomains/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCategories/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthTags/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH SKILLS PERMISSIONS
+    // ========================================
+
+    match /users/{uid}/growthSkills/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthSkillAssessments/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH LEARNING PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve learning records and progress history.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthLearningItems/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthLearningUnits/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthLearningProgressEvents/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH PRACTICE PERMISSIONS
+    // ========================================
+
+    // Practice sessions are readable by their owner.
+    // Session corrections and lifecycle changes are server-managed.
+
+    match /users/{uid}/growthPracticeSessions/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Only the current timer may be retrieved by its owner.
+    // Timer collection queries and all client writes are prohibited.
+
+    match /users/{uid}/growthPracticeTimers/{id} {
+      allow get: if isOwner(uid) && id == 'current';
+      allow list, write: if false;
+    }
+
+    // Historical revisions are immutable client-side.
+    match /users/{uid}/growthRecordRevisions/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH DEVELOPMENT PATH PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve paths, steps and historical events.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthPaths/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthPathSteps/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthPathEvents/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ========================================
+    // GROWTH PERSONAL PERMISSIONS
+    // ========================================
+
+    // Owners may retrieve interests and development areas.
+    // All mutations must use the authenticated server API.
+
+    match /users/{uid}/growthInterests/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthDevelopmentAreas/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCareerDirections/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCareerRoles/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid}/growthCareerHistory/{id} {
+      allow get, list: if isOwner(uid);
+      allow write: if false;
+    }
+
+    // Operation receipts are exclusively server-managed.
+    match /users/{uid}/growthOperationReceipts/{id} {
+      allow read, write: if false;
+    }
+
+    // ========================================
     // DENY ALL UNIMPLEMENTED COLLECTIONS
     // ========================================
+
+    // Growth organization name reservations are server-managed.
+    // Clients must use authenticated server mutation endpoints.
+    match /users/{uid}/growthUniqueKeys/{id} {
+      allow read, write: if false;
+    }
 
     match /{document=**} {
       allow read, write: if false;

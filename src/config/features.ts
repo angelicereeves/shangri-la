@@ -29,18 +29,10 @@ export const features: FeatureDefinition[] = [
     category: "wellness",
   },
   {
-    id: "professional-growth",
-    name: "Professional Growth",
+    id: "growth",
+    name: "Growth",
     description:
-      "Develop skills and pursue meaningful career goals.",
-    enabledByDefault: true,
-    category: "growth",
-  },
-  {
-    id: "personal-growth",
-    name: "Personal Growth",
-    description:
-      "Explore interests, creativity and personal fulfillment.",
+      "Develop skills, explore interests, expand your knowledge and pursue meaningful personal and professional development.",
     enabledByDefault: true,
     category: "growth",
   },

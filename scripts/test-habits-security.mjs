@@ -45,17 +45,23 @@ import {
 
 const PROJECT_ID = "demo-shangri-la";
 
-const AUTH_URL = "http://127.0.0.1:9099";
+const AUTH_PORT = Number(
+  process.env.HABIT_TEST_AUTH_PORT ?? 9099
+);
+
+const AUTH_URL = `http://127.0.0.1:${AUTH_PORT}`;
 
 const FIRESTORE_HOST = "127.0.0.1";
 
-const FIRESTORE_PORT = 8085;
+const FIRESTORE_PORT = Number(
+  process.env.HABIT_TEST_FIRESTORE_PORT ?? 8085
+);
 
 process.env.FIRESTORE_EMULATOR_HOST =
   `${FIRESTORE_HOST}:${FIRESTORE_PORT}`;
 
 process.env.FIREBASE_AUTH_EMULATOR_HOST =
-  "127.0.0.1:9099";
+  `127.0.0.1:${AUTH_PORT}`;
 
 const runId = randomUUID();
 
@@ -429,7 +435,10 @@ async function deletionRequest(client, body) {
   }
 
   const response = await fetch(
-    "http://localhost:3000/api/habits/deletion",
+    new URL(
+      "/api/habits/deletion",
+      process.env.HABIT_TEST_API_URL ?? "http://localhost:3000"
+    ),
     {
       method: "POST",
       headers,
@@ -553,6 +562,33 @@ async function runTests() {
      Invalid Habit Configuration
   ------------------------------------------------------- */
 
+  for (const color of [
+    "#123ABC",
+    "#abcdef",
+    "#FFFFFF",
+    "#000000",
+  ]) {
+    await test(
+      `Valid custom habit color ${color} is accepted`,
+      async () => {
+        const custom = createFixture(owner);
+
+        await createHabitPair(
+          owner,
+          custom,
+          { color },
+          { color }
+        );
+
+        const habit = await getDocFromServer(custom.habitRef);
+        const revision = await getDocFromServer(custom.revisionRef);
+
+        assert.equal(habit.data().color, color);
+        assert.equal(revision.data().color, color);
+      }
+    );
+  }
+
   const invalidConfigurations = [
     ["Empty name", { name: "" }],
 
@@ -561,6 +597,14 @@ async function runTests() {
     ["Invalid category", { category: "invalid" }],
 
     ["Invalid color", { color: "invalid" }],
+    ["Short hexadecimal color", { color: "#123" }],
+    ["Hexadecimal color with alpha", { color: "#12345678" }],
+    ["Non-hexadecimal characters", { color: "#GGGGGG" }],
+    ["Missing hexadecimal prefix", { color: "123456" }],
+    ["Empty color", { color: "" }],
+    ["Null color", { color: null }],
+    ["Numeric color", { color: 123456 }],
+
 
     ["Invalid icon", { icon: "invalid" }],
 

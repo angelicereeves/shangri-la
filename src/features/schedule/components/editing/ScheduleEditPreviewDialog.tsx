@@ -1,5 +1,7 @@
 "use client";
 
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useEffect,
   useId,
@@ -602,7 +604,7 @@ function PreviewFooter({
                 aria-hidden="true"
               />
 
-              Done
+              Close
             </button>
           ) : showRegenerate ? (
             <button
@@ -672,6 +674,10 @@ export default function ScheduleEditPreviewDialog({
 
   onClose,
 }: ScheduleEditPreviewDialogProps) {
+  const { notify } = useToast();
+
+  const completionHandled = useRef(false);
+
   const titleId = useId();
 
   const descriptionId = useId();
@@ -698,6 +704,45 @@ export default function ScheduleEditPreviewDialog({
 
   const preview =
     workflow.preview;
+
+  const synchronizationWarning =
+    workflow.synchronizationWarning;
+
+  const closeWorkflow = workflow.close;
+
+  useEffect(() => {
+    if (!isOpen || !isSuccess) {
+      completionHandled.current = false;
+      return;
+    }
+
+    if (completionHandled.current) {
+      return;
+    }
+
+    completionHandled.current = true;
+
+    if (synchronizationWarning) {
+      return;
+    }
+
+    notify({
+      title: "Schedule updated",
+      description: "Your schedule changes have been saved.",
+      tone: "success",
+    });
+
+    closeWorkflow();
+    onClose?.();
+  }, [
+    isOpen,
+    isSuccess,
+    synchronizationWarning,
+    closeWorkflow,
+    onClose,
+    notify,
+  ]);
+
 
   /* -------------------------------------------------------
      Native modal lifecycle

@@ -1,5 +1,7 @@
 "use client";
 
+import ScrollSection from "@/components/shared/ScrollSection";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -259,95 +261,97 @@ function AuthenticatedGoalsWorkspace() {
         </div>
       )}
 
-      {activeView === "organization" ? (
-        <GoalOrganizationWorkspace />
-      ) : activeView === "recurring" ? (
-        dateKey === null ? (
-          <p role="status" className="text-sm text-muted">Loading regional date…</p>
-        ) : (
-          <GoalRecurringWorkspace
-            today={dateKey}
-            nextOrder={workspace.isReady ? nextOrder : null}
-            onGoalGenerated={workspace.refresh}
-          />
-        )
-      ) : workspace.loading ? (
-        <div
-          role="status"
-          className="flex min-h-64 items-center justify-center gap-3 text-sm text-muted"
-        >
-          <LoaderCircle className="h-5 w-5 animate-spin text-primary" />
-          Loading your goals...
-        </div>
-      ) : workspace.error ? (
-        <section className="rounded-2xl border border-danger/20 p-5">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 shrink-0 text-danger" />
-
-            <div>
-              <h2 className="font-semibold">
-                Unable to load goals
-              </h2>
-
-              <p className="mt-2 text-sm text-muted">
-                {workspace.error}
-              </p>
-
-              <button
-                type="button"
-                onClick={workspace.refresh}
-                className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Try again
-              </button>
-            </div>
+      <ScrollSection trigger={activeView} scrollOnMount={false} className="space-y-6">
+        {activeView === "organization" ? (
+          <GoalOrganizationWorkspace />
+        ) : activeView === "recurring" ? (
+          dateKey === null ? (
+            <p role="status" className="text-sm text-muted">Loading regional date…</p>
+          ) : (
+            <GoalRecurringWorkspace
+              today={dateKey}
+              nextOrder={workspace.isReady ? nextOrder : null}
+              onGoalGenerated={workspace.refresh}
+            />
+          )
+        ) : workspace.loading ? (
+          <div
+            role="status"
+            className="flex min-h-64 items-center justify-center gap-3 text-sm text-muted"
+          >
+            <LoaderCircle className="h-5 w-5 animate-spin text-primary" />
+            Loading your goals...
           </div>
-        </section>
-      ) : (
-        <>
-          {activeView === "overview" && (
-            <GoalsOverview
-              goals={workspace.goals}
-              summary={workspace.summary}
-              categoryNames={categories.entitiesById}
-              onOpen={openGoal}
-              onCreate={createHandler}
-              busy={workspace.isBusy}
-              onFavorite={toggleFavorite}
-              onPin={togglePin}
-            />
-          )}
+        ) : workspace.error ? (
+          <section className="rounded-2xl border border-danger/20 p-5">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="h-5 w-5 shrink-0 text-danger" />
 
-          {activeView === "manage" && (
-            <GoalsManage
-              goals={workspace.allGoals}
-              categories={categories}
-              busy={workspace.isBusy}
-              onCreate={createHandler}
-              onEdit={openEditForm}
-              onOpen={openGoal}
-              onFavorite={toggleFavorite}
-              onPin={togglePin}
-              onAction={openLifecycle}
-            />
-          )}
+              <div>
+                <h2 className="font-semibold">
+                  Unable to load goals
+                </h2>
 
-          {activeView === "history" && (
-            <GoalsHistory
-              goals={workspace.allGoals}
-              onOpen={openGoal}
-            />
-          )}
+                <p className="mt-2 text-sm text-muted">
+                  {workspace.error}
+                </p>
 
-          {activeView === "statistics" && (
-            <GoalsStatistics
-              goals={workspace.allGoals}
-              onOpen={openGoal}
-            />
-          )}
-        </>
-      )}
+                <button
+                  type="button"
+                  onClick={workspace.refresh}
+                  className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Try again
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {activeView === "overview" && (
+              <GoalsOverview
+                goals={workspace.goals}
+                summary={workspace.summary}
+                categoryNames={categories.entitiesById}
+                onOpen={openGoal}
+                onCreate={createHandler}
+                busy={workspace.isBusy}
+                onFavorite={toggleFavorite}
+                onPin={togglePin}
+              />
+            )}
+
+            {activeView === "manage" && (
+              <GoalsManage
+                goals={workspace.allGoals}
+                categories={categories}
+                busy={workspace.isBusy}
+                onCreate={createHandler}
+                onEdit={openEditForm}
+                onOpen={openGoal}
+                onFavorite={toggleFavorite}
+                onPin={togglePin}
+                onAction={openLifecycle}
+              />
+            )}
+
+            {activeView === "history" && (
+              <GoalsHistory
+                goals={workspace.allGoals}
+                onOpen={openGoal}
+              />
+            )}
+
+            {activeView === "statistics" && (
+              <GoalsStatistics
+                goals={workspace.allGoals}
+                onOpen={openGoal}
+              />
+            )}
+          </>
+        )}
+      </ScrollSection>
 
       {lifecycle && (
         <GoalLifecycleDialog

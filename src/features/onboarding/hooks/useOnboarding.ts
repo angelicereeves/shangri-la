@@ -10,6 +10,7 @@ import {
 import { auth } from "@/lib/firebase/client";
 
 import { useAuth } from "@/hooks/useAuth";
+import { useConfirmation } from "@/components/shared/ConfirmationProvider";
 import { useTheme } from "@/hooks/useTheme";
 
 import {
@@ -53,6 +54,7 @@ function onboardingErrorMessage(error: unknown): string {
 }
 
 export function useOnboarding() {
+  const confirm = useConfirmation();
   const {
     user,
     profile,
@@ -668,9 +670,14 @@ export function useOnboarding() {
 
         if (!validation.success) {
           const discardInvalidDraft =
-            window.confirm(
-              "Your current changes are incomplete. Leave onboarding and keep your last saved progress?"
-            );
+            await confirm({
+              title: "Leave onboarding?",
+              description:
+                "Your current changes are incomplete. Your last saved progress will be kept.",
+              confirmLabel: "Leave onboarding",
+              cancelLabel: "Continue setup",
+              tone: "danger",
+            });
 
           if (!discardInvalidDraft) {
             return;
@@ -718,6 +725,7 @@ export function useOnboarding() {
     cancelPreview,
     logout,
     isCurrentSession,
+    confirm,
   ]);
 
   // ========================================

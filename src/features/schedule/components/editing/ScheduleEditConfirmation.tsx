@@ -135,6 +135,7 @@ function RemovalConfirmationCard({
 
       <div className="flex items-start gap-3">
         <div
+          style={appearance?.style}
           className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${
             appearance
               ? `${appearance.background} ${appearance.foreground}`

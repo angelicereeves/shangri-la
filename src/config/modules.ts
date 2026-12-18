@@ -4,7 +4,6 @@ import {
   CalendarDays,
   Dumbbell,
   Brain,
-  BriefcaseBusiness,
   Sprout,
   Repeat2,
   Target,
@@ -128,71 +127,65 @@ export const modules = {
     ],
   },
 
-  "professional-growth": {
-    id: "professional-growth",
-    title: "Invest in your potential.",
-    eyebrow: "Professional development",
+  growth: {
+    id: "growth",
+    eyebrow: "Personal and professional development",
+    title: "Growth",
     description:
-      "Develop your skills, pursue meaningful opportunities and take ownership of your professional direction.",
+      "Build knowledge, develop skills, explore your interests and create meaningful opportunities for your future.",
     philosophy:
-      "Small investments in yourself compound over time.",
-    icon: BriefcaseBusiness,
+      "Growth is a lifelong process of curiosity, intentional learning and meaningful experience. Development should reflect your own interests, aspirations and values rather than external expectations.",
+    icon: Sprout,
     capabilities: [
       {
-        title: "Learning paths",
+        title: "Skills",
         description:
-          "Organize courses, study sessions, certifications and professional learning goals.",
+          "Develop competencies, assess proficiency and document your progress.",
       },
       {
-        title: "Project management",
+        title: "Learning",
         description:
-          "Break meaningful projects into manageable tasks and milestones.",
+          "Organize courses, lessons and independent learning experiences.",
+      },
+      {
+        title: "Development paths",
+        description:
+          "Create structured pathways toward new knowledge and capabilities.",
+      },
+      {
+        title: "Practice",
+        description:
+          "Record practice sessions and understand how you invest your time.",
+      },
+      {
+        title: "Personal development",
+        description:
+          "Explore interests, hobbies, values and personal aspirations.",
       },
       {
         title: "Career development",
         description:
-          "Track opportunities, applications, interviews and professional achievements.",
+          "Explore career directions, professional experience and skill gaps.",
       },
       {
-        title: "Knowledge collection",
+        title: "Job search",
         description:
-          "Keep useful notes, resources and discoveries organized in one place.",
+          "Organize applications, interviews, assessments and opportunities.",
+      },
+      {
+        title: "Achievements",
+        description:
+          "Document accomplishments, credentials and portfolio projects.",
+      },
+      {
+        title: "Growth analytics",
+        description:
+          "Understand your learning, practice and development over time.",
       },
     ],
   },
 
-  "personal-growth": {
-    id: "personal-growth",
-    title: "Become more of yourself.",
-    eyebrow: "Personal development",
-    description:
-      "Make intentional space for curiosity, creativity, independence and the things that bring you enjoyment.",
-    philosophy:
-      "Your value extends far beyond your productivity.",
-    icon: Sprout,
-    capabilities: [
-      {
-        title: "Hobbies and interests",
-        description:
-          "Explore meaningful interests and track your personal practice sessions.",
-      },
-      {
-        title: "Reading journey",
-        description:
-          "Organize books, reading sessions, reflections and discoveries.",
-      },
-      {
-        title: "Creative development",
-        description:
-          "Make space for creative projects, experimentation and self-expression.",
-      },
-      {
-        title: "Personal exploration",
-        description:
-          "Discover new interests, develop life skills and pursue personal challenges.",
-      },
-    ],
-  },
+
 
   habits: {
     id: "habits",

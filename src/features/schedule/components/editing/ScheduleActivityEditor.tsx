@@ -1,5 +1,7 @@
 "use client";
 
+import ColorPicker from "@/components/shared/ColorPicker";
+
 import {
   useId,
   useState,
@@ -497,6 +499,7 @@ function ActivityAppearancePreview({
       <div className="rounded-2xl border border-border bg-surface p-4">
         <div className="flex items-start gap-4">
           <div
+            style={appearance.style}
             className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${appearance.background} ${appearance.foreground}`}
           >
             <Icon
@@ -598,6 +601,8 @@ function ActivityEditorForm({
   const [saving, setSaving] =
     useState(false);
 
+  const [invalidColor, setInvalidColor] = useState(false);
+
   const busy =
     saving || submitting;
 
@@ -651,7 +656,7 @@ function ActivityEditorForm({
   ): Promise<void> {
     event.preventDefault();
 
-    if (busy) {
+    if (busy || invalidColor) {
       return;
     }
 
@@ -1107,68 +1112,22 @@ function ActivityEditorForm({
             description="Make your activity easy to recognize."
             icon={Palette}
           >
-            <fieldset
+            <ColorPicker
+              label="Activity color"
+              value={draft.color}
+              presets={Object.entries(ACTIVITY_COLORS).map(
+                ([value, appearance]) => ({
+                  value,
+                  color: appearance.hex,
+                  label: appearance.label,
+                })
+              )}
               disabled={busy}
-              className="space-y-3"
-            >
-              <legend className={LABEL_CLASS_NAME}>
-                Activity color
-              </legend>
-
-              <div className="flex flex-wrap gap-2.5">
-                {Object.entries(
-                  ACTIVITY_COLORS
-                ).map(([colorId, appearance]) => {
-                  const selected =
-                    draft.color === colorId;
-
-                  return (
-                    <label
-                      key={colorId}
-                      title={appearance.label}
-                      className={`relative flex size-10 cursor-pointer items-center justify-center rounded-full border-2 transition-all ${
-                        selected
-                          ? "border-foreground"
-                          : "border-transparent hover:border-border"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-color`}
-                        value={colorId}
-                        checked={selected}
-                        onChange={() =>
-                          updateField(
-                            "color",
-                            colorId as ScheduleColorId
-                          )
-                        }
-                        aria-label={
-                          appearance.label
-                        }
-                        className="sr-only"
-                      />
-
-                      <span
-                        style={{
-                          backgroundColor:
-                            appearance.hex,
-                        }}
-                        className="flex size-7 items-center justify-center rounded-full"
-                      >
-                        {selected && (
-                          <Check
-                            size={16}
-                            className="text-white drop-shadow-sm"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
+              onChange={(color) =>
+                updateField("color", color as ScheduleColorId)
+              }
+              onInvalidInputChange={setInvalidColor}
+            />
 
             <fieldset
               disabled={busy}
@@ -1387,7 +1346,7 @@ function ActivityEditorForm({
 
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || invalidColor}
           className="button-primary"
         >
           {busy ? (

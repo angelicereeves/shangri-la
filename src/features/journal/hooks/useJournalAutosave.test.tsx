@@ -9,6 +9,8 @@ import { useJournalEditor } from "./useJournalEditor";
 import { useJournalNavigationGuard } from "./useJournalNavigationGuard";
 import { useNavigationGuard } from "@/hooks/useNavigationGuard";
 import { NavigationGuardProvider } from "@/providers/NavigationGuardProvider";
+import { ConfirmationProvider } from "@/components/shared/ConfirmationProvider";
+import { ToastProvider } from "@/components/shared/ToastProvider";
 import type { JournalEntry } from "@/types/journal";
 
 vi.mock("@/lib/firebase/client", () => ({ db: {} }));
@@ -77,12 +79,18 @@ function renderEditor(saveDraft: Parameters<typeof useJournalAutosave>[0]["saveD
     return null;
   }
 
-  const root = createRoot(document.createElement("div"));
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
   act(() => {
     root.render(
-      <NavigationGuardProvider>
-        <Harness />
-      </NavigationGuardProvider>
+      <ToastProvider>
+        <ConfirmationProvider>
+          <NavigationGuardProvider>
+            <Harness />
+          </NavigationGuardProvider>
+        </ConfirmationProvider>
+      </ToastProvider>
     );
   });
 
@@ -93,17 +101,56 @@ function renderEditor(saveDraft: Parameters<typeof useJournalAutosave>[0]["saveD
     get requestNavigation() {
       return view.requestNavigation;
     },
-    unmount: () => act(() => root.unmount()),
+    unmount: () => {
+      act(() => root.unmount());
+      container.remove();
+    },
   };
 }
+
+const originalDialogMethods = {
+  showModal: Object.getOwnPropertyDescriptor(
+    HTMLDialogElement.prototype, "showModal"
+  ),
+  close: Object.getOwnPropertyDescriptor(
+    HTMLDialogElement.prototype, "close"
+  ),
+};
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
+
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+  });
+
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
+  });
 });
 
 afterEach(() => {
+  for (const [name, descriptor] of Object.entries(originalDialogMethods)) {
+    if (descriptor) {
+      Object.defineProperty(
+        HTMLDialogElement.prototype, name, descriptor
+      );
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+    }
+  }
+
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -165,7 +212,6 @@ it("saves the newest draft with the updated version before allowing navigation",
 
 it("keeps the unsaved draft when the save fails and the user cancels navigation", async () => {
   const saveDraft = vi.fn().mockRejectedValueOnce(new Error("Save failed"));
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const navigate = vi.fn();
   const view = renderEditor(saveDraft);
 
@@ -173,17 +219,35 @@ it("keeps the unsaved draft when the save fails and the user cancels navigation"
     act(() => view.editor.openExisting(entry));
     act(() => view.editor.updateField("content", "Keep this unsaved edit"));
 
+    let navigation!: Promise<boolean>;
+
     await act(async () => {
-      await expect(view.requestNavigation(navigate)).resolves.toBe(false);
+      navigation = view.requestNavigation(navigate);
     });
+
+    const dialog = document.querySelector("dialog[open]");
+
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("Discard unsaved writing?");
+    expect(navigate).not.toHaveBeenCalled();
+
+    const keepWriting = Array.from(
+      dialog!.querySelectorAll("button")
+    ).find((button) => button.textContent?.trim() === "Keep writing");
+
+    expect(keepWriting).toBeDefined();
+
+    await act(async () => {
+      keepWriting!.click();
+      await expect(navigation).resolves.toBe(false);
+    });
+
+    expect(document.querySelector("dialog[open]")).toBeNull();
 
     expect(saveDraft).toHaveBeenCalledExactlyOnceWith(
       entry.id,
       expect.objectContaining({ content: "Keep this unsaved edit" }),
       entry.version
-    );
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("discard your unsaved changes")
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(view.editor.isOpen).toBe(true);

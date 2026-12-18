@@ -1,5 +1,7 @@
 "use client";
 
+import { useNavigationGuard } from "@/hooks/useNavigationGuard";
+
 import {
   useCallback,
   useMemo,
@@ -212,6 +214,7 @@ function addCalendarMonths(
 export function useScheduleSelection():
   UseScheduleSelectionResult {
   const { preferences } = useAuth();
+  const { requestNavigation } = useNavigationGuard();
 
   const {
     state,
@@ -304,22 +307,28 @@ export function useScheduleSelection():
 
   const selectView = useCallback(
     (view: ScheduleViewId) => {
-      if (!enabled) return;
-      setActiveView(
-        scheduleViewSchema.parse(view)
-      );
+      if (!enabled || view === activeView) return;
+
+      const nextView = scheduleViewSchema.parse(view);
+
+      void requestNavigation(() => {
+        setActiveView(nextView);
+      });
     },
-    [enabled, setActiveView]
+    [enabled, activeView, setActiveView, requestNavigation]
   );
 
   const selectDate = useCallback(
     (dateKey: DateKey) => {
-      if (!enabled) return;
-      setSelectedDate(
-        scheduleDateKeySchema.parse(dateKey)
-      );
+      if (!enabled || dateKey === selectedDate) return;
+
+      const nextDate = scheduleDateKeySchema.parse(dateKey);
+
+      void requestNavigation(() => {
+        setSelectedDate(nextDate);
+      });
     },
-    [enabled, setSelectedDate]
+    [enabled, selectedDate, setSelectedDate, requestNavigation]
   );
 
   const selectTemplate = useCallback(
@@ -334,14 +343,14 @@ export function useScheduleSelection():
   ======================================================= */
 
   const goToToday = useCallback(() => {
-    setSelectedDate(today);
+    selectDate(today);
   }, [
     today,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToPreviousDay = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarDays(
         selectedDate,
         -1
@@ -349,11 +358,11 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToNextDay = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarDays(
         selectedDate,
         1
@@ -361,7 +370,7 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   /* =======================================================
@@ -369,7 +378,7 @@ export function useScheduleSelection():
   ======================================================= */
 
   const goToPreviousWeek = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarDays(
         selectedDate,
         -7
@@ -377,11 +386,11 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToNextWeek = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarDays(
         selectedDate,
         7
@@ -389,21 +398,21 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToWeekStart = useCallback(() => {
-    setSelectedDate(weekStartDate);
+    selectDate(weekStartDate);
   }, [
     weekStartDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToWeekEnd = useCallback(() => {
-    setSelectedDate(weekEndDate);
+    selectDate(weekEndDate);
   }, [
     weekEndDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   /* =======================================================
@@ -411,7 +420,7 @@ export function useScheduleSelection():
   ======================================================= */
 
   const goToPreviousMonth = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarMonths(
         selectedDate,
         -1
@@ -419,11 +428,11 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToNextMonth = useCallback(() => {
-    setSelectedDate(
+    selectDate(
       addCalendarMonths(
         selectedDate,
         1
@@ -431,21 +440,21 @@ export function useScheduleSelection():
     );
   }, [
     selectedDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToMonthStart = useCallback(() => {
-    setSelectedDate(monthStartDate);
+    selectDate(monthStartDate);
   }, [
     monthStartDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   const goToMonthEnd = useCallback(() => {
-    setSelectedDate(monthEndDate);
+    selectDate(monthEndDate);
   }, [
     monthEndDate,
-    setSelectedDate,
+    selectDate,
   ]);
 
   /* =======================================================
@@ -506,37 +515,67 @@ export function useScheduleSelection():
 
   const openDay = useCallback(
     (dateKey: DateKey) => {
-      selectDate(dateKey);
+      if (!enabled) return;
 
-      setActiveView("today");
+      const nextDate = scheduleDateKeySchema.parse(dateKey);
+
+      if (activeView === "today" && nextDate === selectedDate) {
+        return;
+      }
+
+      void requestNavigation(() => {
+        setSelectedDate(nextDate);
+        setActiveView("today");
+      });
     },
     [
-      selectDate,
+      enabled,
+      activeView,
+      selectedDate,
+      setSelectedDate,
       setActiveView,
+      requestNavigation,
     ]
   );
 
   const openWeek = useCallback(
     (dateKey?: DateKey) => {
-      if (dateKey !== undefined) {
-        selectDate(dateKey);
+      if (!enabled) return;
+
+      const nextDate =
+        dateKey === undefined
+          ? selectedDate
+          : scheduleDateKeySchema.parse(dateKey);
+
+      if (activeView === "weekly" && nextDate === selectedDate) {
+        return;
       }
 
-      setActiveView("weekly");
+      void requestNavigation(() => {
+        if (dateKey !== undefined) {
+          setSelectedDate(nextDate);
+        }
+
+        setActiveView("weekly");
+      });
     },
     [
-      selectDate,
+      enabled,
+      activeView,
+      selectedDate,
+      setSelectedDate,
       setActiveView,
+      requestNavigation,
     ]
   );
 
   const openTemplates = useCallback(() => {
-    setActiveView("templates");
-  }, [setActiveView]);
+    selectView("templates");
+  }, [selectView]);
 
   const openHistory = useCallback(() => {
-    setActiveView("history");
-  }, [setActiveView]);
+    selectView("history");
+  }, [selectView]);
 
   /* =======================================================
      Result

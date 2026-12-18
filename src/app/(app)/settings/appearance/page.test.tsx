@@ -1,8 +1,20 @@
-﻿ // @vitest-environment jsdom
+ // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import AppearanceSettingsPage from "./page";
+import { ToastProvider } from "@/components/shared/ToastProvider";
+import { ConfirmationProvider } from "@/components/shared/ConfirmationProvider";
+import { NavigationGuardProvider } from "@/providers/NavigationGuardProvider";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  usePathname: () => "/settings/appearance",
+}));
 import { getTheme } from "@/config/themes";
 
 vi.mock("@/hooks/useTheme", () => ({
@@ -23,7 +35,17 @@ it("announces an invalid accent instead of reporting that it was saved", async (
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<AppearanceSettingsPage />));
+    await act(async () => {
+      root.render(
+        <ToastProvider>
+          <ConfirmationProvider>
+            <NavigationGuardProvider>
+              <AppearanceSettingsPage />
+            </NavigationGuardProvider>
+          </ConfirmationProvider>
+        </ToastProvider>
+      );
+    });
     expect(container.textContent).toContain("Your appearance preferences are saved.");
     const input = container.querySelector<HTMLInputElement>('input[type="text"]')!;
     await act(async () => {

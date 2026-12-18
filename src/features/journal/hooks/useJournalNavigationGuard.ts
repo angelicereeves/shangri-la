@@ -1,5 +1,8 @@
 "use client";
 
+import { useConfirmation } from "@/components/shared/ConfirmationProvider";
+import { useToast } from "@/components/shared/ToastProvider";
+
 import {
   useRegisterNavigationGuard,
 } from "@/hooks/useNavigationGuard";
@@ -41,6 +44,9 @@ export function useJournalNavigationGuard({
   cancelScheduledSave,
   setBusy,
 }: UseJournalNavigationGuardOptions) {
+  const confirm = useConfirmation();
+  const { notify } = useToast();
+
   useRegisterNavigationGuard(
     isOpen,
 
@@ -68,12 +74,14 @@ export function useJournalNavigationGuard({
           return true;
         }
 
-        const discard = window.confirm(
-          "Your latest journal changes could not be saved.\n\n" +
-            "Select OK to leave this page and discard " +
-            "your unsaved changes.\n\n" +
-            "Select Cancel to continue editing."
-        );
+        const discard = await confirm({
+          title: "Discard unsaved writing?",
+          description:
+            "Your latest journal changes could not be saved. Leaving this page will discard those changes.",
+          confirmLabel: "Discard and leave",
+          cancelLabel: "Keep writing",
+          tone: "danger",
+        });
 
         if (discard) {
           cancelScheduledSave();
@@ -83,11 +91,13 @@ export function useJournalNavigationGuard({
 
         return false;
       } catch {
-        window.alert(
-          "Your journal could not be saved. " +
-            "You have remained in the editor " +
-            "to protect your writing."
-        );
+        notify({
+          title: "Journal could not be saved",
+          description:
+            "You have remained in the editor to protect your writing.",
+          tone: "error",
+          dedupeKey: "journal-navigation-save-error",
+        });
 
         return false;
       } finally {

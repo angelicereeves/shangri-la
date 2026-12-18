@@ -56,8 +56,8 @@ export default function GoalOrganizationEditor({
     saving,
   );
 
-  function cancel() {
-    if (canLeave()) onCancel();
+  async function cancel() {
+    if (await canLeave()) onCancel();
   }
 
   const [validationError, setValidationError] =

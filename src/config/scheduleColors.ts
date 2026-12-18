@@ -1,6 +1,10 @@
 import type {
   ScheduleColorId,
+  SchedulePresetColorId,
 } from "@/types/schedule";
+
+import { isHexColor } from "@/lib/appearance/accentColor";
+import { createItemColorPalette } from "@/lib/appearance/itemColor";
 
 export interface ScheduleColorDefinition {
   id: ScheduleColorId;
@@ -12,7 +16,7 @@ export interface ScheduleColorDefinition {
 }
 
 export const scheduleColors: Record<
-  ScheduleColorId,
+  SchedulePresetColorId,
   ScheduleColorDefinition
 > = {
   emerald: {
@@ -159,5 +163,18 @@ export const scheduleColorOptions =
 export function getScheduleColor(
   colorId: ScheduleColorId
 ): ScheduleColorDefinition {
-  return scheduleColors[colorId] ?? scheduleColors.slate;
+  if (isHexColor(colorId)) {
+    return {
+      id: colorId,
+      name: colorId.toUpperCase(),
+      ...createItemColorPalette(colorId),
+    };
+  }
+
+  return Object.prototype.hasOwnProperty.call(
+    scheduleColors,
+    colorId
+  )
+    ? scheduleColors[colorId as SchedulePresetColorId]
+    : scheduleColors.slate;
 }
