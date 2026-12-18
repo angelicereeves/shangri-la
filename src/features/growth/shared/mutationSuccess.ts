@@ -3,6 +3,19 @@ import type {
 } from "@/types/growth/operations";
 
 const SUCCESS_MESSAGES: Readonly<Record<string, string>> = {
+  "career.createDirection": "Career direction created",
+  "career.updateDirection": "Career direction updated",
+  "career.changeDirectionStatus": "Career status updated",
+  "career.archiveDirection": "Career direction archived",
+  "career.restoreDirection": "Career direction restored",
+  "career.createRole": "Career role created",
+  "career.updateRole": "Career role updated",
+  "career.archiveRole": "Career role archived",
+  "career.restoreRole": "Career role restored",
+  "career.createHistory": "Career experience recorded",
+  "career.correctHistory": "Career experience corrected",
+  "career.voidHistory": "Career experience voided",
+  "career.restoreHistory": "Career experience restored",
   "personal.createInterest": "Interest created",
   "personal.updateInterest": "Interest updated",
   "personal.archiveInterest": "Interest archived",

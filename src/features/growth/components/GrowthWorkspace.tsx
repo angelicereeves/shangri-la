@@ -27,6 +27,7 @@ import LearningWorkspace from "./learning/LearningWorkspace";
 import PracticeWorkspace from "./practice/PracticeWorkspace";
 import PathsWorkspace from "./paths/PathsWorkspace";
 import PersonalWorkspace from "./personal/PersonalWorkspace";
+import CareerWorkspace from "./career/CareerWorkspace";
 
 function GrowthSectionPlaceholder({
   view,
@@ -91,6 +92,8 @@ function AuthenticatedGrowthWorkspace() {
           <PathsWorkspace />
         ) : activeView === "personal" ? (
           <PersonalWorkspace />
+        ) : activeView === "career" ? (
+          <CareerWorkspace />
         ) : activeView === "organization" ? (
             <OrganizationWorkspace />
           ) : (
