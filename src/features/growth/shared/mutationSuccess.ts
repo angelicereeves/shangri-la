@@ -3,6 +3,15 @@ import type {
 } from "@/types/growth/operations";
 
 const SUCCESS_MESSAGES: Readonly<Record<string, string>> = {
+  "practice.recordSession": "Practice session recorded",
+  "practice.correctSession": "Practice session corrected",
+  "practice.voidSession": "Practice session voided",
+  "practice.restoreSession": "Practice session restored",
+  "practice.startTimer": "Practice timer started",
+  "practice.pauseTimer": "Practice timer paused",
+  "practice.resumeTimer": "Practice timer resumed",
+  "practice.finishTimer": "Practice session saved",
+  "practice.discardTimer": "Practice timer discarded",
   "learning.createItem": "Learning item created",
   "learning.updateItem": "Learning item updated",
   "learning.archiveItem": "Learning item archived",

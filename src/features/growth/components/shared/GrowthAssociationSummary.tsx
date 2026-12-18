@@ -18,6 +18,7 @@ interface GrowthAssociationSummaryProps {
   references: GrowthAssociationReferences;
   index: GrowthAssociationIndex;
   compact?: boolean;
+  heading?: string;
 }
 
 function AssociationBadge({
@@ -129,6 +130,7 @@ export default function GrowthAssociationSummary({
   references,
   index,
   compact = false,
+  heading = "Learning associations",
 }: GrowthAssociationSummaryProps) {
   const summary = resolveGrowthAssociations(
     references,
@@ -166,7 +168,7 @@ export default function GrowthAssociationSummary({
       {!compact && (
         <div>
           <h4 className="font-semibold">
-            Learning associations
+            {heading}
           </h4>
 
           <p className="mt-1 text-xs text-muted">
