@@ -62,3 +62,13 @@ The default regression skips opt-in emulators. Of its 2,732 skips, 2,657 were Gr
 ## Earlier checkpoint
 
 The 2026-12-13 checkpoint (6B.5A.2f.3) recorded 1,874 organization server tests, 706 shared organization utility tests and a full regression of 33,592 passes with 75 skips. The results above supersede that checkpoint for the implemented Growth backend.
+
+## 2026-12-18 review on hardening/growth
+
+See [the independent audit](hardening-audit.md) for updated commands and results. The historical server command above points to development ports and is superseded by npm run test:growth:server. Keep the 8185 client run separate.
+
+- H001 through H011 were already resolved. The isolated server runner also supplies Auth for H010-related client access tests.
+- H012 remains non-blocking. The current loader still runs and warns about future compatibility.
+- Calendar rollover was resolved in this review. Local security script coverage now includes Schedule, Habits, Journal, Goals and Settings.
+- Account switching, ambiguous responses, editor transitions and historical selection still need browser verification. Treat this as a release sign-off gap. The checklist is in the audit.
+- Large collection and timeline measurements remain non-blocking follow-up work. Live rules verification and migration are outside the local review.
