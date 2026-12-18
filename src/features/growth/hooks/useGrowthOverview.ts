@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { usePracticeDay } from "./usePracticeDay";
 
 import {
   useGrowthMutationContext,
@@ -89,10 +90,9 @@ export function useGrowthOverview() {
     [learning.data],
   );
 
+  const now = usePracticeDay(practice.data ?? undefined);
   const practiceAnalytics = useMemo(() => {
     if (!practice.data) return null;
-
-    const now = new Date();
 
     return {
       ...getPracticeStatistics(practice.data, now),
@@ -103,7 +103,7 @@ export function useGrowthOverview() {
           now,
         ),
     };
-  }, [practice.data]);
+  }, [practice.data, now]);
 
   const practicedSkills = useMemo(
     () => practice.data && skills.data
