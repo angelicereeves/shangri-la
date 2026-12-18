@@ -483,6 +483,7 @@ export default function PathsWorkspace() {
                 }
               >
                 <option value="all">All statuses</option>
+                <option value="planned">Planned</option>
                 <option value="active">Active</option>
                 <option value="paused">Paused</option>
                 <option value="completed">Completed</option>

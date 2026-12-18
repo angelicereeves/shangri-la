@@ -3,6 +3,14 @@ import type {
 } from "@/types/growth/operations";
 
 const SUCCESS_MESSAGES: Readonly<Record<string, string>> = {
+  "personal.createInterest": "Interest created",
+  "personal.updateInterest": "Interest updated",
+  "personal.archiveInterest": "Interest archived",
+  "personal.restoreInterest": "Interest restored",
+  "personal.createDevelopmentArea": "Development area created",
+  "personal.updateDevelopmentArea": "Development area updated",
+  "personal.archiveDevelopmentArea": "Development area archived",
+  "personal.restoreDevelopmentArea": "Development area restored",
   "path.createPath": "Development path created",
   "path.updatePath": "Development path updated",
   "path.setStatus": "Path status updated",

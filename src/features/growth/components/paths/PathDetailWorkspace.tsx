@@ -349,6 +349,7 @@ export default function PathDetailWorkspace({
               )
             }
           >
+            <option value="planned" disabled>Planned</option>
             <option value="active">Active</option>
             <option value="paused">Paused</option>
             <option
