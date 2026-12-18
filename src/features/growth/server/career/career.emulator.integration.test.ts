@@ -1,3 +1,4 @@
+import { testFirestoreHost } from "@/features/growth/testing/serverEmulators";
 import {
   afterAll,
   afterEach,
@@ -44,7 +45,7 @@ const ENABLED =
   process.env.GROWTH_EMULATOR_TESTS === "1";
 
 const PROJECT_ID = "demo-shangri-la";
-const EMULATOR_HOST = "127.0.0.1:8085";
+const EMULATOR_HOST = testFirestoreHost;
 const PREFIX = "growth-career-test-";
 
 const T1 = "2026-12-17T12:00:00.000Z";

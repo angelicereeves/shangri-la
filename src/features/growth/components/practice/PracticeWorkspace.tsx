@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { usePracticeDay } from "../../hooks/usePracticeDay";
 
 import {
   LoaderCircle,
@@ -170,6 +171,7 @@ export default function PracticeWorkspace() {
     !original ||
     current?.version === original.version;
 
+  usePracticeDay();
   const statistics = getPracticeStatistics(
     sessions.data ?? [],
   );

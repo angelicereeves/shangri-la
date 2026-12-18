@@ -1818,7 +1818,9 @@ describeEmulator(
       ).toBe(0);
     });
 
-    it("preserves all independent concurrent unit creations", async () => {
+    // These writers contend for the same parent projection and event sequence.
+    // Allow Firestore transaction retries while retaining all consistency checks.
+    it("preserves all independent concurrent unit creations", { timeout: 30_000 }, async () => {
       const owner = createOwner();
 
       const created = await createItem(owner, {
@@ -1881,7 +1883,7 @@ describeEmulator(
       ).toBe(3);
     });
 
-    it("preserves concurrent completion of independent units", async () => {
+    it("preserves concurrent completion of independent units", { timeout: 30_000 }, async () => {
       const owner = createOwner();
 
       const created = await createItem(owner, {
@@ -1996,7 +1998,7 @@ describeEmulator(
         .toHaveLength(1);
     });
 
-    it("deduplicates concurrent progress mutations with the same operation identifier", async () => {
+    it("deduplicates concurrent progress mutations with the same operation identifier", { timeout: 30_000 }, async () => {
       const owner = createOwner();
       const created = await createItem(owner);
 
@@ -2041,7 +2043,7 @@ describeEmulator(
         .toHaveLength(2);
     });
 
-    it("preserves one winner for competing unit updates", async () => {
+    it("preserves one winner for competing unit updates", { timeout: 30_000 }, async () => {
       const owner = createOwner();
 
       const created = await createItem(owner, {
