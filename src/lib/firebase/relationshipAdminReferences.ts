@@ -1,0 +1,88 @@
+import "server-only";
+
+import {
+  getFirebaseAdminFirestore,
+} from "@/lib/firebase/admin";
+
+import {
+  relationshipRecordsPath,
+  relationshipRecordPath,
+  relationshipConnectionPath,
+  relationshipConnectionPairPath,
+  relationshipInvitationPath,
+  relationshipSharingGrantPath,
+  userNotificationsPath,
+  userNotificationPath,
+} from "./relationshipPaths";
+
+export function relationshipRecordsAdminRef(
+  ownerUserId: string,
+) {
+  return getFirebaseAdminFirestore().collection(
+    relationshipRecordsPath(ownerUserId),
+  );
+}
+
+export function relationshipRecordAdminRef(
+  ownerUserId: string,
+  relationshipId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipRecordPath(
+      ownerUserId,
+      relationshipId,
+    ),
+  );
+}
+
+export function relationshipConnectionAdminRef(
+  connectionId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipConnectionPath(connectionId),
+  );
+}
+
+export function relationshipConnectionPairAdminRef(
+  pairId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipConnectionPairPath(pairId),
+  );
+}
+
+export function relationshipInvitationAdminRef(
+  invitationId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipInvitationPath(invitationId),
+  );
+}
+
+export function relationshipSharingGrantAdminRef(
+  grantId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipSharingGrantPath(grantId),
+  );
+}
+
+export function userNotificationsAdminRef(
+  userId: string,
+) {
+  return getFirebaseAdminFirestore().collection(
+    userNotificationsPath(userId),
+  );
+}
+
+export function userNotificationAdminRef(
+  userId: string,
+  notificationId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    userNotificationPath(
+      userId,
+      notificationId,
+    ),
+  );
+}
