@@ -28,9 +28,23 @@ import {
   scheduleTimingMutationAdapter,
 } from "../collaboration/adapters/scheduleTimingAdapter";
 
+import {
+  habitResourceAdapters,
+} from "./adapters/habitAdapters";
+
+import {
+  habitProgressMutationAdapter,
+  habitCorrectionMutationAdapter,
+} from "../collaboration/adapters/habitProgressAdapter";
+
+import {
+  habitConfigurationMutationAdapter,
+} from "../collaboration/adapters/habitConfigurationAdapter";
+
 export function createProductionRelationshipRegistries() {
   const resources = createResourceAdapterRegistry([
     ...scheduleResourceAdapters,
+    ...habitResourceAdapters,
   ]);
 
   const operations = createCollaborativeOperationRegistry(
@@ -38,6 +52,9 @@ export function createProductionRelationshipRegistries() {
     [
       scheduleProgressMutationAdapter,
       scheduleTimingMutationAdapter,
+      habitProgressMutationAdapter,
+      habitCorrectionMutationAdapter,
+      habitConfigurationMutationAdapter,
       ...scheduleTemplateMutationAdapters,
       ...scheduleAssignmentMutationAdapters,
     ],

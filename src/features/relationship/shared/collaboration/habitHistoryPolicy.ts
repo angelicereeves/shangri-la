@@ -1,0 +1,1 @@
+export const HABIT_SHARED_HISTORY_DAYS = 30;

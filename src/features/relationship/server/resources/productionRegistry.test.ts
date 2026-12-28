@@ -18,6 +18,13 @@ const resource = {
   ownerUserId: "test-owner",
 };
 
+const habitResource = {
+  module: "habits" as const,
+  resourceType: "habit" as const,
+  resourceId: "test-habit",
+  ownerUserId: "test-owner",
+};
+
 describe("production Relationship registries", () => {
   it("initializes successfully", () => {
     expect(() =>
@@ -97,6 +104,27 @@ describe("production Relationship registries", () => {
       operation: "timing.update",
       requiredCapability: "timing.edit",
     });
+  });
+
+  it("registers the collaborative Habit progress operation", () => {
+    const { resources, operations } =
+      createProductionRelationshipRegistries();
+
+    expect(
+      operations.resolveOperation(habitResource, "progress.update").definition,
+    ).toEqual({
+      module: "habits",
+      resourceType: "habit",
+      operation: "progress.update",
+      requiredCapability: "progress.edit",
+    });
+
+    expect(() =>
+      resources.registry.assertSupportedMode(habitResource, "collaborative"),
+    ).not.toThrow();
+    expect(() =>
+      resources.registry.assertSupportedCapabilities(habitResource, ["progress.edit"]),
+    ).not.toThrow();
   });
 });
 
@@ -240,6 +268,62 @@ describe("production Schedule assignment registration", () => {
         assignment,
         operation,
       ),
+    ).toThrow();
+  });
+});
+
+
+describe("production Habit configuration registration", () => {
+  const habit = {
+    ...resource,
+    module: "habits" as const,
+    resourceType: "habit",
+    resourceId: "test-habit",
+  };
+
+  it.each([
+    ["progress.update", "progress.edit"],
+    ["progress.correct", "history.edit"],
+    ["configuration.update", "configuration.edit"],
+  ])("registers %s with %s", (operation, capability) => {
+    const { resources, operations } =
+      createProductionRelationshipRegistries();
+
+    expect(
+      operations.resolveOperation(habit, operation).definition,
+    ).toEqual({
+      module: "habits",
+      resourceType: "habit",
+      operation,
+      requiredCapability: capability,
+    });
+
+    expect(() =>
+      resources.registry.assertSupportedCapabilities(
+        habit,
+        [capability],
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    "configuration.structuralUpdate",
+    "tracking.update",
+    "recurrence.update",
+    "lifecycle.update",
+    "habit.archive",
+    "habit.restore",
+    "habit.delete",
+    "progress.delete",
+    "revision.update",
+    "revision.delete",
+    "notes.update",
+  ])("rejects unsupported operation %s", (operation) => {
+    const { operations } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      operations.resolveOperation(habit, operation),
     ).toThrow();
   });
 });

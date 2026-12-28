@@ -5833,3 +5833,890 @@ describe("production Schedule assignment collaboration", () => {
     ).toBe(false);
   });
 });
+
+/* =========================================================
+   PRODUCTION HABIT COLLABORATION
+========================================================= */
+
+async function createProductionHabitFixture(
+  capabilities: string[] = ["configuration.edit"],
+  mode: "shared" | "collaborative" = "collaborative",
+) {
+  const {
+    createTestHabit,
+    createTestHabitRevision,
+  } = await import("@/features/habits/testing/fixtures");
+
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection =
+    await createSharingConnection(owner, recipient);
+
+  const dependencies =
+    createProductionRelationshipRegistries();
+
+  const database = getFirebaseAdminFirestore();
+
+  const habit = createTestHabit({
+    userId: owner.uid,
+  });
+
+  const revision = createTestHabitRevision({
+    userId: owner.uid,
+    habitId: habit.id,
+  });
+
+  const userRef = database
+    .collection(COLLECTIONS.USERS)
+    .doc(owner.uid);
+
+  const habitRef = userRef
+    .collection(COLLECTIONS.HABITS)
+    .doc(habit.id);
+
+  const revisionsRef = userRef
+    .collection(COLLECTIONS.HABIT_REVISIONS);
+
+  await Promise.all([
+    habitRef.set(habit),
+    revisionsRef.doc(revision.id).set(revision),
+  ]);
+
+  const resource = {
+    module: "habits" as const,
+    resourceType: "habit",
+    resourceId: habit.id,
+    ownerUserId: owner.uid,
+  };
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    {
+      relationshipId: connection.relationshipId,
+      resource,
+      mode,
+      capabilities: mode === "collaborative"
+        ? capabilities
+        : [],
+    },
+    dependencies.resources,
+  );
+
+  const request = {
+    mutationId: randomUUID(),
+    grantId: grant.id,
+    expectedGrantRevision: grant.revision,
+    resource,
+    operation: "configuration.update",
+    payload: {
+      expectedVersion: habit.version,
+      updates: {
+        name: "Collaboratively updated Habit",
+      },
+    },
+  };
+
+  function artifactRefs(
+    mutationId = request.mutationId,
+  ) {
+    const receiptId =
+      createCollaborativeReceiptId(
+        recipient.uid,
+        mutationId,
+      );
+
+    const notificationId =
+      createCollaborativeNotificationId(
+        owner.uid,
+        recipient.uid,
+        mutationId,
+      );
+
+    const activityId =
+      createCollaborativeActivityId(
+        recipient.uid,
+        mutationId,
+      );
+
+    return {
+      receiptId,
+      notificationId,
+      activityId,
+
+      receipt: database
+        .collection(
+          "relationshipCollaborativeMutationReceipts",
+        )
+        .doc(receiptId),
+
+      notification: userRef
+        .collection("notifications")
+        .doc(notificationId),
+
+      activity: userRef
+        .collection("collaborativeActivity")
+        .doc(activityId),
+    };
+  }
+
+  return {
+    owner,
+    recipient,
+    connection,
+    dependencies,
+    database,
+    habit,
+    revision,
+    habitRef,
+    revisionsRef,
+    resource,
+    grant,
+    request,
+    artifactRefs,
+  };
+}
+
+type ProductionHabitFixture =
+  Awaited<
+    ReturnType<typeof createProductionHabitFixture>
+  >;
+
+async function expectNoHabitMutationArtifacts(
+  fixture: Pick<ProductionHabitFixture, "artifactRefs"> & {
+    request: Pick<ProductionHabitFixture["request"], "mutationId">;
+  },
+  mutationId = fixture.request.mutationId,
+) {
+  const refs = fixture.artifactRefs(mutationId);
+
+  const snapshots = await Promise.all([
+    refs.receipt.get(),
+    refs.notification.get(),
+    refs.activity.get(),
+  ]);
+
+  for (const snapshot of snapshots) {
+    expect(snapshot.exists).toBe(false);
+  }
+}
+
+async function expectUnchangedProductionHabit(
+  fixture: ProductionHabitFixture,
+) {
+  expect(
+    (await fixture.habitRef.get()).data(),
+  ).toEqual(fixture.habit);
+
+  const revisions =
+    await fixture.revisionsRef.get();
+
+  expect(revisions.size).toBe(1);
+
+  expect(revisions.docs[0].data())
+    .toEqual(fixture.revision);
+
+  await expectNoHabitMutationArtifacts(fixture);
+}
+
+describe("production Habit collaborative executor", () => {
+  it("atomically persists configuration and collaborative artifacts", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(result.changed).toBe(true);
+
+    const refs = fixture.artifactRefs();
+
+    const [
+      habitSnapshot,
+      revisions,
+      receiptSnapshot,
+      notificationSnapshot,
+      activitySnapshot,
+    ] = await Promise.all([
+      fixture.habitRef.get(),
+      fixture.revisionsRef.get(),
+      refs.receipt.get(),
+      refs.notification.get(),
+      refs.activity.get(),
+    ]);
+
+    expect(habitSnapshot.data()).toMatchObject({
+      name: "Collaboratively updated Habit",
+      userId: fixture.owner.uid,
+      version: fixture.habit.version + 1,
+    });
+
+    expect(revisions.size).toBe(2);
+
+    expect(
+      revisions.docs.find(
+        (document) =>
+          document.id === fixture.revision.id,
+      )?.data(),
+    ).toEqual(fixture.revision);
+
+    expect(receiptSnapshot.exists).toBe(true);
+    expect(notificationSnapshot.exists).toBe(true);
+    expect(activitySnapshot.exists).toBe(true);
+
+    expect(result.notificationId)
+      .toBe(refs.notificationId);
+
+    const receipt = parseStoredCollaborativeReceipt(
+      receiptSnapshot.data(),
+      refs.receiptId,
+    );
+
+    expect(receipt.result).toEqual(result);
+
+    const notification =
+      parseStoredCollaborativeNotification(
+        notificationSnapshot.data(),
+        fixture.owner.uid,
+        refs.notificationId,
+      );
+
+    expect(notification).toMatchObject({
+      recipientUserId: fixture.owner.uid,
+      actorUserId: fixture.recipient.uid,
+      mandatory: true,
+      readAt: null,
+    });
+
+    const activity =
+      parseStoredCollaborativeActivity(
+        activitySnapshot.data(),
+        fixture.owner.uid,
+        refs.activityId,
+      );
+
+    expect(activity).toMatchObject({
+      actorUserId: fixture.recipient.uid,
+      ownerUserId: fixture.owner.uid,
+      capability: "configuration.edit",
+      grantId: fixture.grant.id,
+      grantRevision: fixture.grant.revision,
+      receiptId: refs.receiptId,
+      notificationId: refs.notificationId,
+    });
+  });
+
+  it("replays identical requests without duplicate revisions", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const first =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const before = await fixture.habitRef.get();
+
+    const second =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const after = await fixture.habitRef.get();
+
+    expect(second).toEqual(first);
+    expect(after.data()).toEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+
+    expect(
+      (await fixture.revisionsRef.get()).size,
+    ).toBe(2);
+  });
+
+  it("rejects unrelated accounts", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const outsider = await createAccount();
+
+    await expect(
+      executeCollaborativeMutation(
+        outsider.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchangedProductionHabit(fixture);
+
+    const outsiderReceiptId =
+      createCollaborativeReceiptId(
+        outsider.uid,
+        fixture.request.mutationId,
+      );
+
+    expect(
+      (
+        await fixture.database
+          .collection(
+            "relationshipCollaborativeMutationReceipts",
+          )
+          .doc(outsiderReceiptId)
+          .get()
+      ).exists,
+    ).toBe(false);
+  });
+
+  it("rejects read-only recipients", async () => {
+    const fixture =
+      await createProductionHabitFixture(
+        [],
+        "shared",
+      );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    await expectUnchangedProductionHabit(fixture);
+  });
+
+  it.each([
+    "progress.edit",
+    "history.edit",
+  ])(
+    "does not allow configuration edits using %s",
+    async (capability) => {
+      const fixture =
+        await createProductionHabitFixture([
+          capability,
+        ]);
+
+      await expect(
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+      ).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+
+      await expectUnchangedProductionHabit(fixture);
+    },
+  );
+
+  it("rejects stale sharing grant revisions", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          expectedGrantRevision:
+            fixture.grant.revision + 1,
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchangedProductionHabit(fixture);
+  });
+
+  it("rejects stale Habit versions", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            expectedVersion:
+              fixture.habit.version + 1,
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expectUnchangedProductionHabit(fixture);
+  });
+
+  it("rejects mutations after capability removal", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const updated = await updateOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+        mode: "collaborative",
+        capabilities: ["progress.edit"],
+      },
+      fixture.dependencies.resources,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          expectedGrantRevision: updated.revision,
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    await expectUnchangedProductionHabit(fixture);
+  });
+
+  it("records no-op receipts without revisions or notifications", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const before = await fixture.habitRef.get();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            expectedVersion: fixture.habit.version,
+            updates: {
+              name: fixture.habit.name,
+            },
+          },
+        },
+        fixture.dependencies,
+      );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    const after = await fixture.habitRef.get();
+
+    expect(after.data()).toEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+
+    expect(
+      (await fixture.revisionsRef.get()).size,
+    ).toBe(1);
+
+    const refs = fixture.artifactRefs();
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(true);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(false);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(false);
+  });
+
+  it("rejects structural configuration injection", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            expectedVersion: fixture.habit.version,
+            updates: {
+              name: "Unauthorized structural change",
+              timezone: "America/New_York",
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    await expectUnchangedProductionHabit(fixture);
+  });
+
+  it("allows only one competing configuration mutation", async () => {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const secondRequest = {
+      ...fixture.request,
+      mutationId: randomUUID(),
+      payload: {
+        expectedVersion: fixture.habit.version,
+        updates: {
+          name: "Second competing Habit update",
+        },
+      },
+    };
+
+    const results = await Promise.allSettled([
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        secondRequest,
+        fixture.dependencies,
+      ),
+    ]);
+
+    expect(
+      results.filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(
+        (result) => result.status === "rejected",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      (await fixture.habitRef.get()).data()?.version,
+    ).toBe(fixture.habit.version + 1);
+
+    expect(
+      (await fixture.revisionsRef.get()).size,
+    ).toBe(2);
+
+    const failedMutationId =
+      results[0].status === "rejected"
+        ? fixture.request.mutationId
+        : secondRequest.mutationId;
+
+    await expectNoHabitMutationArtifacts(
+      fixture,
+      failedMutationId,
+    );
+  });
+});
+
+/* =========================================================
+   PRODUCTION HABIT PROGRESS AUTHORIZATION
+========================================================= */
+
+async function createProductionHabitProgressFixture(
+  historical = false,
+  capabilities: string[] = [
+    historical ? "history.edit" : "progress.edit",
+  ],
+  mode: "shared" | "collaborative" = "collaborative",
+) {
+  const { createTestHabitRecord } =
+    await import("@/features/habits/testing/fixtures");
+
+  const fixture = await createProductionHabitFixture(
+    capabilities,
+    mode,
+  );
+
+  const now = new Date();
+
+  if (historical) {
+    now.setTime(now.getTime() - 24 * 60 * 60 * 1000);
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: fixture.habit.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+
+  const part = (type: string) =>
+    parts.find((entry) => entry.type === type)?.value;
+
+  const dateKey =
+    `${part("year")}-${part("month")}-${part("day")}`;
+
+  const record = createTestHabitRecord({
+    userId: fixture.owner.uid,
+    habitId: fixture.habit.id,
+    habitRevisionId: fixture.revision.id,
+    dateKey,
+    timezone: fixture.habit.timezone,
+    value: 0,
+    notes: "PRIVATE_HABIT_OWNER_NOTE",
+    source: "manual",
+  });
+
+  const recordRef = fixture.database
+    .collection(COLLECTIONS.USERS)
+    .doc(fixture.owner.uid)
+    .collection(COLLECTIONS.HABIT_RECORDS)
+    .doc(record.id);
+
+  await recordRef.set(record);
+
+  const request = {
+    ...fixture.request,
+    operation: historical
+      ? "progress.correct"
+      : "progress.update",
+    payload: {
+      dateKey,
+      value: 1,
+      expectedRecord: {
+        version: record.version,
+        createdAt: record.createdAt,
+      },
+    },
+  };
+
+  return {
+    ...fixture,
+    record,
+    recordRef,
+    request,
+  };
+}
+
+describe("production Habit progress collaborative executor", () => {
+  it.each([false, true])(
+    "atomically persists authorized progress (historical=%s)",
+    async (historical) => {
+      const fixture =
+        await createProductionHabitProgressFixture(
+          historical,
+        );
+
+      const result =
+        await executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        );
+
+      expect(result.changed).toBe(true);
+
+      expect(
+        (await fixture.recordRef.get()).data(),
+      ).toMatchObject({
+        userId: fixture.owner.uid,
+        habitId: fixture.habit.id,
+        habitRevisionId: fixture.revision.id,
+        value: 1,
+        notes: fixture.record.notes,
+        version: fixture.record.version + 1,
+        createdAt: fixture.record.createdAt,
+      });
+
+      expect(
+        (await fixture.habitRef.get()).data(),
+      ).toEqual(fixture.habit);
+
+      expect(
+        (await fixture.revisionsRef.get()).size,
+      ).toBe(1);
+
+      const refs = fixture.artifactRefs();
+
+      const receipt = parseStoredCollaborativeReceipt(
+        (await refs.receipt.get()).data(),
+        refs.receiptId,
+      );
+
+      expect(receipt.result).toEqual(result);
+
+      expect((await refs.activity.get()).exists)
+        .toBe(true);
+
+      expect((await refs.notification.get()).exists)
+        .toBe(true);
+
+      expect(result.notificationId)
+        .toBe(refs.notificationId);
+
+      const artifacts = JSON.stringify([
+        (await refs.receipt.get()).data(),
+        (await refs.activity.get()).data(),
+        (await refs.notification.get()).data(),
+      ]);
+
+      expect(artifacts)
+        .not.toContain("PRIVATE_HABIT_OWNER_NOTE");
+    },
+  );
+
+  it.each([false, true])(
+    "rejects read-only progress mutations (historical=%s)",
+    async (historical) => {
+      const fixture =
+        await createProductionHabitProgressFixture(
+          historical,
+          [],
+          "shared",
+        );
+
+      await expect(
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+      ).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+
+      expect(
+        (await fixture.recordRef.get()).data(),
+      ).toEqual(fixture.record);
+
+      await expectNoHabitMutationArtifacts(fixture);
+    },
+  );
+
+  it.each([
+    [false, "history.edit"],
+    [false, "configuration.edit"],
+    [true, "progress.edit"],
+    [true, "configuration.edit"],
+  ] as const)(
+    "enforces capability separation (historical=%s, capability=%s)",
+    async (historical, capability) => {
+      const fixture =
+        await createProductionHabitProgressFixture(
+          historical,
+          [capability],
+        );
+
+      await expect(
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+      ).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+
+      expect(
+        (await fixture.recordRef.get()).data(),
+      ).toEqual(fixture.record);
+
+      await expectNoHabitMutationArtifacts(fixture);
+    },
+  );
+
+  it.each([false, true])(
+    "replays progress mutations without duplicate writes (historical=%s)",
+    async (historical) => {
+      const fixture =
+        await createProductionHabitProgressFixture(
+          historical,
+        );
+
+      const first =
+        await executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        );
+
+      const before = await fixture.recordRef.get();
+
+      const second =
+        await executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        );
+
+      const after = await fixture.recordRef.get();
+
+      expect(second).toEqual(first);
+      expect(after.data()).toEqual(before.data());
+      expect(after.updateTime).toEqual(before.updateTime);
+
+      expect(after.data()?.version)
+        .toBe(fixture.record.version + 1);
+    },
+  );
+
+  it("rejects stale progress record identities", async () => {
+    const fixture =
+      await createProductionHabitProgressFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            expectedRecord: {
+              version: fixture.record.version + 1,
+              createdAt: fixture.record.createdAt,
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    expect(
+      (await fixture.recordRef.get()).data(),
+    ).toEqual(fixture.record);
+
+    await expectNoHabitMutationArtifacts(fixture);
+  });
+
+  it("rejects private notes injection", async () => {
+    const fixture =
+      await createProductionHabitProgressFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            notes: "Unauthorized private note",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await fixture.recordRef.get()).data(),
+    ).toEqual(fixture.record);
+
+    await expectNoHabitMutationArtifacts(fixture);
+  });
+});
