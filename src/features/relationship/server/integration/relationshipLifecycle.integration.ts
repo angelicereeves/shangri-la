@@ -10674,6 +10674,7 @@ type ProductionGrowthResourceType =
 
 async function createProductionGrowthFixture(
   resourceType: ProductionGrowthResourceType,
+  mode: "shared" | "associated" = "shared",
 ) {
   const owner = await createAccount();
   const recipient = await createAccount();
@@ -10835,7 +10836,7 @@ async function createProductionGrowthFixture(
   const selection = {
     relationshipId: connection.relationshipId,
     resource,
-    mode: "shared" as const,
+    mode,
     capabilities: [],
   };
 
@@ -10901,6 +10902,269 @@ describe("production Growth sharing", () => {
         ).rejects.toMatchObject({
           code: "NOT_FOUND",
         });
+      }, 30_000);
+    },
+  );
+});
+
+
+describe("production Growth discovery and permissions", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s discovery and permissions",
+    (resourceType) => {
+      it("discovers the canonical resource for its owner", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const page =
+          await fixture.dependencies.resources.discoverOwnedResources(
+            "growth",
+            resourceType,
+            {
+              ownerUserId: fixture.owner.uid,
+              limit: 10,
+            },
+          );
+
+        expect(page.items).toHaveLength(1);
+
+        expect(page.items[0]).toMatchObject({
+          title: fixture.title,
+          archived: false,
+        });
+
+        expect(page.nextCursor).toBeNull();
+      }, 30_000);
+
+      it("does not discover another user's shared resource as recipient-owned", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const page =
+          await fixture.dependencies.resources.discoverOwnedResources(
+            "growth",
+            resourceType,
+            {
+              ownerUserId: fixture.recipient.uid,
+              limit: 10,
+            },
+          );
+
+        expect(page.items).toEqual([]);
+        expect(page.nextCursor).toBeNull();
+
+        const shared = await fixture.retrieve();
+
+        expect(shared.resource).toEqual(fixture.resource);
+      }, 30_000);
+
+      it("does not expose associated Growth content to the recipient", async () => {
+        const fixture =
+          await createProductionGrowthFixture(
+            resourceType,
+            "associated",
+          );
+
+        expect(fixture.grant.mode).toBe("associated");
+        expect(fixture.grant.capabilities).toEqual([]);
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        const { listSharedResources } = await import(
+          "../access/sharedResourceListing"
+        );
+
+        const page = await listSharedResources(
+          fixture.recipient.uid,
+          {
+            module: "growth",
+            resourceType,
+            limit: 10,
+          },
+          fixture.dependencies.resources,
+        );
+
+        expect(page.items).toEqual([]);
+      }, 30_000);
+
+      it("lists the shared Growth resource for its authorized recipient", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { listSharedResources } = await import(
+          "../access/sharedResourceListing"
+        );
+
+        const page = await listSharedResources(
+          fixture.recipient.uid,
+          {
+            module: "growth",
+            resourceType,
+            limit: 10,
+          },
+          fixture.dependencies.resources,
+        );
+
+        expect(page.items).toHaveLength(1);
+
+        expect(page.items[0]).toMatchObject({
+          resource: fixture.resource,
+          summary: {
+            title: fixture.title,
+          },
+          permissions: {
+            canView: true,
+            canCollaborate: false,
+          },
+        });
+
+        expect(page.nextCursor).toBeNull();
+
+        const outsider = await createAccount();
+
+        const outsiderPage = await listSharedResources(
+          outsider.uid,
+          {
+            module: "growth",
+            resourceType,
+            limit: 10,
+          },
+          fixture.dependencies.resources,
+        );
+
+        expect(outsiderPage.items).toEqual([]);
+      }, 30_000);
+
+      it("rejects unsupported collaborative Growth grant creation", async () => {
+        const fixture =
+          await createProductionGrowthFixture(
+            resourceType,
+            "associated",
+          );
+
+        await expect(
+          createOwnedSharingGrant(
+            fixture.owner.uid,
+            {
+              ...fixture.selection,
+              mode: "collaborative",
+              capabilities: ["configuration.edit"],
+            },
+            fixture.dependencies.resources,
+          ),
+        ).rejects.toMatchObject({
+          code: "PERMISSION_DENIED",
+        });
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        const { listSharedResources } = await import(
+          "../access/sharedResourceListing"
+        );
+
+        const page = await listSharedResources(
+          fixture.recipient.uid,
+          {
+            module: "growth",
+            resourceType,
+            limit: 10,
+          },
+          fixture.dependencies.resources,
+        );
+
+        expect(page.items).toEqual([]);
+      }, 30_000);
+
+      it("rejects collaborative upgrades without changing the shared grant", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { updateOwnedSharingGrant } = await import(
+          "../sharing/sharingGrantMutations"
+        );
+
+        const { relationshipSharingGrantAdminRef } = await import(
+          "@/lib/firebase/relationshipAdminReferences"
+        );
+
+        const reference =
+          relationshipSharingGrantAdminRef(fixture.grant.id);
+
+        const before = (await reference.get()).data();
+
+        expect(before).toBeDefined();
+
+        await expect(
+          updateOwnedSharingGrant(
+            fixture.owner.uid,
+            {
+              grantId: fixture.grant.id,
+              expectedRevision: fixture.grant.revision,
+              mode: "collaborative",
+              capabilities: ["configuration.edit"],
+            },
+            fixture.dependencies.resources,
+          ),
+        ).rejects.toMatchObject({
+          code: "PERMISSION_DENIED",
+        });
+
+        expect((await reference.get()).data()).toEqual(before);
+
+        const result = await fixture.retrieve();
+
+        expect(result.permissions.canView).toBe(true);
+        expect(result.permissions.canCollaborate).toBe(false);
+      }, 30_000);
+
+      it("prevents recipients from modifying owner-controlled Growth grants", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { updateOwnedSharingGrant } = await import(
+          "../sharing/sharingGrantMutations"
+        );
+
+        const { relationshipSharingGrantAdminRef } = await import(
+          "@/lib/firebase/relationshipAdminReferences"
+        );
+
+        const reference =
+          relationshipSharingGrantAdminRef(fixture.grant.id);
+
+        const before = (await reference.get()).data();
+
+        expect(before).toBeDefined();
+
+        await expect(
+          updateOwnedSharingGrant(
+            fixture.recipient.uid,
+            {
+              grantId: fixture.grant.id,
+              expectedRevision: fixture.grant.revision,
+              mode: "shared",
+              capabilities: [],
+            },
+            fixture.dependencies.resources,
+          ),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect((await reference.get()).data()).toEqual(before);
+
+        const result = await fixture.retrieve();
+
+        expect(result.permissions.canView).toBe(true);
+        expect(result.permissions.canCollaborate).toBe(false);
       }, 30_000);
     },
   );
