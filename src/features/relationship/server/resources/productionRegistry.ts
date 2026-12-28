@@ -46,6 +46,10 @@ import {
 } from "./adapters/goalAdapters";
 
 import {
+  growthResourceAdapters,
+} from "./adapters/growthProductionAdapters";
+
+import {
   goalProgressMutationAdapters,
 } from "../collaboration/adapters/goalProgressAdapter";
 
@@ -62,6 +66,7 @@ export function createProductionRelationshipRegistries() {
     ...scheduleResourceAdapters,
     ...habitResourceAdapters,
     ...goalResourceAdapters,
+    ...growthResourceAdapters,
   ]);
 
   const operations = createCollaborativeOperationRegistry(
