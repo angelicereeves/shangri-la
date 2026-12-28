@@ -11169,3 +11169,215 @@ describe("production Growth discovery and permissions", () => {
     },
   );
 });
+
+
+/* =========================================================
+   Production Growth projection integrity
+========================================================= */
+
+const productionGrowthCollections = {
+  skill: COLLECTIONS.GROWTH_SKILLS,
+  "learning-item": COLLECTIONS.GROWTH_LEARNING_ITEMS,
+  interest: COLLECTIONS.GROWTH_INTERESTS,
+  "development-area": COLLECTIONS.GROWTH_DEVELOPMENT_AREAS,
+  "career-direction": COLLECTIONS.GROWTH_CAREER_DIRECTIONS,
+  "career-role": COLLECTIONS.GROWTH_CAREER_ROLES,
+  path: COLLECTIONS.GROWTH_PATHS,
+} as const;
+
+async function readProductionGrowthCanonical(
+  fixture: Awaited<ReturnType<typeof createProductionGrowthFixture>>,
+) {
+  const { growthAdminDocument } = await import(
+    "@/lib/firebase/growthAdminReferences"
+  );
+
+  const reference = growthAdminDocument(
+    fixture.database,
+    fixture.owner.uid,
+    productionGrowthCollections[fixture.resource.resourceType],
+    fixture.entityId,
+  );
+
+  const snapshot = await reference.get();
+  const canonical = snapshot.data();
+
+  expect(snapshot.exists).toBe(true);
+
+  if (!canonical) {
+    throw new Error("Expected a canonical Growth document.");
+  }
+
+  return { reference, canonical };
+}
+
+function expectedProductionGrowthProjection(
+  resourceType: ProductionGrowthResourceType,
+  canonical: FirebaseFirestore.DocumentData,
+): Record<string, unknown> {
+  const presentation = {
+    title: canonical.title,
+    description: canonical.description ?? null,
+    version: canonical.version,
+  };
+
+  switch (resourceType) {
+    case "skill":
+      return {
+        ...presentation,
+        currentProficiency: canonical.currentProficiency,
+        targetProficiency: canonical.targetProficiency ?? null,
+      };
+
+    case "interest":
+    case "development-area":
+    case "career-role":
+      return presentation;
+
+    case "career-direction":
+      return {
+        ...presentation,
+        status: canonical.status,
+        targetDate: canonical.targetDate ?? null,
+      };
+
+    case "learning-item":
+      return {
+        ...presentation,
+        type: canonical.type,
+        status: canonical.status,
+        targetCompletionDate:
+          canonical.targetCompletionDate ?? null,
+        startedAt: canonical.startedAt ?? null,
+        completedAt: canonical.completedAt ?? null,
+        progress: {
+          progressMode: canonical.progressMode,
+          progressBasisPoints: canonical.progressBasisPoints,
+          totalUnits: canonical.totalUnits,
+          completedUnits: canonical.completedUnits,
+        },
+        units: {
+          items: [],
+          hasMore: false,
+          limit: 100,
+        },
+      };
+
+    case "path":
+      return {
+        ...presentation,
+        status: canonical.status,
+        targetCompletionDate:
+          canonical.targetCompletionDate ?? null,
+        startedAt: canonical.startedAt ?? null,
+        completedAt: canonical.completedAt ?? null,
+        progress: {
+          totalSteps: canonical.totalSteps,
+          completedSteps: canonical.completedSteps,
+          progressBasisPoints: canonical.progressBasisPoints,
+        },
+        steps: {
+          items: [],
+          hasMore: false,
+          limit: 100,
+        },
+      };
+  }
+}
+
+describe("production Growth projection integrity", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s projection",
+    (resourceType) => {
+      it("returns exactly the permitted canonical content", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        const result = await fixture.retrieve();
+
+        expect(canonical.title).toBe(fixture.title);
+        expect(canonical.description).toBe(
+          "Public Growth description",
+        );
+
+        expect(result.content).toStrictEqual(
+          expectedProductionGrowthProjection(
+            resourceType,
+            canonical,
+          ),
+        );
+      }, 30_000);
+
+      it("returns only the permitted resource summary", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        const result = await fixture.retrieve();
+
+        expect(result.summary).toStrictEqual({
+          reference: fixture.resource,
+          title: canonical.title,
+          description: canonical.description ?? null,
+          categoryId: null,
+          categoryLabel: null,
+          archived: false,
+          updatedAt: canonical.updatedAt,
+        });
+      }, 30_000);
+
+      it("does not expose canonical ownership or persistence metadata inside content", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        expect(canonical.userId).toBe(fixture.owner.uid);
+        expect(canonical.id).toBe(fixture.entityId);
+
+        const result = await fixture.retrieve();
+
+        expect(result.content).not.toHaveProperty("userId");
+        expect(result.content).not.toHaveProperty("id");
+        expect(result.content).not.toHaveProperty("createdAt");
+        expect(result.content).not.toHaveProperty("updatedAt");
+        expect(result.content).not.toHaveProperty("archivedAt");
+        expect(result.content).not.toHaveProperty("schemaVersion");
+
+        expect(JSON.stringify(result.content)).not.toContain(
+          fixture.owner.uid,
+        );
+
+        expect(result.content).toStrictEqual(
+          expectedProductionGrowthProjection(
+            resourceType,
+            canonical,
+          ),
+        );
+      }, 30_000);
+
+      it("does not modify canonical Growth state during shared retrieval", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        const first = await fixture.retrieve();
+        const second = await fixture.retrieve();
+
+        expect(second.content).toStrictEqual(first.content);
+
+        expect(
+          (await reference.get()).data(),
+        ).toStrictEqual(canonical);
+      }, 30_000);
+    },
+  );
+});
