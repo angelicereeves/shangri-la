@@ -11587,3 +11587,387 @@ describe("production Growth populated child privacy", () => {
     });
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth child lifecycle integrity
+========================================================= */
+
+describe("production Growth child lifecycle integrity", () => {
+  it("excludes archived Learning units and restores their shared projection", async () => {
+    const fixture =
+      await createProductionGrowthFixture("learning-item");
+
+    const { executeGrowthLearningMutation } = await import(
+      "@/features/growth/server/learning/executeMutation"
+    );
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const mutate = (
+      operationType: string,
+      payload: object,
+    ) =>
+      executeGrowthLearningMutation(
+        {
+          userId: fixture.owner.uid,
+          request: {
+            operationId: randomUUID(),
+            operationType,
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+    const first = await mutate("learning.createUnit", {
+      learningItemId: fixture.entityId,
+      title: "First visible unit",
+      order: 0,
+    });
+
+    const second = await mutate("learning.createUnit", {
+      learningItemId: fixture.entityId,
+      title: "Second visible unit",
+      order: 1,
+    });
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      units: {
+        items: [
+          { id: first.entityId },
+          { id: second.entityId },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    const archived = await mutate("learning.archiveUnit", {
+      entityId: first.entityId,
+      expectedVersion: first.version,
+    });
+
+    const archivedProjection = await fixture.retrieve();
+
+    expect(archivedProjection.content).toMatchObject({
+      units: {
+        items: [{ id: second.entityId }],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    expect(
+      JSON.stringify(archivedProjection.content),
+    ).not.toContain(first.entityId);
+
+    expect(archivedProjection.content).toMatchObject({
+      progress: {
+        totalUnits: 1,
+        completedUnits: 0,
+      },
+    });
+
+    await mutate("learning.restoreUnit", {
+      entityId: first.entityId,
+      expectedVersion: archived.version,
+    });
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      units: {
+        items: [
+          { id: first.entityId },
+          { id: second.entityId },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+      progress: {
+        totalUnits: 2,
+        completedUnits: 0,
+      },
+    });
+  }, 30_000);
+
+  it("reconciles shared Learning progress after completion, archival and restoration", async () => {
+    const fixture =
+      await createProductionGrowthFixture("learning-item");
+
+    const { executeGrowthLearningMutation } = await import(
+      "@/features/growth/server/learning/executeMutation"
+    );
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const mutate = (
+      operationType: string,
+      payload: object,
+    ) =>
+      executeGrowthLearningMutation(
+        {
+          userId: fixture.owner.uid,
+          request: {
+            operationId: randomUUID(),
+            operationType,
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+    const first = await mutate("learning.createUnit", {
+      learningItemId: fixture.entityId,
+      title: "First measured unit",
+      order: 0,
+    });
+
+    const second = await mutate("learning.createUnit", {
+      learningItemId: fixture.entityId,
+      title: "Second measured unit",
+      order: 1,
+    });
+
+    const { canonical } =
+      await readProductionGrowthCanonical(fixture);
+
+    await mutate("learning.setProgressMode", {
+      entityId: fixture.entityId,
+      expectedVersion: canonical.version,
+      progressMode: "units",
+    });
+
+    const completed = await mutate("learning.updateUnit", {
+      entityId: first.entityId,
+      expectedVersion: first.version,
+      changes: {
+        status: "completed",
+      },
+    });
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      progress: {
+        progressMode: "units",
+        totalUnits: 2,
+        completedUnits: 1,
+        progressBasisPoints: 5000,
+      },
+      units: {
+        items: [
+          {
+            id: first.entityId,
+            status: "completed",
+          },
+          {
+            id: second.entityId,
+          },
+        ],
+      },
+    });
+
+    const archived = await mutate("learning.archiveUnit", {
+      entityId: first.entityId,
+      expectedVersion: completed.version,
+    });
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      progress: {
+        progressMode: "units",
+        totalUnits: 1,
+        completedUnits: 0,
+        progressBasisPoints: 0,
+      },
+      units: {
+        items: [{ id: second.entityId }],
+      },
+    });
+
+    await mutate("learning.restoreUnit", {
+      entityId: first.entityId,
+      expectedVersion: archived.version,
+    });
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      progress: {
+        progressMode: "units",
+        totalUnits: 2,
+        completedUnits: 1,
+        progressBasisPoints: 5000,
+      },
+      units: {
+        items: [
+          {
+            id: first.entityId,
+            status: "completed",
+          },
+          {
+            id: second.entityId,
+          },
+        ],
+      },
+    });
+  }, 30_000);
+
+  it("reconciles shared Development Path progress after completion, archival and restoration", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const { executeGrowthPathMutation } = await import(
+      "@/features/growth/server/paths/executeMutation"
+    );
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const mutate = (
+      operationType: string,
+      payload: object,
+    ) =>
+      executeGrowthPathMutation(
+        {
+          userId: fixture.owner.uid,
+          request: {
+            operationId: randomUUID(),
+            operationType,
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+    const createStep = async (title: string) => {
+      const { canonical } =
+        await readProductionGrowthCanonical(fixture);
+
+      return mutate("path.createStep", {
+        pathId: fixture.entityId,
+        expectedPathVersion: canonical.version,
+        title,
+      });
+    };
+
+    const mutateStep = async (
+      entityId: string,
+      operationType: string,
+      payload: object = {},
+    ) => {
+      const { canonical } =
+        await readProductionGrowthCanonical(fixture);
+
+      const reference = growthAdminDocument(
+        fixture.database,
+        fixture.owner.uid,
+        COLLECTIONS.GROWTH_PATH_STEPS,
+        entityId,
+      );
+
+      const child = (await reference.get()).data();
+
+      if (!child) {
+        throw new Error("Expected a canonical Path step.");
+      }
+
+      return mutate(operationType, {
+        entityId,
+        expectedVersion: child.version,
+        pathId: fixture.entityId,
+        expectedPathVersion: canonical.version,
+        ...payload,
+      });
+    };
+
+    const first = await createStep("First measured step");
+    const second = await createStep("Second measured step");
+
+    const { canonical } =
+      await readProductionGrowthCanonical(fixture);
+
+    await mutate("path.setStatus", {
+      entityId: fixture.entityId,
+      expectedVersion: canonical.version,
+      status: "active",
+    });
+
+    await mutateStep(
+      first.entityId,
+      "path.setStepStatus",
+      { status: "completed" },
+    );
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      progress: {
+        totalSteps: 2,
+        completedSteps: 1,
+        progressBasisPoints: 5000,
+      },
+      steps: {
+        items: [
+          {
+            id: first.entityId,
+            status: "completed",
+          },
+          {
+            id: second.entityId,
+          },
+        ],
+      },
+    });
+
+    await mutateStep(
+      first.entityId,
+      "path.archiveStep",
+    );
+
+    const archivedProjection = await fixture.retrieve();
+
+    expect(archivedProjection.content).toMatchObject({
+      progress: {
+        totalSteps: 1,
+        completedSteps: 0,
+        progressBasisPoints: 0,
+      },
+      steps: {
+        items: [{ id: second.entityId }],
+      },
+    });
+
+    expect(
+      JSON.stringify(archivedProjection.content),
+    ).not.toContain(first.entityId);
+
+    await mutateStep(
+      first.entityId,
+      "path.restoreStep",
+    );
+
+    expect((await fixture.retrieve()).content).toMatchObject({
+      progress: {
+        totalSteps: 2,
+        completedSteps: 1,
+        progressBasisPoints: 5000,
+      },
+      steps: {
+        items: [
+          {
+            id: first.entityId,
+            status: "completed",
+          },
+          {
+            id: second.entityId,
+          },
+        ],
+      },
+    });
+  }, 30_000);
+});
