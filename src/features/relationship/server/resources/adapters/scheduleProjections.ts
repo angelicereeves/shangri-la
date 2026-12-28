@@ -1,0 +1,111 @@
+import type {
+  ScheduleActivity,
+  ScheduleTemplate,
+  ScheduleAssignment,
+  DailyScheduleRecord,
+} from "@/types/schedule";
+
+import type {
+  SharedResourceValue,
+} from "@/types/relationship/sharedResources";
+
+export function projectScheduleActivity(
+  activity: ScheduleActivity,
+): SharedResourceValue {
+  return {
+    id: activity.id,
+    title: activity.title,
+    description: activity.description ?? null,
+    category: activity.category,
+    color: activity.color,
+    icon: activity.icon,
+    priority: activity.priority,
+    optional: activity.optional,
+    sortOrder: activity.sortOrder,
+
+    timing: {
+      mode: activity.timing.mode,
+      startTime:
+        activity.timing.startTime ?? null,
+      endTime:
+        activity.timing.endTime ?? null,
+      durationMinutes:
+        activity.timing.durationMinutes ?? null,
+      endsNextDay:
+        activity.timing.endsNextDay ?? false,
+    },
+  };
+}
+
+export function projectScheduleTemplate(
+  template: ScheduleTemplate,
+): Record<string, SharedResourceValue> {
+  return {
+    name: template.name,
+    description: template.description ?? null,
+    type: template.type,
+    color: template.color,
+    icon: template.icon,
+    version: template.version,
+    archived: template.archived,
+
+    activities: template.activities.map(
+      projectScheduleActivity,
+    ),
+  };
+}
+
+export function projectScheduleAssignment(
+  assignment: ScheduleAssignment,
+): Record<string, SharedResourceValue> {
+  return {
+    label: assignment.label ?? null,
+    enabled: assignment.enabled,
+    priority: assignment.priority,
+
+    recurrence: {
+      type: assignment.recurrence.type,
+      startDate:
+        assignment.recurrence.startDate,
+      endDate:
+        assignment.recurrence.endDate ?? null,
+      daysOfWeek:
+        assignment.recurrence.daysOfWeek ?? [],
+    },
+  };
+}
+
+export function projectDailyScheduleRecord(
+  record: DailyScheduleRecord,
+): Record<string, SharedResourceValue> {
+  return {
+    dateKey: record.dateKey,
+    dayOfWeek: record.dayOfWeek,
+    timezone: record.timezone,
+    source: record.source,
+    templateName: record.templateName ?? null,
+    finalizedAt: record.finalizedAt ?? null,
+
+    activities: record.activities.map(
+      ({ activity, progress }) => ({
+        activity:
+          projectScheduleActivity(activity),
+
+        occurrenceId:
+          activity.occurrenceId,
+
+        progress: {
+          status: progress.status,
+          startedAt:
+            progress.startedAt ?? null,
+          completedAt:
+            progress.completedAt ?? null,
+          actualDurationMinutes:
+            progress.actualDurationMinutes ?? null,
+          completionPercentage:
+            progress.completionPercentage ?? null,
+        },
+      }),
+    ),
+  };
+}
