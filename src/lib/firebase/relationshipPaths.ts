@@ -1,0 +1,92 @@
+import {
+  relationshipIdentifierSchema,
+} from "@/lib/validation/relationship/connections";
+
+export const RELATIONSHIP_COLLECTIONS = {
+  RECORDS: "relationships",
+  CONNECTIONS: "relationshipConnections",
+  INVITATIONS: "relationshipInvitations",
+  CONNECTION_PAIRS: "relationshipConnectionPairs",
+  SHARING_GRANTS: "relationshipSharingGrants",
+  NOTIFICATIONS: "notifications",
+} as const;
+
+function identifier(value: string): string {
+  return relationshipIdentifierSchema.parse(value);
+}
+
+export function relationshipRecordsPath(
+  ownerUserId: string,
+): string {
+  return [
+    "users",
+    identifier(ownerUserId),
+    RELATIONSHIP_COLLECTIONS.RECORDS,
+  ].join("/");
+}
+
+export function relationshipRecordPath(
+  ownerUserId: string,
+  relationshipId: string,
+): string {
+  return [
+    relationshipRecordsPath(ownerUserId),
+    identifier(relationshipId),
+  ].join("/");
+}
+
+export function relationshipConnectionPath(
+  connectionId: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.CONNECTIONS,
+    identifier(connectionId),
+  ].join("/");
+}
+
+export function relationshipInvitationPath(
+  invitationId: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.INVITATIONS,
+    identifier(invitationId),
+  ].join("/");
+}
+
+export function relationshipConnectionPairPath(
+  pairId: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.CONNECTION_PAIRS,
+    identifier(pairId),
+  ].join("/");
+}
+
+export function relationshipSharingGrantPath(
+  grantId: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.SHARING_GRANTS,
+    identifier(grantId),
+  ].join("/");
+}
+
+export function userNotificationsPath(
+  userId: string,
+): string {
+  return [
+    "users",
+    identifier(userId),
+    RELATIONSHIP_COLLECTIONS.NOTIFICATIONS,
+  ].join("/");
+}
+
+export function userNotificationPath(
+  userId: string,
+  notificationId: string,
+): string {
+  return [
+    userNotificationsPath(userId),
+    identifier(notificationId),
+  ].join("/");
+}
