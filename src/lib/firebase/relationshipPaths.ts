@@ -6,6 +6,8 @@ export const RELATIONSHIP_COLLECTIONS = {
   RECORDS: "relationships",
   CONNECTIONS: "relationshipConnections",
   INVITATIONS: "relationshipInvitations",
+  CONNECTION_CODES: "relationshipConnectionCodes",
+  INVITATION_PAIRS: "relationshipInvitationPairs",
   CONNECTION_PAIRS: "relationshipConnectionPairs",
   SHARING_GRANTS: "relationshipSharingGrants",
   NOTIFICATIONS: "notifications",
@@ -88,5 +90,24 @@ export function userNotificationPath(
   return [
     userNotificationsPath(userId),
     identifier(notificationId),
+  ].join("/");
+}
+
+
+export function relationshipConnectionCodePath(
+  codeDigest: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.CONNECTION_CODES,
+    identifier(codeDigest),
+  ].join("/");
+}
+
+export function relationshipInvitationPairPath(
+  pairId: string,
+): string {
+  return [
+    RELATIONSHIP_COLLECTIONS.INVITATION_PAIRS,
+    identifier(pairId),
   ].join("/");
 }

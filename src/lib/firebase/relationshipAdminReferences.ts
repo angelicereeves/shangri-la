@@ -10,6 +10,8 @@ import {
   relationshipConnectionPath,
   relationshipConnectionPairPath,
   relationshipInvitationPath,
+  relationshipConnectionCodePath,
+  relationshipInvitationPairPath,
   relationshipSharingGrantPath,
   userNotificationsPath,
   userNotificationPath,
@@ -84,5 +86,22 @@ export function userNotificationAdminRef(
       userId,
       notificationId,
     ),
+  );
+}
+
+
+export function relationshipConnectionCodeAdminRef(
+  codeDigest: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipConnectionCodePath(codeDigest),
+  );
+}
+
+export function relationshipInvitationPairAdminRef(
+  pairId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    relationshipInvitationPairPath(pairId),
   );
 }
