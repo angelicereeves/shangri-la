@@ -13494,3 +13494,388 @@ describe("production Growth resource lifecycle", () => {
     });
   }
 });
+
+/* =========================================================
+   Production Growth grant lifecycle
+========================================================= */
+
+async function readProductionGrowthGrant(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const { relationshipSharingGrantAdminRef } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const snapshot = await relationshipSharingGrantAdminRef(
+    fixture.grant.id,
+  ).get();
+
+  expect(snapshot.exists).toBe(true);
+
+  return snapshot.data();
+}
+
+async function revokeProductionGrowthGrant(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const { revokeOwnedSharingGrant } = await import(
+    "../sharing/sharingGrantMutations"
+  );
+
+  return revokeOwnedSharingGrant(
+    fixture.owner.uid,
+    {
+      grantId: fixture.grant.id,
+      expectedRevision: fixture.grant.revision,
+    },
+  );
+}
+
+async function assertProductionGrowthRecipientDenied(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  await expect(
+    fixture.retrieve(),
+  ).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  const listing =
+    await listProductionGrowthSharedResources(fixture);
+
+  expect(listing.items).toEqual([]);
+}
+
+async function assertProductionGrowthOwnerDiscovery(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const page =
+    await fixture.dependencies.resources.discoverOwnedResources(
+      "growth",
+      fixture.resource.resourceType,
+      {
+        ownerUserId: fixture.owner.uid,
+        limit: 10,
+      },
+    );
+
+  expect(page.items).toHaveLength(1);
+
+  expect(page.items[0]).toMatchObject({
+    reference: fixture.resource,
+    title: fixture.title,
+    archived: false,
+  });
+
+  expect(page.nextCursor).toBeNull();
+}
+
+describe("production Growth grant lifecycle", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`revokes recipient access to ${resourceType} without changing canonical data`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(fixture.grant);
+
+      await expect(
+        fixture.retrieve(),
+      ).resolves.toMatchObject({
+        grantId: fixture.grant.id,
+      });
+
+      expect(
+        (await listProductionGrowthSharedResources(fixture))
+          .items,
+      ).toHaveLength(1);
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      expect(revoked).toMatchObject({
+        id: fixture.grant.id,
+        status: "revoked",
+        revision: fixture.grant.revision + 1,
+        resource: fixture.resource,
+        createdAt: fixture.grant.createdAt,
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+
+      const repeated =
+        await revokeProductionGrowthGrant(fixture);
+
+      expect(repeated).toStrictEqual(revoked);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+    }, 30_000);
+
+    it(`preserves ${resourceType} revocation across archive and restore`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const initial =
+        await readProductionGrowthCanonical(fixture);
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+
+      await mutateProductionGrowthLifecycle(
+        fixture,
+        "archive",
+      );
+
+      const archived =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(archived.canonical.archivedAt).toEqual(
+        expect.any(String),
+      );
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+
+      await mutateProductionGrowthLifecycle(
+        fixture,
+        "restore",
+      );
+
+      const restored =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(restored.canonical.archivedAt).toBeUndefined();
+
+      expect(restored.canonical.version).toBe(
+        initial.canonical.version + 2,
+      );
+
+      expect(restored.canonical.title).toBe(
+        initial.canonical.title,
+      );
+
+      expect(restored.canonical.description).toBe(
+        initial.canonical.description,
+      );
+
+      await assertProductionGrowthRecipientDenied(fixture);
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      expect(
+        (await restored.reference.get()).data(),
+      ).toStrictEqual(restored.canonical);
+    }, 30_000);
+
+    it(`explicitly reshares ${resourceType} with correct grant revision integrity`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const { reshareOwnedGrant } = await import(
+        "../sharing/sharingGrantMutations"
+      );
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      const initialShared = await fixture.retrieve();
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+
+      await expect(
+        createOwnedSharingGrant(
+          fixture.owner.uid,
+          fixture.selection,
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+
+      await expect(
+        reshareOwnedGrant(
+          fixture.owner.uid,
+          {
+            grantId: revoked.id,
+            expectedRevision: fixture.grant.revision,
+            mode: "shared",
+            capabilities: [],
+          },
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      const reshared = await reshareOwnedGrant(
+        fixture.owner.uid,
+        {
+          grantId: revoked.id,
+          expectedRevision: revoked.revision,
+          mode: "shared",
+          capabilities: [],
+        },
+        fixture.dependencies.resources,
+      );
+
+      expect(reshared).toMatchObject({
+        id: fixture.grant.id,
+        status: "active",
+        revision: revoked.revision + 1,
+        createdAt: fixture.grant.createdAt,
+        ownerUserId: fixture.owner.uid,
+        recipientUserId: fixture.recipient.uid,
+        relationshipId: fixture.grant.relationshipId,
+        connectionId: fixture.grant.connectionId,
+        resource: fixture.resource,
+        mode: "shared",
+        capabilities: [],
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(reshared);
+
+      const shared = await fixture.retrieve();
+
+      expect(shared.grantId).toBe(fixture.grant.id);
+
+      expect(shared.content).toStrictEqual(
+        initialShared.content,
+      );
+
+      expect(shared.summary).toStrictEqual(
+        initialShared.summary,
+      );
+
+      expect(shared.permissions.canView).toBe(true);
+      expect(shared.permissions.canCollaborate).toBe(false);
+
+      const listing =
+        await listProductionGrowthSharedResources(fixture);
+
+      expect(listing.items).toHaveLength(1);
+
+      expect(listing.items[0].summary.reference)
+        .toStrictEqual(fixture.resource);
+
+      await expect(
+        reshareOwnedGrant(
+          fixture.owner.uid,
+          {
+            grantId: reshared.id,
+            expectedRevision: reshared.revision,
+            mode: "shared",
+            capabilities: [],
+          },
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(reshared);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+    }, 30_000);
+
+    it(`rejects unauthorized ${resourceType} grant resharing without persisted changes`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const { reshareOwnedGrant } = await import(
+        "../sharing/sharingGrantMutations"
+      );
+
+      const outsider = await createAccount();
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      const request = {
+        grantId: revoked.id,
+        expectedRevision: revoked.revision,
+        mode: "shared",
+        capabilities: [],
+      };
+
+      for (const actorUserId of [
+        fixture.recipient.uid,
+        outsider.uid,
+      ]) {
+        await expect(
+          reshareOwnedGrant(
+            actorUserId,
+            request,
+            fixture.dependencies.resources,
+          ),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(revoked);
+
+        expect(
+          (await before.reference.get()).data(),
+        ).toStrictEqual(before.canonical);
+
+        await assertProductionGrowthRecipientDenied(fixture);
+      }
+
+      await expect(
+        getSharedResource(
+          outsider.uid,
+          { grantId: revoked.id },
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+    }, 30_000);
+  }
+});
