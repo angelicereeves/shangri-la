@@ -9,6 +9,11 @@ import type {
   SharedResourceValue,
 } from "@/types/relationship/sharedResources";
 
+import {
+  projectCollaborativeAssignmentState,
+  getAssignmentStateFingerprint,
+} from "../../../shared/collaboration/scheduleAssignmentState";
+
 export function projectScheduleActivity(
   activity: ScheduleActivity,
 ): SharedResourceValue {
@@ -59,19 +64,10 @@ export function projectScheduleAssignment(
   assignment: ScheduleAssignment,
 ): Record<string, SharedResourceValue> {
   return {
-    label: assignment.label ?? null,
-    enabled: assignment.enabled,
-    priority: assignment.priority,
+    ...projectCollaborativeAssignmentState(assignment),
 
-    recurrence: {
-      type: assignment.recurrence.type,
-      startDate:
-        assignment.recurrence.startDate,
-      endDate:
-        assignment.recurrence.endDate ?? null,
-      daysOfWeek:
-        assignment.recurrence.daysOfWeek ?? [],
-    },
+    stateFingerprint:
+      getAssignmentStateFingerprint(assignment),
   };
 }
 

@@ -82,24 +82,6 @@ describe("production Relationship registries", () => {
     ).toThrow();
   });
 
-  it.each(["assignment"])(
-    "does not enable collaboration for %s",
-    (resourceType) => {
-      const { resources } =
-        createProductionRelationshipRegistries();
-
-      expect(() =>
-        resources.registry.assertSupportedMode(
-          {
-            ...resource,
-            resourceType,
-          },
-          "collaborative",
-        ),
-      ).toThrow();
-    },
-  );
-
   it("rejects unimplemented operations", () => {
     const { operations } =
       createProductionRelationshipRegistries();
@@ -187,6 +169,71 @@ describe("production Schedule template registration", () => {
       operations.resolveOperation(
         template,
         "template.archive",
+      ),
+    ).toThrow();
+  });
+});
+
+describe("production Schedule assignment registration", () => {
+  const assignment = {
+    ...resource,
+    resourceType: "assignment",
+    resourceId: "test-assignment",
+  };
+
+  it("supports collaborative assignments", () => {
+    const { resources } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      resources.registry.assertSupportedMode(
+        assignment,
+        "collaborative",
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ["assignment.update", "assignment.edit"],
+    ["recurrence.update", "recurrence.edit"],
+  ])("registers %s with %s", (operation, capability) => {
+    const { resources, operations } =
+      createProductionRelationshipRegistries();
+
+    expect(
+      operations.resolveOperation(
+        assignment,
+        operation,
+      ).definition,
+    ).toEqual({
+      module: "schedule",
+      resourceType: "assignment",
+      operation,
+      requiredCapability: capability,
+    });
+
+    expect(() =>
+      resources.registry.assertSupportedCapabilities(
+        assignment,
+        [capability],
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    "assignment.delete",
+    "assignment.disable",
+    "assignment.enable",
+    "assignment.split",
+    "assignment.replaceTemplate",
+  ])("rejects owner-only operation %s", (operation) => {
+    const { operations } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      operations.resolveOperation(
+        assignment,
+        operation,
       ),
     ).toThrow();
   });

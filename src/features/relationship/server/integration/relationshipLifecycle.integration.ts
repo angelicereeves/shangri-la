@@ -5282,3 +5282,554 @@ describe("production Schedule template collaboration", () => {
     ).toBe(false);
   });
 });
+
+async function createProductionAssignmentFixture(
+  capabilities: string[] = ["assignment.edit"],
+  mode: "shared" | "collaborative" = "collaborative",
+) {
+  const {
+    createTestScheduleAssignment,
+    createTestScheduleTemplate,
+  } = await import("@/features/schedule/testing/fixtures");
+
+  const {
+    getAssignmentStateFingerprint,
+  } = await import(
+    "../../shared/collaboration/scheduleAssignmentState"
+  );
+
+  const {
+    COLLECTIONS: collections,
+    DOCUMENTS: documents,
+  } = await import("@/config/database");
+
+  const {
+    getDateKey,
+  } = await import("@/lib/utils/datetime");
+
+  const {
+    addCalendarDays,
+  } = await import(
+    "@/features/schedule/utils/recurrence"
+  );
+
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection =
+    await createSharingConnection(owner, recipient);
+
+  const dependencies =
+    createProductionRelationshipRegistries();
+
+  const database = getFirebaseAdminFirestore();
+
+  const ownerRef = database
+    .collection(collections.USERS)
+    .doc(owner.uid);
+
+  const today = getDateKey(new Date(), "UTC");
+
+  const startDate = addCalendarDays(today, 30);
+
+  const template = createTestScheduleTemplate({
+    userId: owner.uid,
+  });
+
+  const assignment = createTestScheduleAssignment({
+    userId: owner.uid,
+    templateId: template.id,
+    label: "Original assignment",
+    priority: 10,
+    recurrence: {
+      type: "daily",
+      startDate,
+    },
+  });
+
+  const assignmentRef = ownerRef
+    .collection(collections.SCHEDULE_ASSIGNMENTS)
+    .doc(assignment.id);
+
+  const templateRef = ownerRef
+    .collection(collections.SCHEDULE_TEMPLATES)
+    .doc(template.id);
+
+  const revisionRef = ownerRef
+    .collection("scheduleMetadata")
+    .doc("state");
+
+  const preferencesRef = ownerRef
+    .collection(collections.PREFERENCES)
+    .doc(documents.GENERAL_PREFERENCES);
+
+  await Promise.all([
+    assignmentRef.set(
+      JSON.parse(JSON.stringify(assignment)),
+    ),
+
+    templateRef.set(
+      JSON.parse(JSON.stringify(template)),
+    ),
+
+    preferencesRef.set({
+      regional: {
+        timezone: "UTC",
+        locale: "en-US",
+        timeFormat: "24-hour",
+        measurementSystem: "metric",
+        weekStartsOn: "monday",
+      },
+    }, {
+      merge: true,
+    }),
+  ]);
+
+  const resource = {
+    module: "schedule" as const,
+    resourceType: "assignment",
+    resourceId: assignment.id,
+    ownerUserId: owner.uid,
+  };
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    {
+      relationshipId: connection.relationshipId,
+      resource,
+      mode,
+      capabilities:
+        mode === "collaborative"
+          ? capabilities
+          : [],
+    },
+    dependencies.resources,
+  );
+
+  const expected = {
+    expectedUpdatedAt: assignment.updatedAt,
+    expectedStateFingerprint:
+      getAssignmentStateFingerprint(assignment),
+  };
+
+  const request = {
+    mutationId: randomUUID(),
+    grantId: grant.id,
+    expectedGrantRevision: grant.revision,
+    resource,
+    operation: "assignment.update",
+    payload: {
+      ...expected,
+      changes: {
+        label: "Collaboratively updated assignment",
+      },
+    },
+  };
+
+  const receiptId = createCollaborativeReceiptId(
+    recipient.uid,
+    request.mutationId,
+  );
+
+  const notificationId =
+    createCollaborativeNotificationId(
+      owner.uid,
+      recipient.uid,
+      request.mutationId,
+    );
+
+  const activityId = createCollaborativeActivityId(
+    recipient.uid,
+    request.mutationId,
+  );
+
+  const artifacts = {
+    receipt: database
+      .collection("relationshipCollaborativeMutationReceipts")
+      .doc(receiptId),
+
+    notification: ownerRef
+      .collection("notifications")
+      .doc(notificationId),
+
+    activity: ownerRef
+      .collection("collaborativeActivity")
+      .doc(activityId),
+  };
+
+  const recurrence = {
+    type: "weekly" as const,
+    startDate: addCalendarDays(startDate, 7),
+    daysOfWeek: ["monday", "friday"],
+  };
+
+  return {
+    owner,
+    recipient,
+    dependencies,
+    assignment,
+    assignmentRef,
+    templateRef,
+    revisionRef,
+    expected,
+    request,
+    recurrence,
+    artifacts,
+    receiptId,
+    notificationId,
+    originalAssignment:
+      (await assignmentRef.get()).data(),
+  };
+}
+
+type ProductionAssignmentFixture =
+  Awaited<ReturnType<typeof createProductionAssignmentFixture>>;
+
+async function expectNoAssignmentMutationWrites(
+  fixture: ProductionAssignmentFixture,
+) {
+  expect(
+    (await fixture.assignmentRef.get()).data(),
+  ).toEqual(fixture.originalAssignment);
+
+  expect(
+    (await fixture.revisionRef.get()).exists,
+  ).toBe(false);
+
+  for (const reference of Object.values(fixture.artifacts)) {
+    expect((await reference.get()).exists)
+      .toBe(false);
+  }
+}
+
+async function expectAssignmentMutationArtifacts(
+  fixture: ProductionAssignmentFixture,
+  result: Awaited<
+    ReturnType<typeof executeCollaborativeMutation>
+  >,
+) {
+  expect(result.changed).toBe(true);
+
+  expect(result.notificationId)
+    .toBe(fixture.notificationId);
+
+  expect(
+    (await fixture.revisionRef.get()).data(),
+  ).toMatchObject({
+    userId: fixture.owner.uid,
+    revision: 1,
+  });
+
+  const receipt = parseStoredCollaborativeReceipt(
+    (await fixture.artifacts.receipt.get()).data(),
+    fixture.receiptId,
+  );
+
+  expect(receipt.result).toEqual(result);
+
+  expect(
+    (await fixture.artifacts.notification.get()).exists,
+  ).toBe(true);
+
+  expect(
+    (await fixture.artifacts.activity.get()).exists,
+  ).toBe(true);
+}
+
+describe("production Schedule assignment collaboration", () => {
+  it("atomically persists assignment changes and collaborative artifacts", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    const beforeTemplate =
+      await fixture.templateRef.get();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    expect(
+      (await fixture.assignmentRef.get()).data(),
+    ).toMatchObject({
+      userId: fixture.owner.uid,
+      label: "Collaboratively updated assignment",
+      templateId: fixture.assignment.templateId,
+      priority: fixture.assignment.priority,
+      enabled: true,
+      recurrence: fixture.assignment.recurrence,
+    });
+
+    expect(
+      (await fixture.templateRef.get()).updateTime,
+    ).toEqual(beforeTemplate.updateTime);
+
+    await expectAssignmentMutationArtifacts(
+      fixture,
+      result,
+    );
+  });
+
+  it("allows authorized recurrence collaboration", async () => {
+    const fixture =
+      await createProductionAssignmentFixture([
+        "recurrence.edit",
+      ]);
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        operation: "recurrence.update",
+        payload: {
+          ...fixture.expected,
+          recurrence: fixture.recurrence,
+        },
+      },
+      fixture.dependencies,
+    );
+
+    expect(
+      (await fixture.assignmentRef.get()).data(),
+    ).toMatchObject({
+      recurrence: fixture.recurrence,
+      label: fixture.assignment.label,
+      priority: fixture.assignment.priority,
+      templateId: fixture.assignment.templateId,
+    });
+
+    await expectAssignmentMutationArtifacts(
+      fixture,
+      result,
+    );
+  });
+
+  it("preserves assignment and revision state on idempotent retries", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    const first = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const beforeAssignment =
+      await fixture.assignmentRef.get();
+
+    const beforeRevision =
+      await fixture.revisionRef.get();
+
+    const beforeArtifacts = await Promise.all(
+      Object.values(fixture.artifacts)
+        .map((reference) => reference.get()),
+    );
+
+    const second = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    expect(second).toEqual(first);
+
+    expect(
+      (await fixture.assignmentRef.get()).updateTime,
+    ).toEqual(beforeAssignment.updateTime);
+
+    expect(
+      (await fixture.revisionRef.get()).updateTime,
+    ).toEqual(beforeRevision.updateTime);
+
+    const afterArtifacts = await Promise.all(
+      Object.values(fixture.artifacts)
+        .map((reference) => reference.get()),
+    );
+
+    expect(
+      afterArtifacts.map((item) => item.updateTime),
+    ).toEqual(
+      beforeArtifacts.map((item) => item.updateTime),
+    );
+  });
+
+  it("rejects metadata editing with recurrence-only permission", async () => {
+    const fixture =
+      await createProductionAssignmentFixture([
+        "recurrence.edit",
+      ]);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("rejects recurrence editing with metadata-only permission", async () => {
+    const fixture =
+      await createProductionAssignmentFixture([
+        "assignment.edit",
+      ]);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          operation: "recurrence.update",
+          payload: {
+            ...fixture.expected,
+            recurrence: fixture.recurrence,
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("rejects read-only assignment recipients", async () => {
+    const fixture =
+      await createProductionAssignmentFixture(
+        [],
+        "shared",
+      );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("rejects stale assignment state with a matching timestamp", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            expectedStateFingerprint: "stale-state",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("rejects stale assignment timestamps", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            expectedUpdatedAt:
+              "2000-01-01T00:00:00.000Z",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("rejects protected assignment field injection", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.expected,
+            changes: {
+              label: "Unauthorized changes",
+              enabled: false,
+              templateId: "replacement-template",
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    await expectNoAssignmentMutationWrites(fixture);
+  });
+
+  it("records no-op receipts without revisions or notifications", async () => {
+    const fixture =
+      await createProductionAssignmentFixture();
+
+    const before =
+      await fixture.assignmentRef.get();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        payload: {
+          ...fixture.expected,
+          changes: {
+            label: fixture.assignment.label,
+          },
+        },
+      },
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(
+      (await fixture.assignmentRef.get()).updateTime,
+    ).toEqual(before.updateTime);
+
+    expect(
+      (await fixture.revisionRef.get()).exists,
+    ).toBe(false);
+
+    const receipt = parseStoredCollaborativeReceipt(
+      (await fixture.artifacts.receipt.get()).data(),
+      fixture.receiptId,
+    );
+
+    expect(receipt.result).toEqual(result);
+
+    expect(
+      (await fixture.artifacts.notification.get()).exists,
+    ).toBe(false);
+
+    expect(
+      (await fixture.artifacts.activity.get()).exists,
+    ).toBe(false);
+  });
+});

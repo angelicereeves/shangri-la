@@ -55,8 +55,22 @@ export const SCHEDULE_RESOURCE_DEFINITIONS = {
     supportedModes: [
       "associated",
       "shared",
+      "collaborative",
     ],
-    collaborativeCapabilities: [],
+    collaborativeCapabilities: [
+      {
+        id: "assignment.edit",
+        label: "Edit assignment details",
+        description:
+          "Edit assignment labels and upcoming assignment priorities.",
+      },
+      {
+        id: "recurrence.edit",
+        label: "Edit assignment recurrence",
+        description:
+          "Modify recurrence settings for upcoming assignments.",
+      },
+    ],
   },
 
   dailyRecord: {

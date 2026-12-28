@@ -20,6 +20,10 @@ import {
   scheduleTemplateMutationAdapters,
 } from "../collaboration/adapters/scheduleTemplateAdapter";
 
+import {
+  scheduleAssignmentMutationAdapters,
+} from "../collaboration/adapters/scheduleAssignmentAdapter";
+
 export function createProductionRelationshipRegistries() {
   const resources = createResourceAdapterRegistry([
     ...scheduleResourceAdapters,
@@ -30,6 +34,7 @@ export function createProductionRelationshipRegistries() {
     [
       scheduleProgressMutationAdapter,
       ...scheduleTemplateMutationAdapters,
+      ...scheduleAssignmentMutationAdapters,
     ],
   );
 

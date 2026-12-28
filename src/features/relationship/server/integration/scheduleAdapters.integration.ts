@@ -456,6 +456,20 @@ describe("production Schedule resource adapters", () => {
             (capability) => capability.id,
           ),
         ).toEqual(["progress.edit"]);
+      } else if (
+        adapter.definition.resourceType === "assignment"
+      ) {
+        expect(adapter.definition.supportedModes)
+          .toContain("collaborative");
+
+        expect(
+          adapter.definition.collaborativeCapabilities
+            .map((capability) => capability.id)
+            .sort(),
+        ).toEqual([
+          "assignment.edit",
+          "recurrence.edit",
+        ]);
       } else {
         expect(adapter.definition.supportedModes)
           .not.toContain("collaborative");
