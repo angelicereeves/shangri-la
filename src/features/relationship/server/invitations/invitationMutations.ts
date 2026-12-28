@@ -1,5 +1,18 @@
 import "server-only";
 
+import type {
+  EmailInvitationSubmissionResult,
+} from "@/types/relationship/emailInvitationReceipts";
+
+import {
+  emailInvitationReceiptAdminRef,
+} from "@/lib/firebase/relationshipAdminReferences";
+
+import {
+  buildEmailInvitationReceipt,
+} from "./emailInvitationReceiptPolicy";
+
+
 import { randomUUID } from "node:crypto";
 
 import type {
@@ -120,14 +133,14 @@ export function writePreparedInvitation(
 export async function sendEmailInvitation(
   actorUserId: string,
   input: unknown,
-): Promise<{ submitted: true }> {
+): Promise<EmailInvitationSubmissionResult> {
   const request =
     sendEmailInvitationSchema.parse(input);
 
+  await resolveRelationshipAccount(actorUserId);
+
   const database =
     getFirebaseAdminFirestore();
-
-  await resolveRelationshipAccount(actorUserId);
 
   await database.runTransaction(
     async (transaction) => {
@@ -145,36 +158,62 @@ export async function sendEmailInvitation(
       request.email,
     );
 
-  if (target === null) {
-    return { submitted: true };
-  }
-
+  const receiptId = randomUUID();
   const invitationId = randomUUID();
 
-  try {
-    await database.runTransaction(
-      async (transaction) => {
-        const now = new Date().toISOString();
+  const receiptReference =
+    emailInvitationReceiptAdminRef(
+      actorUserId,
+      receiptId,
+    );
 
-        await assertRecipientAllowsRequests(
-          transaction,
-          target.userId,
-        );
+  return database.runTransaction(
+    async (transaction) => {
+      const now = new Date().toISOString();
 
-        await assertLinkableRelationship(
-          transaction,
-          actorUserId,
-          request.relationshipId,
-        );
+      await assertLinkableRelationship(
+        transaction,
+        actorUserId,
+        request.relationshipId,
+      );
 
-        const slot =
-          await prepareInvitationSlot(
+      let slot: InvitationSlot | null = null;
+
+      if (target !== null) {
+        try {
+          await assertRecipientAllowsRequests(
+            transaction,
+            target.userId,
+          );
+
+          slot = await prepareInvitationSlot(
             transaction,
             actorUserId,
             target.userId,
             now,
           );
+        } catch (error) {
+          if (
+            !(error instanceof RelationshipDomainError) ||
+            error.code !== "CONNECTION_UNAVAILABLE"
+          ) {
+            throw error;
+          }
+        }
+      }
 
+      const receipt =
+        buildEmailInvitationReceipt({
+          id: receiptId,
+          ownerUserId: actorUserId,
+          email: request.email,
+          relationshipId: request.relationshipId,
+          invitationId:
+            slot !== null ? invitationId : null,
+          now,
+        });
+
+      if (slot !== null && target !== null) {
         const invitation =
           buildInvitationCandidate({
             id: invitationId,
@@ -191,20 +230,20 @@ export async function sendEmailInvitation(
           invitation,
           slot,
         );
-      },
-    );
-  } catch (error) {
-    if (
-      error instanceof RelationshipDomainError &&
-      error.code === "CONNECTION_UNAVAILABLE"
-    ) {
-      return { submitted: true };
-    }
+      }
 
-    throw error;
-  }
+      transaction.create(
+        receiptReference,
+        receipt,
+      );
 
-  return { submitted: true };
+      return {
+        submitted: true,
+        receiptId: receipt.id,
+        expiresAt: receipt.expiresAt,
+      };
+    },
+  );
 }
 
 async function resolvePendingInvitation(
@@ -254,6 +293,16 @@ async function resolvePendingInvitation(
       if (actorUserId !== expectedActor) {
         throw new RelationshipDomainError(
           "PERMISSION_DENIED",
+        );
+      }
+
+      // Email invitations must be cancelled through their receipt.
+      if (
+        action === "cancel" &&
+        current.method === "email"
+      ) {
+        throw new RelationshipDomainError(
+          "NOT_FOUND",
         );
       }
 

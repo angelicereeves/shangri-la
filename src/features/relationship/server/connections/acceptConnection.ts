@@ -1,5 +1,14 @@
 import "server-only";
 
+import {
+  relationshipRecordAdminRef,
+} from "@/lib/firebase/relationshipAdminReferences";
+
+import {
+  parseStoredRelationshipRecord,
+} from "../records/recordIntegrity";
+
+
 import { randomUUID } from "node:crypto";
 
 import {
@@ -50,6 +59,7 @@ import {
 
 import {
   assertNoActiveConnection,
+  assertRecipientAllowsRequests,
   connectionPairSchema,
 } from "../invitations/invitationGuards";
 
@@ -176,6 +186,49 @@ export async function acceptReceivedInvitation(
        * a disconnected connection during a retry.
        */
       if (current.status === "accepted") {
+
+        // Verify both linked relationship records before replay.
+        if (
+          current.connectionId === null ||
+          current.senderRelationshipId === null ||
+          current.recipientRelationshipId === null
+        ) {
+          throw new RelationshipDomainError("INTEGRITY_ERROR");
+        }
+
+        const senderRecordSnapshot = await transaction.get(
+          relationshipRecordAdminRef(
+            current.senderUserId,
+            current.senderRelationshipId,
+          ),
+        );
+
+        const recipientRecordSnapshot = await transaction.get(
+          relationshipRecordAdminRef(
+            current.recipientUserId,
+            current.recipientRelationshipId,
+          ),
+        );
+
+        const senderRecord = parseStoredRelationshipRecord(
+          senderRecordSnapshot.data(),
+          current.senderUserId,
+          current.senderRelationshipId,
+        );
+
+        const recipientRecord = parseStoredRelationshipRecord(
+          recipientRecordSnapshot.data(),
+          current.recipientUserId,
+          current.recipientRelationshipId,
+        );
+
+        if (
+          senderRecord.connectionId !== current.connectionId ||
+          recipientRecord.connectionId !== current.connectionId
+        ) {
+          throw new RelationshipDomainError("INTEGRITY_ERROR");
+        }
+
         if (
           current.connectionId === null ||
           current.recipientRelationshipId === null
@@ -270,6 +323,11 @@ export async function acceptReceivedInvitation(
           "CONNECTION_UNAVAILABLE",
         );
       }
+
+      await assertRecipientAllowsRequests(
+        transaction,
+        actorUserId,
+      );
 
       const invitationPairReference =
         relationshipInvitationPairAdminRef(

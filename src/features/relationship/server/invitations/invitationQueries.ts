@@ -1,6 +1,11 @@
 import "server-only";
 
 import {
+  canReadInvitationParticipantProfile,
+} from "./invitationProfilePolicy";
+
+
+import {
   getFirebaseAdminFirestore,
 } from "@/lib/firebase/admin";
 
@@ -27,10 +32,6 @@ import {
 } from "@/lib/validation/relationship/queries";
 
 import {
-  assertInvitationParticipant,
-} from "../../shared/invitationPolicy";
-
-import {
   getOtherInvitationParticipant,
   projectInvitation,
 } from "../../shared/relationshipProjections";
@@ -55,10 +56,12 @@ export function isInvitationVisible(
   invitation: RelationshipInvitation,
   actorUserId: string,
 ): boolean {
-  assertInvitationParticipant(
-    invitation,
-    actorUserId,
-  );
+  if (
+    invitation.senderUserId !== actorUserId &&
+    invitation.recipientUserId !== actorUserId
+  ) {
+    return false;
+  }
 
   return !(
     invitation.senderUserId === actorUserId &&
@@ -107,12 +110,19 @@ export async function getOwnedInvitation(
   const readProfile =
     createParticipantProfileReader();
 
-  const profile = await readProfile(
-    getOtherInvitationParticipant(
-      invitation,
-      actorUserId,
-    ),
-  );
+  const profile =
+        await canReadInvitationParticipantProfile(
+          invitation,
+          actorUserId,
+          new Date().toISOString(),
+        )
+          ? await readProfile(
+              getOtherInvitationParticipant(
+                invitation,
+                actorUserId,
+              ),
+            )
+          : null;
 
   return projectInvitation(
     invitation,
@@ -239,12 +249,19 @@ export async function listOwnedInvitations(
 
   const items = await Promise.all(
     invitations.map(async (invitation) => {
-      const profile = await readProfile(
-        getOtherInvitationParticipant(
+      const profile =
+        await canReadInvitationParticipantProfile(
           invitation,
           actorUserId,
-        ),
-      );
+          now,
+        )
+          ? await readProfile(
+              getOtherInvitationParticipant(
+                invitation,
+                actorUserId,
+              ),
+            )
+          : null;
 
       return projectInvitation(
         invitation,

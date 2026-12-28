@@ -115,13 +115,13 @@ describe("invitation visibility", () => {
     ).toBe(true);
   });
 
-  it("rejects unrelated accounts", () => {
-    expect(() =>
+  it("conceals invitations from unrelated accounts", () => {
+    expect(
       isInvitationVisible(
         emailInvitation(),
         "user-c",
       ),
-    ).toThrow("PERMISSION_DENIED");
+    ).toBe(false);
   });
 });
 

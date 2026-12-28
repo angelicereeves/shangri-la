@@ -6,6 +6,8 @@ export const RELATIONSHIP_COLLECTIONS = {
   RECORDS: "relationships",
   CONNECTIONS: "relationshipConnections",
   INVITATIONS: "relationshipInvitations",
+  EMAIL_INVITATION_RECEIPTS:
+    "relationshipEmailInvitationReceipts",
   CONNECTION_CODES: "relationshipConnectionCodes",
   INVITATION_PAIRS: "relationshipInvitationPairs",
   CONNECTION_PAIRS: "relationshipConnectionPairs",
@@ -109,5 +111,26 @@ export function relationshipInvitationPairPath(
   return [
     RELATIONSHIP_COLLECTIONS.INVITATION_PAIRS,
     identifier(pairId),
+  ].join("/");
+}
+
+
+export function emailInvitationReceiptsPath(
+  ownerUserId: string,
+): string {
+  return [
+    "users",
+    identifier(ownerUserId),
+    RELATIONSHIP_COLLECTIONS.EMAIL_INVITATION_RECEIPTS,
+  ].join("/");
+}
+
+export function emailInvitationReceiptPath(
+  ownerUserId: string,
+  receiptId: string,
+): string {
+  return [
+    emailInvitationReceiptsPath(ownerUserId),
+    identifier(receiptId),
   ].join("/");
 }

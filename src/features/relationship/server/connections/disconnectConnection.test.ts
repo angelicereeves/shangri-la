@@ -22,9 +22,9 @@ vi.mock("@/lib/firebase/admin", () => ({
 }));
 
 vi.mock(
-  "../identity/accountResolution",
+  "../identity/revocationIdentity",
   () => ({
-    resolveRelationshipAccount:
+    assertRelationshipRevocationAccount:
       mocks.resolveAccount,
   }),
 );

@@ -17,7 +17,8 @@
     "emulators:fresh": "node scripts/emulators/start.mjs --fresh",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:growth:server": "firebase emulators:exec --config firebase.growth-server-test.json --only auth,firestore --project demo-shangri-la \"node scripts/test-growth-server.mjs\""
+    "test:growth:server": "firebase emulators:exec --config firebase.growth-server-test.json --only auth,firestore --project demo-shangri-la \"node scripts/test-growth-server.mjs\"",
+    "test:relationship:integration": "firebase emulators:exec --config firebase.relationship-test.json --only auth,firestore --project demo-shangri-la-relationship \"node scripts/test-relationship-integration.mjs\""
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

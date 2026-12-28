@@ -3,6 +3,47 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // RELATIONSHIP SERVER-CONTROLLED COLLECTIONS
+
+    match /users/{userId}/relationshipEmailInvitationReceipts/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Access is mediated by authenticated server services.
+
+    match /users/{userId}/relationships/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnections/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnectionPairs/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipInvitations/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipInvitationPairs/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnectionCodes/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipSharingGrants/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /users/{userId}/notifications/{document=**} {
+      allow read, write: if false;
+    }
+
+
     // ========================================
     // AUTHENTICATION
     // ========================================

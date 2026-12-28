@@ -16,8 +16,8 @@ import {
 } from "@/lib/validation/relationship/connections";
 
 import {
-  resolveRelationshipAccount,
-} from "../identity/accountResolution";
+  assertRelationshipRevocationAccount,
+} from "../identity/revocationIdentity";
 
 import {
   assertConnectionParticipant,
@@ -61,7 +61,7 @@ export async function disconnectOwnedConnection(
   const request =
     disconnectConnectionSchema.parse(input);
 
-  await resolveRelationshipAccount(actorUserId);
+  await assertRelationshipRevocationAccount(actorUserId);
 
   const database =
     getFirebaseAdminFirestore();

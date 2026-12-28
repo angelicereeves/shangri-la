@@ -10,6 +10,8 @@ import {
   relationshipConnectionPath,
   relationshipConnectionPairPath,
   relationshipInvitationPath,
+  emailInvitationReceiptsPath,
+  emailInvitationReceiptPath,
   relationshipConnectionCodePath,
   relationshipInvitationPairPath,
   relationshipSharingGrantPath,
@@ -103,5 +105,26 @@ export function relationshipInvitationPairAdminRef(
 ) {
   return getFirebaseAdminFirestore().doc(
     relationshipInvitationPairPath(pairId),
+  );
+}
+
+
+export function emailInvitationReceiptsAdminRef(
+  ownerUserId: string,
+) {
+  return getFirebaseAdminFirestore().collection(
+    emailInvitationReceiptsPath(ownerUserId),
+  );
+}
+
+export function emailInvitationReceiptAdminRef(
+  ownerUserId: string,
+  receiptId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    emailInvitationReceiptPath(
+      ownerUserId,
+      receiptId,
+    ),
   );
 }
