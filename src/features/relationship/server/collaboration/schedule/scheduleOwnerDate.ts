@@ -29,11 +29,16 @@ import {
   RelationshipDomainError,
 } from "../../../shared/relationshipError";
 
-export async function readScheduleOwnerDate(
+export interface ScheduleOwnerCalendarContext {
+  dateKey: string;
+  timezone: string;
+}
+
+export async function readScheduleOwnerCalendarContext(
   transaction: Transaction,
   ownerUserId: string,
   occurredAt: string,
-): Promise<string> {
+): Promise<ScheduleOwnerCalendarContext> {
   const reference = getFirebaseAdminFirestore()
     .collection(COLLECTIONS.USERS)
     .doc(ownerUserId)
@@ -55,16 +60,7 @@ export async function readScheduleOwnerDate(
     );
   }
 
-  try {
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: regional.data.timezone,
-    });
-  } catch {
-    throw new RelationshipDomainError(
-      "CONFLICT",
-      "The Schedule owner's timezone is invalid.",
-    );
-  }
+
 
   try {
     new Intl.DateTimeFormat("en-US", {
@@ -86,10 +82,24 @@ export async function readScheduleOwnerDate(
     );
   }
 
-  return scheduleDateKeySchema.parse(
-    getDateKey(
-      date,
-      regional.data.timezone,
+  return {
+    dateKey: scheduleDateKeySchema.parse(
+      getDateKey(date, regional.data.timezone),
     ),
+    timezone: regional.data.timezone,
+  };
+}
+
+export async function readScheduleOwnerDate(
+  transaction: Transaction,
+  ownerUserId: string,
+  occurredAt: string,
+): Promise<string> {
+  const context = await readScheduleOwnerCalendarContext(
+    transaction,
+    ownerUserId,
+    occurredAt,
   );
+
+  return context.dateKey;
 }

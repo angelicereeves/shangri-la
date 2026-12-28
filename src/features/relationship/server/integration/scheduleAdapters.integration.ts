@@ -455,7 +455,7 @@ describe("production Schedule resource adapters", () => {
           adapter.definition.collaborativeCapabilities.map(
             (capability) => capability.id,
           ),
-        ).toEqual(["progress.edit"]);
+        ).toEqual(["progress.edit", "timing.edit"]);
       } else if (
         adapter.definition.resourceType === "assignment"
       ) {

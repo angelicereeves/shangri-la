@@ -70,7 +70,7 @@ describe("production Relationship registries", () => {
     ).not.toThrow();
   });
 
-  it("rejects unimplemented capabilities", () => {
+  it("supports the registered timing capability", () => {
     const { resources } =
       createProductionRelationshipRegistries();
 
@@ -79,19 +79,24 @@ describe("production Relationship registries", () => {
         resource,
         ["timing.edit"],
       ),
-    ).toThrow();
+    ).not.toThrow();
   });
 
-  it("rejects unimplemented operations", () => {
+  it("registers the production timing operation", () => {
     const { operations } =
       createProductionRelationshipRegistries();
 
-    expect(() =>
+    expect(
       operations.resolveOperation(
         resource,
-        "activity.timing.update",
-      ),
-    ).toThrow();
+        "timing.update",
+      ).definition,
+    ).toEqual({
+      module: "schedule",
+      resourceType: "daily-record",
+      operation: "timing.update",
+      requiredCapability: "timing.edit",
+    });
   });
 });
 

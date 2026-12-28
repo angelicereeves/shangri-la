@@ -90,6 +90,12 @@ export const SCHEDULE_RESOURCE_DEFINITIONS = {
         description:
           "Start, complete, partially complete, skip, cancel, or return unlinked activities to pending.",
       },
+      {
+        id: "timing.edit",
+        label: "Edit activity timing",
+        description:
+          "Change the timing of unlinked activities on the current daily schedule.",
+      },
     ],
   },
 } as const satisfies Record<
