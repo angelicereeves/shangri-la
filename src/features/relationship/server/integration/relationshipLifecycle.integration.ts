@@ -48,6 +48,86 @@ import { randomUUID } from "node:crypto";
 
 vi.mock("server-only", () => ({}));
 
+/**
+ * Goal server services use Firebase client references while
+ * their persistence operations run through Admin transactions.
+ *
+ * Keep those references bound to the isolated Relationship
+ * emulator project without loading production configuration.
+ */
+vi.mock("@/lib/firebase/client", async () => {
+  const projectId = "demo-shangri-la-relationship";
+
+  if (
+    process.env.GCLOUD_PROJECT !== projectId ||
+    process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8185" ||
+    process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9199"
+  ) {
+    throw new Error(
+      "Unsafe Firebase configuration for Relationship integration tests.",
+    );
+  }
+
+  const {
+    initializeApp,
+    getApps,
+  } = await import("firebase/app");
+
+  const {
+    getFirestore,
+    connectFirestoreEmulator,
+  } = await import("firebase/firestore");
+
+  const {
+    getAuth,
+    connectAuthEmulator,
+  } = await import("firebase/auth");
+
+  const appName = "relationship-integration-client";
+
+  const existingApp = getApps().find(
+    (candidate) => candidate.name === appName,
+  );
+
+  const app = existingApp ?? initializeApp(
+    {
+      apiKey: "demo-api-key",
+      authDomain: `${projectId}.firebaseapp.com`,
+      projectId,
+      storageBucket: `${projectId}.appspot.com`,
+      messagingSenderId: "000000000000",
+      appId: "1:000000000000:web:demo",
+    },
+    appName,
+  );
+
+  if (app.options.projectId !== projectId) {
+    throw new Error(
+      "Unexpected Firebase client project.",
+    );
+  }
+
+  const db = getFirestore(app);
+  const auth = getAuth(app);
+
+  if (!existingApp) {
+    connectFirestoreEmulator(
+      db,
+      "127.0.0.1",
+      8185,
+    );
+
+    connectAuthEmulator(
+      auth,
+      "http://127.0.0.1:9199",
+      { disableWarnings: true },
+    );
+  }
+
+  return { app, auth, db };
+});
+
+
 import {
   getFirebaseAdminAuth,
   getFirebaseAdminFirestore,
@@ -7075,4 +7155,3502 @@ describe("Journal Relationship authorization isolation", () => {
       await forgedRef.delete();
     }
   });
+});
+
+
+/* =========================================================
+   Production Goal sharing integration
+========================================================= */
+
+async function createProductionGoalFixture(
+  capabilities: string[] = [],
+  mode: "shared" | "collaborative" = "shared",
+  measurement: unknown = {
+    type: "numerical",
+    mode: "increase",
+    unit: "pages",
+    decimalPlaces: 0,
+    baseline: 0,
+    target: 100,
+  },
+) {
+  const { goalOperations } = await import(
+    "@/services/server/goalOperations"
+  );
+
+  const { runServerGoalTransaction } = await import(
+    "@/services/server/goalTransaction"
+  );
+
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection = await createSharingConnection(
+    owner,
+    recipient,
+  );
+
+  const database = getFirebaseAdminFirestore();
+  const dependencies = createProductionRelationshipRegistries();
+
+  const {
+    COLLECTIONS: collections,
+    DOCUMENTS: documents,
+  } = await import("@/config/database");
+
+  await database
+    .collection(collections.USERS)
+    .doc(owner.uid)
+    .collection(collections.PREFERENCES)
+    .doc(documents.GENERAL_PREFERENCES)
+    .set({
+      regional: {
+        timezone: "UTC",
+        locale: "en-US",
+        timeFormat: "24-hour",
+        measurementSystem: "metric",
+        weekStartsOn: "monday",
+      },
+    }, {
+      merge: true,
+    });
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  const runGoalTransaction = <T,>(
+    operation: () => Promise<T>,
+  ) => runServerGoalTransaction(
+    database,
+    owner.uid,
+    operation,
+  );
+
+  const goal = await runGoalTransaction(() =>
+    goalOperations.createGoal(owner.uid, [{
+      input: {
+        title: "Relationship integration goal",
+        description: "Shared goal description",
+        startImmediately: true,
+        measurement,
+      },
+      effectiveDateKey: today,
+      order: 0,
+    }]),
+  );
+
+  const resource = {
+    module: "goals" as const,
+    resourceType: "goal",
+    resourceId: goal.id,
+    ownerUserId: owner.uid,
+  };
+
+  const selection = {
+    relationshipId: connection.relationshipId,
+    resource,
+    mode,
+    capabilities: mode === "collaborative" ? capabilities : [],
+  };
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    selection,
+    dependencies.resources,
+  );
+
+  const retrieve = () => getSharedResource(
+    recipient.uid,
+    { grantId: grant.id },
+    dependencies.resources,
+  );
+
+  return {
+    owner,
+    recipient,
+    connection,
+    database,
+    dependencies,
+    today,
+    goal,
+    resource,
+    selection,
+    grant,
+    retrieve,
+    goalOperations,
+    runGoalTransaction,
+  };
+}
+
+describe("production Goal sharing", () => {
+  it("retrieves a genuinely persisted Goal through an explicit sharing grant", async () => {
+    const fixture = await createProductionGoalFixture();
+
+    const result = await fixture.retrieve();
+
+    expect(result.resource).toEqual(fixture.resource);
+
+    expect(result.summary.title).toBe(
+      fixture.goal.title,
+    );
+
+    expect(result.permissions.canView).toBe(true);
+    expect(result.permissions.canCollaborate).toBe(false);
+
+    expect(result.content).toMatchObject({
+      goal: {
+        title: fixture.goal.title,
+        description: fixture.goal.description,
+        status: "active",
+        measurementType: "numerical",
+      },
+      measurement: {
+        type: "numerical",
+        mode: "increase",
+        baseline: 0,
+        target: 100,
+        unit: "pages",
+      },
+      progress: {
+        available: true,
+        state: {
+          currentValue: 0,
+        },
+      },
+      calculatedProgress: {
+        status: "available",
+        rawPercentage: 0,
+        displayPercentage: 0,
+        targetReached: false,
+        targetExceeded: false,
+      },
+      milestones: {
+        items: [],
+        hasMore: false,
+      },
+      actions: {
+        items: [],
+        hasMore: false,
+      },
+      progressHistory: {
+        items: [],
+        hasMore: false,
+        limit: 50,
+      },
+      concurrency: {
+        version: fixture.goal.version,
+      },
+    });
+  }, 30_000);
+
+  it("conceals a shared Goal from unrelated accounts", async () => {
+    const fixture = await createProductionGoalFixture();
+    const outsider = await createAccount();
+
+    await expect(
+      getSharedResource(
+        outsider.uid,
+        { grantId: fixture.grant.id },
+        fixture.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  }, 30_000);
+
+  it("supports explicitly authorized collaborative Goal sharing", async () => {
+    const fixture = await createProductionGoalFixture(
+      ["progress.add"],
+      "collaborative",
+    );
+
+    const result = await fixture.retrieve();
+
+    expect(result.permissions.canView).toBe(true);
+    expect(result.permissions.canCollaborate).toBe(true);
+  }, 30_000);
+
+  it("immediately removes recipient access after revocation", async () => {
+    const fixture = await createProductionGoalFixture();
+
+    await expect(fixture.retrieve()).resolves.toMatchObject({
+      grantId: fixture.grant.id,
+    });
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    await expect(
+      fixture.retrieve(),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  }, 30_000);
+
+  it("prevents retrieval after the owner archives a shared Goal", async () => {
+    const fixture = await createProductionGoalFixture();
+
+    const archived = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.transitionGoalArchival(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedVersion: fixture.goal.version,
+            effectiveDateKey: fixture.today,
+            input: { operation: "archive" },
+          },
+        ],
+      ),
+    );
+
+    expect(archived.archivedAt).toBeDefined();
+
+    await expect(
+      fixture.retrieve(),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  }, 30_000);
+
+  it("reflects persisted progress corrections without exposing private writing", async () => {
+    const fixture = await createProductionGoalFixture();
+
+    const privateNote = "PRIVATE_GOAL_PROGRESS_NOTE";
+    const privateReason = "PRIVATE_GOAL_CORRECTION_REASON";
+    const privateReflection = "PRIVATE_GOAL_REFLECTION";
+
+    const created = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.persistGoalProgress(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "create",
+          {
+            expectedGoalVersion: fixture.goal.version,
+            asOfDateKey: fixture.today,
+            input: {
+              goalId: fixture.goal.id,
+              operationId: randomUUID(),
+              effectiveDateKey: fixture.today,
+              expectation: {
+                measurementRevision:
+                  fixture.goal.measurementRevision,
+                historyVersion:
+                  fixture.goal.historyVersion,
+              },
+              operation: {
+                type: "set_value",
+                value: 25,
+              },
+              notes: privateNote,
+            },
+          },
+        ],
+      ),
+    );
+
+    const corrected = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.persistGoalProgress(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "correct",
+          {
+            expectedGoalVersion: created.goal.version,
+            asOfDateKey: fixture.today,
+            input: {
+              goalId: fixture.goal.id,
+              operationId: randomUUID(),
+              recordId: created.record.id,
+              expectation: {
+                measurementRevision:
+                  created.goal.measurementRevision,
+                historyVersion:
+                  created.goal.historyVersion,
+                recordVersion: created.record.version,
+              },
+              correctedOperation: {
+                type: "set_value",
+                value: 50,
+              },
+              reason: privateReason,
+            },
+          },
+        ],
+      ),
+    );
+
+    await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.createGoalPersonalWriting(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "reflections",
+          {
+            title: "Private reflection",
+            content: privateReflection,
+            dateKey: fixture.today,
+          },
+          corrected.goal.version,
+        ],
+      ),
+    );
+
+    const result = await fixture.retrieve();
+
+    expect(result.content.progress).toMatchObject({
+      available: true,
+      state: {
+        currentValue: 50,
+      },
+    });
+
+    expect(result.content.calculatedProgress).toMatchObject({
+      status: "available",
+      rawPercentage: 50,
+      displayPercentage: 50,
+      targetReached: false,
+      targetExceeded: false,
+    });
+
+    expect(result.content.progressHistory).toMatchObject({
+      items: [
+        {
+          id: created.record.id,
+          status: "effective",
+          operation: {
+            type: "set_value",
+            value: 50,
+          },
+        },
+      ],
+      hasMore: false,
+      limit: 50,
+    });
+
+    const serialized = JSON.stringify(result);
+
+    expect(serialized).not.toContain(privateNote);
+    expect(serialized).not.toContain(privateReason);
+    expect(serialized).not.toContain(privateReflection);
+    expect(serialized).not.toContain("Private reflection");
+    expect(serialized).not.toContain("notesId");
+    expect(serialized).not.toContain("reasonId");
+  }, 30_000);
+});
+
+
+describe("production Goal child sharing", () => {
+  it("shares persisted milestones and actions without exposing private child writing", async () => {
+    const fixture = await createProductionGoalFixture();
+
+    const privateMilestoneNote = "PRIVATE_MILESTONE_NOTE";
+    const privateActionNote = "PRIVATE_ACTION_NOTE";
+
+    const milestone = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.createGoalMilestone(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedGoalVersion: fixture.goal.version,
+            effectiveDateKey: fixture.today,
+            order: 0,
+            input: {
+              goalId: fixture.goal.id,
+              title: "Read first chapter",
+              notes: privateMilestoneNote,
+            },
+          },
+        ],
+      ),
+    );
+
+    const action = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.createGoalAction(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedGoalVersion: milestone.goal.version,
+            effectiveDateKey: fixture.today,
+            order: 0,
+            input: {
+              goalId: fixture.goal.id,
+              milestoneId: milestone.entity.id,
+              title: "Read ten pages",
+              isRequired: true,
+              notes: privateActionNote,
+            },
+          },
+        ],
+      ),
+    );
+
+    const result = await fixture.retrieve();
+
+    expect(result.content.milestones).toMatchObject({
+      items: [
+        {
+          id: milestone.entity.id,
+          title: "Read first chapter",
+          status: milestone.entity.status,
+          version: milestone.entity.version,
+        },
+      ],
+      hasMore: false,
+    });
+
+    expect(result.content.actions).toMatchObject({
+      items: [
+        {
+          id: action.entity.id,
+          milestoneId: milestone.entity.id,
+          title: "Read ten pages",
+          isRequired: true,
+          status: action.entity.status,
+          version: action.entity.version,
+        },
+      ],
+      hasMore: false,
+    });
+
+    expect(result.content.concurrency).toMatchObject({
+      version: action.goal.version,
+      structuralVersion: action.goal.structuralVersion,
+    });
+
+    const milestoneSnapshot = await fixture.database
+      .doc(
+        `users/${fixture.owner.uid}/goals/${fixture.goal.id}/milestones/${milestone.entity.id}`,
+      )
+      .get();
+
+    const actionSnapshot = await fixture.database
+      .doc(
+        `users/${fixture.owner.uid}/goals/${fixture.goal.id}/actions/${action.entity.id}`,
+      )
+      .get();
+
+    expect(milestoneSnapshot.data()?.notes).toBe(
+      privateMilestoneNote,
+    );
+
+    expect(actionSnapshot.data()?.notes).toBe(
+      privateActionNote,
+    );
+
+    const serialized = JSON.stringify(result);
+
+    expect(serialized).not.toContain(privateMilestoneNote);
+    expect(serialized).not.toContain(privateActionNote);
+
+    const archived = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.mutateGoalAction(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedGoalVersion: action.goal.version,
+            expectedVersion: action.entity.version,
+            entityId: action.entity.id,
+            effectiveDateKey: fixture.today,
+            input: {
+              operation: "archive",
+            },
+          },
+        ],
+      ),
+    );
+
+    expect(archived.entity.archivedAt).toBeDefined();
+    expect(archived.entity.status).toBe(action.entity.status);
+
+    const afterArchive = await fixture.retrieve();
+
+    expect(afterArchive.content.actions).toMatchObject({
+      items: [],
+      hasMore: false,
+    });
+
+    expect(afterArchive.content.milestones).toMatchObject({
+      items: [
+        {
+          id: milestone.entity.id,
+        },
+      ],
+      hasMore: false,
+    });
+  }, 30_000);
+});
+
+
+describe("production staged Goal transactions", () => {
+  async function createStagedProgressFixture() {
+    const fixture = await createProductionGoalFixture();
+
+    const { prepareServerGoalOperation } = await import(
+      "@/services/server/goalTransaction"
+    );
+
+    const goalReference = fixture.database.doc(
+      `users/${fixture.owner.uid}/goals/${fixture.goal.id}`,
+    );
+
+    const operationId = randomUUID();
+
+    const operation = () =>
+      fixture.goalOperations.persistGoalProgress(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "create",
+          {
+            expectedGoalVersion: fixture.goal.version,
+            asOfDateKey: fixture.today,
+            input: {
+              goalId: fixture.goal.id,
+              operationId,
+              effectiveDateKey: fixture.today,
+              expectation: {
+                measurementRevision:
+                  fixture.goal.measurementRevision,
+                historyVersion:
+                  fixture.goal.historyVersion,
+              },
+              operation: {
+                type: "set_value",
+                value: 25,
+              },
+            },
+          },
+        ],
+      );
+
+    return {
+      ...fixture,
+      prepareServerGoalOperation,
+      goalReference,
+      operation,
+    };
+  }
+
+  it("persists a prepared production Goal operation with other transaction writes", async () => {
+    const fixture = await createStagedProgressFixture();
+
+    const markerReference = fixture.database.doc(
+      `users/${fixture.owner.uid}/relationshipTransactionTests/${randomUUID()}`,
+    );
+
+    const result = await fixture.database.runTransaction(
+      async (transaction) => {
+        const prepared =
+          await fixture.prepareServerGoalOperation(
+            fixture.database,
+            transaction,
+            fixture.owner.uid,
+            fixture.operation,
+          );
+
+        expect(prepared.writeCount).toBeGreaterThan(0);
+
+        const beforeApply = await transaction.get(
+          fixture.goalReference,
+        );
+
+        expect(beforeApply.data()?.version).toBe(
+          fixture.goal.version,
+        );
+
+        prepared.apply(transaction);
+
+        transaction.set(markerReference, {
+          committed: true,
+        });
+
+        return prepared.result;
+      },
+    );
+
+    const persisted = await fixture.goalReference.get();
+
+    expect(persisted.data()?.version).toBe(
+      result.goal.version,
+    );
+
+    expect(result.goal.version).toBe(
+      fixture.goal.version + 1,
+    );
+
+    const record = await fixture.goalReference
+      .collection("progressRecords")
+      .doc(result.record.id)
+      .get();
+
+    expect(record.exists).toBe(true);
+
+    expect(record.data()?.operation).toMatchObject({
+      type: "set_value",
+      value: 25,
+    });
+
+    expect((await markerReference.get()).data()).toEqual({
+      committed: true,
+    });
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content.progress).toMatchObject({
+      available: true,
+      state: {
+        currentValue: 25,
+      },
+    });
+
+    expect(shared.content.calculatedProgress).toMatchObject({
+      status: "available",
+      displayPercentage: 25,
+    });
+  }, 30_000);
+
+  it("does not persist prepared Goal writes when apply is omitted", async () => {
+    const fixture = await createStagedProgressFixture();
+
+    const preparedResult =
+      await fixture.database.runTransaction(
+        async (transaction) => {
+          const prepared =
+            await fixture.prepareServerGoalOperation(
+              fixture.database,
+              transaction,
+              fixture.owner.uid,
+              fixture.operation,
+            );
+
+          expect(prepared.writeCount).toBeGreaterThan(0);
+
+          return prepared.result;
+        },
+      );
+
+    const persisted = await fixture.goalReference.get();
+
+    expect(persisted.data()?.version).toBe(
+      fixture.goal.version,
+    );
+
+    const record = await fixture.goalReference
+      .collection("progressRecords")
+      .doc(preparedResult.record.id)
+      .get();
+
+    expect(record.exists).toBe(false);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content.progress).toMatchObject({
+      available: true,
+      state: {
+        currentValue: 0,
+      },
+    });
+  }, 30_000);
+
+  it("rolls back applied Goal writes when the outer transaction fails", async () => {
+    const fixture = await createStagedProgressFixture();
+
+    const markerReference = fixture.database.doc(
+      `users/${fixture.owner.uid}/relationshipTransactionTests/${randomUUID()}`,
+    );
+
+    await expect(
+      fixture.database.runTransaction(
+        async (transaction) => {
+          const prepared =
+            await fixture.prepareServerGoalOperation(
+              fixture.database,
+              transaction,
+              fixture.owner.uid,
+              fixture.operation,
+            );
+
+          prepared.apply(transaction);
+
+          transaction.set(markerReference, {
+            committed: true,
+          });
+
+          throw new Error(
+            "Intentional outer transaction failure",
+          );
+        },
+      ),
+    ).rejects.toThrow(
+      "Intentional outer transaction failure",
+    );
+
+    const persisted = await fixture.goalReference.get();
+
+    expect(persisted.data()?.version).toBe(
+      fixture.goal.version,
+    );
+
+    expect((await markerReference.get()).exists).toBe(false);
+
+    const records = await fixture.goalReference
+      .collection("progressRecords")
+      .get();
+
+    expect(records.empty).toBe(true);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content.progress).toMatchObject({
+      available: true,
+      state: {
+        currentValue: 0,
+      },
+    });
+  }, 30_000);
+
+  it("preserves production Goal stale-version protection", async () => {
+    const fixture = await createStagedProgressFixture();
+
+    const committed = await fixture.runGoalTransaction(
+      fixture.operation,
+    );
+
+    await expect(
+      fixture.database.runTransaction(
+        async (transaction) => {
+          const prepared =
+            await fixture.prepareServerGoalOperation(
+              fixture.database,
+              transaction,
+              fixture.owner.uid,
+              fixture.operation,
+            );
+
+          prepared.apply(transaction);
+        },
+      ),
+    ).rejects.toThrow();
+
+    const persisted = await fixture.goalReference.get();
+
+    expect(persisted.data()?.version).toBe(
+      committed.goal.version,
+    );
+
+    const records = await fixture.goalReference
+      .collection("progressRecords")
+      .get();
+
+    expect(records.size).toBe(1);
+  }, 30_000);
+});
+
+
+describe("production collaborative Goal progress", () => {
+  async function createFixture(
+    capabilities: string[] = [
+      "progress.add",
+      "history.edit",
+    ],
+    mode: "shared" | "collaborative" = "collaborative",
+  ) {
+    const fixture = await createProductionGoalFixture(
+      capabilities,
+      mode,
+    );
+
+    const goalReference = fixture.database.doc(
+      `users/${fixture.owner.uid}/goals/${fixture.goal.id}`,
+    );
+
+    const request = {
+      mutationId: randomUUID(),
+      grantId: fixture.grant.id,
+      expectedGrantRevision: fixture.grant.revision,
+      resource: fixture.resource,
+      operation: "progress.add",
+      payload: {
+        expectedGoalVersion: fixture.goal.version,
+        expectation: {
+          measurementRevision:
+            fixture.goal.measurementRevision,
+          historyVersion:
+            fixture.goal.historyVersion,
+        },
+        effectiveDateKey: fixture.today,
+        operation: {
+          type: "set_value",
+          value: 25,
+        },
+      },
+    };
+
+    return {
+      ...fixture,
+      goalReference,
+      request,
+    };
+  }
+
+  type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+  function artifactRefs(
+    fixture: Fixture,
+    mutationId = fixture.request.mutationId,
+  ) {
+    const actor = fixture.recipient.uid;
+    const owner = fixture.owner.uid;
+
+    const userRef = fixture.database
+      .collection("users")
+      .doc(owner);
+
+    return {
+      receipt: fixture.database
+        .collection("relationshipCollaborativeMutationReceipts")
+        .doc(createCollaborativeReceiptId(actor, mutationId)),
+
+      notification: userRef
+        .collection("notifications")
+        .doc(createCollaborativeNotificationId(
+          owner,
+          actor,
+          mutationId,
+        )),
+
+      activity: userRef
+        .collection("collaborativeActivity")
+        .doc(createCollaborativeActivityId(actor, mutationId)),
+    };
+  }
+
+  async function readArtifacts(
+    fixture: Fixture,
+    mutationId = fixture.request.mutationId,
+  ) {
+    const references = artifactRefs(fixture, mutationId);
+
+    return Promise.all([
+      references.receipt.get(),
+      references.notification.get(),
+      references.activity.get(),
+    ]);
+  }
+
+  async function expectArtifacts(
+    fixture: Fixture,
+    exists: boolean,
+    mutationId = fixture.request.mutationId,
+  ) {
+    const snapshots = await readArtifacts(
+      fixture,
+      mutationId,
+    );
+
+    for (const snapshot of snapshots) {
+      expect(
+        snapshot.exists,
+        snapshot.ref.path,
+      ).toBe(exists);
+    }
+  }
+
+
+  async function readProgress(fixture: Fixture) {
+    const goal = await fixture.goalReference.get();
+
+    const records = await fixture.goalReference
+      .collection("progressRecords")
+      .get();
+
+    expect(goal.exists).toBe(true);
+    expect(records.size).toBe(1);
+
+    return {
+      goal: goal.data()!,
+      record: records.docs[0].data(),
+      recordId: records.docs[0].id,
+    };
+  }
+
+  async function expectProgress(
+    fixture: Fixture,
+    value: number,
+  ) {
+    const shared = await fixture.retrieve();
+
+    expect(shared.content.progress).toMatchObject({
+      available: true,
+      state: {
+        currentValue: value,
+      },
+    });
+
+    expect(shared.content.calculatedProgress).toMatchObject({
+      status: "available",
+      displayPercentage: value,
+    });
+  }
+
+  async function expectUnchanged(fixture: Fixture) {
+    const goal = await fixture.goalReference.get();
+
+    expect(goal.data()?.version).toBe(
+      fixture.goal.version,
+    );
+
+    const records = await fixture.goalReference
+      .collection("progressRecords")
+      .get();
+
+    expect(records.empty).toBe(true);
+
+    await expectArtifacts(fixture, false);
+    await expectProgress(fixture, 0);
+  }
+
+  function historyRequest(
+    fixture: Fixture,
+    persisted: Awaited<ReturnType<typeof readProgress>>,
+    operation:
+      | "progress.correct"
+      | "progress.void"
+      | "progress.restore",
+  ) {
+    return {
+      ...fixture.request,
+      mutationId: randomUUID(),
+      operation,
+      payload: {
+        expectedGoalVersion: persisted.goal.version,
+        recordId: persisted.recordId,
+        expectation: {
+          measurementRevision:
+            persisted.goal.measurementRevision,
+          historyVersion:
+            persisted.goal.historyVersion,
+          recordVersion:
+            persisted.record.version,
+        },
+        ...(operation === "progress.correct"
+          ? {
+              correctedOperation: {
+                type: "set_value",
+                value: 50,
+              },
+            }
+          : {}),
+      },
+    };
+  }
+
+  it("records genuine Goal progress as the authorized recipient", async () => {
+    const fixture = await createFixture();
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const persisted = await readProgress(fixture);
+
+    expect(persisted.goal.version).toBe(
+      fixture.goal.version + 1,
+    );
+
+    expect(persisted.record).toMatchObject({
+      userId: fixture.owner.uid,
+      goalId: fixture.goal.id,
+      version: 1,
+      currentRevision: 1,
+      status: "effective",
+      operation: {
+        type: "set_value",
+        value: 25,
+      },
+    });
+
+    await expectProgress(fixture, 25);
+    await expectArtifacts(fixture, true);
+  }, 30_000);
+
+  it("corrects, voids, and restores existing Goal progress", async () => {
+    const fixture = await createFixture();
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const created = await readProgress(fixture);
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      historyRequest(
+        fixture,
+        created,
+        "progress.correct",
+      ),
+      fixture.dependencies,
+    );
+
+    const corrected = await readProgress(fixture);
+
+    expect(corrected.recordId).toBe(created.recordId);
+
+    expect(corrected.record).toMatchObject({
+      version: created.record.version + 1,
+      currentRevision: created.record.currentRevision + 1,
+      operation: {
+        type: "set_value",
+        value: 50,
+      },
+    });
+
+    await expectProgress(fixture, 50);
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      historyRequest(
+        fixture,
+        corrected,
+        "progress.void",
+      ),
+      fixture.dependencies,
+    );
+
+    const voided = await readProgress(fixture);
+
+    expect(voided.record.status).toBe("voided");
+    expect(voided.record.version).toBe(
+      corrected.record.version + 1,
+    );
+
+    await expectProgress(fixture, 0);
+
+    const sharedWhileVoided = await fixture.retrieve();
+
+    expect(
+      sharedWhileVoided.content.progressHistory,
+    ).toMatchObject({
+      items: [
+        {
+          id: voided.recordId,
+          formattedValue: "50 pages",
+          status: "voided",
+          version: voided.record.version,
+          currentRevision: voided.record.currentRevision,
+          operation: {
+            type: "set_value",
+            value: 50,
+          },
+        },
+      ],
+      hasMore: false,
+    });
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      historyRequest(
+        fixture,
+        voided,
+        "progress.restore",
+      ),
+      fixture.dependencies,
+    );
+
+    const restored = await readProgress(fixture);
+
+    expect(restored.record.status).toBe("effective");
+    expect(restored.recordId).toBe(created.recordId);
+    expect(restored.record.version).toBe(
+      voided.record.version + 1,
+    );
+
+    await expectProgress(fixture, 50);
+
+    const sharedAfterRestore = await fixture.retrieve();
+
+    expect(
+      sharedAfterRestore.content.progressHistory,
+    ).toMatchObject({
+      items: [
+        {
+          id: restored.recordId,
+          formattedValue: "50 pages",
+          status: "effective",
+          version: restored.record.version,
+          currentRevision: restored.record.currentRevision,
+        },
+      ],
+      hasMore: false,
+    });
+
+    const revisions = await fixture.goalReference
+      .collection("progressRevisions")
+      .get();
+
+    expect(revisions.size).toBe(4);
+  }, 30_000);
+
+  it("replays an identical mutation without duplicating progress", async () => {
+    const fixture = await createFixture();
+
+    const first = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const before = await readProgress(fixture);
+
+    const artifactsBefore = await readArtifacts(fixture);
+
+    for (const snapshot of artifactsBefore) {
+      expect(snapshot.exists).toBe(true);
+    }
+
+    const replay = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const after = await readProgress(fixture);
+
+    expect(after.goal.version).toBe(before.goal.version);
+    expect(after.recordId).toBe(before.recordId);
+    expect(after.record.version).toBe(before.record.version);
+
+    expect(replay).toEqual(first);
+
+    const artifactsAfter = await readArtifacts(fixture);
+
+    for (let index = 0; index < artifactsBefore.length; index++) {
+      expect(artifactsAfter[index].data()).toEqual(
+        artifactsBefore[index].data(),
+      );
+
+      expect(
+        artifactsAfter[index].updateTime?.toMillis(),
+      ).toBe(
+        artifactsBefore[index].updateTime?.toMillis(),
+      );
+    }
+
+    const revisions = await fixture.goalReference
+      .collection("progressRevisions")
+      .get();
+
+    expect(revisions.size).toBe(1);
+
+    await expectProgress(fixture, 25);
+  }, 30_000);
+
+  it("allows only one concurrent mutation using the same Goal version", async () => {
+    const fixture = await createFixture();
+
+    const secondRequest = {
+      ...fixture.request,
+      mutationId: randomUUID(),
+      payload: {
+        ...fixture.request.payload,
+        operation: {
+          type: "set_value",
+          value: 75,
+        },
+      },
+    };
+
+    const results = await Promise.allSettled([
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        secondRequest,
+        fixture.dependencies,
+      ),
+    ]);
+
+    const successful = results.filter(
+      (result) => result.status === "fulfilled",
+    );
+
+    const rejected = results.filter(
+      (result) => result.status === "rejected",
+    );
+
+    expect(successful).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    const persisted = await readProgress(fixture);
+
+    expect(persisted.goal.version).toBe(
+      fixture.goal.version + 1,
+    );
+
+    expect(persisted.record.version).toBe(1);
+
+    await expectArtifacts(
+      fixture,
+      results[0].status === "fulfilled",
+      fixture.request.mutationId,
+    );
+
+    await expectArtifacts(
+      fixture,
+      results[1].status === "fulfilled",
+      secondRequest.mutationId,
+    );
+
+    const expectedValue =
+      results[0].status === "fulfilled" ? 25 : 75;
+
+    await expectProgress(fixture, expectedValue);
+
+    const revisions = await fixture.goalReference
+      .collection("progressRevisions")
+      .get();
+
+    expect(revisions.size).toBe(1);
+  }, 30_000);
+
+  it("rejects progress creation for a read-only recipient", async () => {
+    const fixture = await createFixture([], "shared");
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("does not grant progress creation through history.edit", async () => {
+    const fixture = await createFixture(["history.edit"]);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("does not grant history correction through progress.add", async () => {
+    const fixture = await createFixture(["progress.add"]);
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const before = await readProgress(fixture);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        historyRequest(
+          fixture,
+          before,
+          "progress.correct",
+        ),
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    const after = await readProgress(fixture);
+
+    expect(after.goal.version).toBe(before.goal.version);
+    expect(after.record.version).toBe(before.record.version);
+
+    await expectProgress(fixture, 25);
+  }, 30_000);
+
+  it("rejects unrelated accounts", async () => {
+    const fixture = await createFixture();
+    const outsider = await createAccount();
+
+    await expect(
+      executeCollaborativeMutation(
+        outsider.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("rejects stale Goal versions without additional writes", async () => {
+    const fixture = await createFixture();
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const before = await readProgress(fixture);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          mutationId: randomUUID(),
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    const after = await readProgress(fixture);
+
+    expect(after.goal.version).toBe(before.goal.version);
+    expect(after.recordId).toBe(before.recordId);
+
+    await expectProgress(fixture, 25);
+  }, 30_000);
+
+  it.each([
+    "measurementRevision",
+    "historyVersion",
+  ] as const)(
+    "rejects incorrect %s",
+    async (field) => {
+      const fixture = await createFixture();
+
+      await expect(
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          {
+            ...fixture.request,
+            payload: {
+              ...fixture.request.payload,
+              expectation: {
+                ...fixture.request.payload.expectation,
+                [field]: 999,
+              },
+            },
+          },
+          fixture.dependencies,
+        ),
+      ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+      await expectUnchanged(fixture);
+    },
+    30_000,
+  );
+
+  it("rejects stale progress record versions", async () => {
+    const fixture = await createFixture();
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const before = await readProgress(fixture);
+
+    const request = historyRequest(
+      fixture,
+      before,
+      "progress.correct",
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...request,
+          payload: {
+            ...request.payload,
+            expectation: {
+              ...request.payload.expectation,
+              recordVersion: 999,
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    const after = await readProgress(fixture);
+
+    expect(after.goal.version).toBe(before.goal.version);
+    expect(after.record.version).toBe(before.record.version);
+
+    await expectProgress(fixture, 25);
+  }, 30_000);
+
+  it("rejects progress dated in the future", async () => {
+    const fixture = await createFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            effectiveDateKey: "2099-01-01",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("rejects measurement-incompatible progress operations", async () => {
+    const fixture = await createFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            operation: {
+              type: "set_percentage",
+              percentage: 5000,
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("preserves owner private writing through collaborative history changes", async () => {
+    const fixture = await createFixture();
+
+    const privateNote = "PRIVATE_OWNER_GOAL_PROGRESS_NOTE";
+    const privateReason = "PRIVATE_OWNER_GOAL_CORRECTION_REASON";
+
+    await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.persistGoalProgress(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "create",
+          {
+            expectedGoalVersion: fixture.goal.version,
+            asOfDateKey: fixture.today,
+            input: {
+              goalId: fixture.goal.id,
+              operationId: randomUUID(),
+              expectation: {
+                measurementRevision:
+                  fixture.goal.measurementRevision,
+                historyVersion:
+                  fixture.goal.historyVersion,
+              },
+              effectiveDateKey: fixture.today,
+              operation: {
+                type: "set_value",
+                value: 25,
+              },
+              notes: privateNote,
+            },
+          },
+        ],
+      ),
+    );
+
+    const created = await readProgress(fixture);
+
+    expect(created.record.notesId).toBeDefined();
+
+    await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.persistGoalProgress(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          "correct",
+          {
+            expectedGoalVersion: created.goal.version,
+            asOfDateKey: fixture.today,
+            input: {
+              goalId: fixture.goal.id,
+              operationId: randomUUID(),
+              recordId: created.recordId,
+              expectation: {
+                measurementRevision:
+                  created.goal.measurementRevision,
+                historyVersion:
+                  created.goal.historyVersion,
+                recordVersion:
+                  created.record.version,
+              },
+              correctedOperation: {
+                type: "set_value",
+                value: 30,
+              },
+              reason: privateReason,
+            },
+          },
+        ],
+      ),
+    );
+
+    const privateTextBefore = await fixture.goalReference
+      .collection("progressText")
+      .get();
+
+    expect(privateTextBefore.size).toBe(2);
+
+    const revisionsBefore = await fixture.goalReference
+      .collection("progressRevisions")
+      .get();
+
+    expect(revisionsBefore.size).toBe(2);
+
+    const originalNotesId = created.record.notesId;
+
+    for (const operation of [
+      "progress.correct",
+      "progress.void",
+      "progress.restore",
+    ] as const) {
+      const before = await readProgress(fixture);
+
+      const request = historyRequest(
+        fixture,
+        before,
+        operation,
+      );
+
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        request,
+        fixture.dependencies,
+      );
+
+      const after = await readProgress(fixture);
+
+      expect(after.record.notesId).toBe(originalNotesId);
+
+      await expectArtifacts(
+        fixture,
+        true,
+        request.mutationId,
+      );
+
+      const shared = await fixture.retrieve();
+      const serialized = JSON.stringify(shared);
+
+      expect(serialized).not.toContain(privateNote);
+      expect(serialized).not.toContain(privateReason);
+      expect(serialized).not.toContain("notesId");
+      expect(serialized).not.toContain("reasonId");
+      expect(serialized).not.toContain(originalNotesId);
+
+      const artifacts = await readArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+      for (const artifact of artifacts) {
+        const data = JSON.stringify(artifact.data());
+
+        expect(data).not.toContain(privateNote);
+        expect(data).not.toContain(privateReason);
+        expect(data).not.toContain(originalNotesId);
+      }
+    }
+
+    const privateTextAfter = await fixture.goalReference
+      .collection("progressText")
+      .get();
+
+    expect(privateTextAfter.size).toBe(2);
+
+    for (const original of privateTextBefore.docs) {
+      const current = await original.ref.get();
+
+      expect(current.data()).toEqual(original.data());
+
+      expect(current.updateTime?.toMillis()).toBe(
+        original.updateTime.toMillis(),
+      );
+    }
+
+    for (const original of revisionsBefore.docs) {
+      const current = await original.ref.get();
+
+      expect(current.data()).toEqual(original.data());
+
+      expect(current.updateTime?.toMillis()).toBe(
+        original.updateTime.toMillis(),
+      );
+    }
+
+    const revisionsAfter = await fixture.goalReference
+      .collection("progressRevisions")
+      .get();
+
+    expect(revisionsAfter.size).toBe(5);
+
+    await expectProgress(fixture, 50);
+  }, 30_000);
+
+  it("rejects injected private progress writing", async () => {
+    const fixture = await createFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            notes: "Unauthorized private writing",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    await expectUnchanged(fixture);
+  }, 30_000);
+
+  it("rejects mutations after grant revocation", async () => {
+    const fixture = await createFixture();
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    const goal = await fixture.goalReference.get();
+
+    expect(goal.data()?.version).toBe(
+      fixture.goal.version,
+    );
+
+    const records = await fixture.goalReference
+      .collection("progressRecords")
+      .get();
+
+    expect(records.empty).toBe(true);
+  }, 30_000);
+});
+
+describe("production collaborative Goal configuration", () => {
+  async function createFixture(
+    capabilities: string[] = ["configuration.edit"],
+    mode: "shared" | "collaborative" = "collaborative",
+  ) {
+    const fixture = await createProductionGoalFixture(
+      capabilities,
+      mode,
+    );
+
+    const goalReference = fixture.database
+      .collection("users")
+      .doc(fixture.owner.uid)
+      .collection("goals")
+      .doc(fixture.goal.id);
+
+    const request = {
+      mutationId: randomUUID(),
+      grantId: fixture.grant.id,
+      expectedGrantRevision: fixture.grant.revision,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      payload: {
+        expectedVersion: fixture.goal.version,
+        updates: {
+          title: "Collaboratively updated Goal",
+          description: "Updated shared description",
+          priority: "high",
+        },
+      },
+    };
+
+    return {
+      ...fixture,
+      goalReference,
+      request,
+    };
+  }
+
+  type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+  async function readState(fixture: Fixture) {
+    const [goal, revisions, events] = await Promise.all([
+      fixture.goalReference.get(),
+      fixture.goalReference
+        .collection("configurationRevisions")
+        .get(),
+      fixture.goalReference
+        .collection("historyEvents")
+        .get(),
+    ]);
+
+    return {
+      goal: goal.data(),
+      goalUpdateTime: goal.updateTime,
+      revisions: revisions.docs.map((document) => ({
+        id: document.id,
+        data: document.data(),
+        updateTime: document.updateTime,
+      })),
+      events: events.docs.map((document) => ({
+        id: document.id,
+        data: document.data(),
+        updateTime: document.updateTime,
+      })),
+    };
+  }
+
+  async function execute(
+    fixture: Fixture,
+    request = fixture.request,
+  ) {
+    return executeCollaborativeMutation(
+      fixture.recipient.uid,
+      request,
+      fixture.dependencies,
+    );
+  }
+
+  function artifactRefs(
+    fixture: Fixture,
+    mutationId = fixture.request.mutationId,
+  ) {
+    const owner = fixture.owner.uid;
+    const actor = fixture.recipient.uid;
+
+    const userRef = fixture.database
+      .collection("users")
+      .doc(owner);
+
+    return {
+      receipt: fixture.database
+        .collection("relationshipCollaborativeMutationReceipts")
+        .doc(createCollaborativeReceiptId(actor, mutationId)),
+
+      notification: userRef
+        .collection("notifications")
+        .doc(
+          createCollaborativeNotificationId(
+            owner,
+            actor,
+            mutationId,
+          ),
+        ),
+
+      activity: userRef
+        .collection("collaborativeActivity")
+        .doc(createCollaborativeActivityId(actor, mutationId)),
+    };
+  }
+
+  async function readArtifacts(
+    fixture: Fixture,
+    mutationId = fixture.request.mutationId,
+  ) {
+    const references = artifactRefs(fixture, mutationId);
+
+    return Promise.all([
+      references.receipt.get(),
+      references.notification.get(),
+      references.activity.get(),
+    ]);
+  }
+
+  async function expectArtifacts(
+    fixture: Fixture,
+    expected: readonly boolean[],
+    mutationId = fixture.request.mutationId,
+  ) {
+    const snapshots = await readArtifacts(
+      fixture,
+      mutationId,
+    );
+
+    expect(
+      snapshots.map((snapshot) => snapshot.exists),
+    ).toEqual(expected);
+  }
+
+  it("updates presentation fields and preserves protected Goal state", async () => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    const result = await execute(fixture);
+    const after = await readState(fixture);
+
+    expect(result.changed).toBe(true);
+
+    expect(after.goal).toEqual({
+      ...before.goal,
+      title: "Collaboratively updated Goal",
+      description: "Updated shared description",
+      priority: "high",
+      version: fixture.goal.version + 1,
+      configurationRevision:
+        fixture.goal.configurationRevision + 1,
+      updatedAt: expect.anything(),
+    });
+
+    expect(after.revisions).toHaveLength(
+      before.revisions.length + 1,
+    );
+
+    for (const revision of before.revisions) {
+      expect(after.revisions).toContainEqual(revision);
+    }
+
+    expect(after.events).toEqual(before.events);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toMatchObject({
+      goal: {
+        title: "Collaboratively updated Goal",
+        description: "Updated shared description",
+        priority: "high",
+      },
+      concurrency: {
+        version: fixture.goal.version + 1,
+        configurationRevision:
+          fixture.goal.configurationRevision + 1,
+      },
+    });
+
+    await expectArtifacts(fixture, [true, true, true]);
+  }, 30_000);
+
+  it("updates description and priority without a configuration revision", async () => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    const result = await execute(fixture, {
+      ...fixture.request,
+      payload: {
+        ...fixture.request.payload,
+        updates: {
+          ...fixture.request.payload.updates,
+          title: fixture.goal.title,
+        },
+      },
+    });
+
+    const after = await readState(fixture);
+
+    expect(result.changed).toBe(true);
+    expect(after.revisions).toEqual(before.revisions);
+    expect(after.events).toEqual(before.events);
+
+    expect(after.goal).toMatchObject({
+      version: fixture.goal.version + 1,
+      configurationRevision:
+        fixture.goal.configurationRevision,
+      description: "Updated shared description",
+      priority: "high",
+    });
+
+    await expectArtifacts(fixture, [true, true, true]);
+  }, 30_000);
+
+  it("preserves private owner writing and personal preferences", async () => {
+    const fixture = await createFixture();
+
+    const privateMotivation = `private-motivation-${randomUUID()}`;
+    const privateCriteria = `private-criteria-${randomUUID()}`;
+
+    const updated = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.updateGoal(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedVersion: fixture.goal.version,
+            effectiveDateKey: fixture.today,
+            input: {
+              motivation: privateMotivation,
+              successCriteria: privateCriteria,
+              isFavorite: true,
+              isPinned: true,
+            },
+          },
+        ],
+      ),
+    );
+
+    const before = await readState(fixture);
+
+    await execute(fixture, {
+      ...fixture.request,
+      payload: {
+        ...fixture.request.payload,
+        expectedVersion: updated.version,
+      },
+    });
+
+    const after = await readState(fixture);
+
+    expect(after.goal).toMatchObject({
+      motivation: privateMotivation,
+      successCriteria: privateCriteria,
+      isFavorite: true,
+      isPinned: true,
+      associations: before.goal?.associations,
+      measurement: before.goal?.measurement,
+      planning: before.goal?.planning,
+    });
+
+    const shared = JSON.stringify(
+      await fixture.retrieve(),
+    );
+
+    expect(shared).not.toContain(privateMotivation);
+    expect(shared).not.toContain(privateCriteria);
+
+    const artifacts = await readArtifacts(fixture);
+
+    for (const artifact of artifacts) {
+      const serialized = JSON.stringify(artifact.data());
+
+      expect(serialized).not.toContain(privateMotivation);
+      expect(serialized).not.toContain(privateCriteria);
+    }
+  }, 30_000);
+
+  it("accepts an unchanged configuration without resource writes", async () => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    const request = {
+      ...fixture.request,
+      payload: {
+        expectedVersion: fixture.goal.version,
+        updates: {
+          title: fixture.goal.title,
+          description: fixture.goal.description ?? null,
+          priority: fixture.goal.priority ?? null,
+        },
+      },
+    };
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      request,
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(await readState(fixture)).toEqual(before);
+
+    await expectArtifacts(fixture, [true, false, false]);
+  }, 30_000);
+
+  it("clears optional presentation fields", async () => {
+    const fixture = await createFixture();
+
+    await execute(fixture);
+
+    const mutationId = randomUUID();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        mutationId,
+        payload: {
+          expectedVersion: fixture.goal.version + 1,
+          updates: {
+            description: null,
+            priority: null,
+          },
+        },
+      },
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(true);
+
+    const after = await readState(fixture);
+
+    expect(after.goal?.description).toBeUndefined();
+    expect(after.goal?.priority).toBeUndefined();
+
+    expect(after.goal).toMatchObject({
+      version: fixture.goal.version + 2,
+      configurationRevision:
+        fixture.goal.configurationRevision + 1,
+    });
+
+    await expectArtifacts(
+      fixture,
+      [true, true, true],
+      mutationId,
+    );
+  }, 30_000);
+
+  it("replays an identical mutation without additional writes", async () => {
+    const fixture = await createFixture();
+
+    const first = await execute(fixture);
+    const before = await readState(fixture);
+    const artifactsBefore = await readArtifacts(fixture);
+
+    const replay = await execute(fixture);
+
+    expect(replay).toEqual(first);
+    expect(await readState(fixture)).toEqual(before);
+
+    const artifactsAfter = await readArtifacts(fixture);
+
+    artifactsAfter.forEach((snapshot, index) => {
+      expect(snapshot.data()).toEqual(
+        artifactsBefore[index].data(),
+      );
+
+      expect(snapshot.updateTime).toEqual(
+        artifactsBefore[index].updateTime,
+      );
+    });
+  }, 30_000);
+
+  it.each([
+    {
+      label: "shared read-only recipient",
+      capabilities: [],
+      mode: "shared" as const,
+    },
+    {
+      label: "progress-only collaborator",
+      capabilities: ["progress.add"],
+      mode: "collaborative" as const,
+    },
+    {
+      label: "history-only collaborator",
+      capabilities: ["history.edit"],
+      mode: "collaborative" as const,
+    },
+  ])("rejects a $label", async ({ capabilities, mode }) => {
+    const fixture = await createFixture(
+      capabilities,
+      mode,
+    );
+
+    const before = await readState(fixture);
+
+    await expect(execute(fixture)).rejects.toThrow();
+
+    expect(await readState(fixture)).toEqual(before);
+    await expectArtifacts(fixture, [false, false, false]);
+  }, 30_000);
+
+  it("rejects stale Goal versions", async () => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    await expect(execute(fixture, {
+      ...fixture.request,
+      payload: {
+        ...fixture.request.payload,
+        expectedVersion: fixture.goal.version + 1,
+      },
+    })).rejects.toThrow();
+
+    expect(await readState(fixture)).toEqual(before);
+    await expectArtifacts(fixture, [false, false, false]);
+  }, 30_000);
+
+  it.each([
+    "measurement",
+    "planning",
+    "associations",
+    "motivation",
+    "successCriteria",
+    "status",
+    "isFavorite",
+    "isPinned",
+    "archivedAt",
+  ])("rejects injected %s updates", async (field) => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    await expect(execute(fixture, {
+      ...fixture.request,
+      payload: {
+        ...fixture.request.payload,
+        updates: {
+          ...fixture.request.payload.updates,
+          [field]: "unauthorized",
+        },
+      },
+    })).rejects.toThrow();
+
+    expect(await readState(fixture)).toEqual(before);
+    await expectArtifacts(fixture, [false, false, false]);
+  }, 30_000);
+
+  it("allows only one concurrent update against the same Goal version", async () => {
+    const fixture = await createFixture();
+    const before = await readState(fixture);
+
+    const secondRequest = {
+      ...fixture.request,
+      mutationId: randomUUID(),
+      payload: {
+        ...fixture.request.payload,
+        updates: {
+          ...fixture.request.payload.updates,
+          title: "Concurrent alternative title",
+        },
+      },
+    };
+
+    const results = await Promise.allSettled([
+      execute(fixture),
+      execute(fixture, secondRequest),
+    ]);
+
+    expect(
+      results.filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(
+        (result) => result.status === "rejected",
+      ),
+    ).toHaveLength(1);
+
+    const firstWon = results[0].status === "fulfilled";
+
+    const after = await readState(fixture);
+
+    expect(after.goal).toMatchObject({
+      version: fixture.goal.version + 1,
+      configurationRevision:
+        fixture.goal.configurationRevision + 1,
+      title: firstWon
+        ? fixture.request.payload.updates.title
+        : secondRequest.payload.updates.title,
+    });
+
+    expect(after.revisions).toHaveLength(
+      before.revisions.length + 1,
+    );
+
+    await expectArtifacts(
+      fixture,
+      firstWon
+        ? [true, true, true]
+        : [false, false, false],
+    );
+
+    await expectArtifacts(
+      fixture,
+      firstWon
+        ? [false, false, false]
+        : [true, true, true],
+      secondRequest.mutationId,
+    );
+  }, 30_000);
+});
+
+describe("production collaborative Goal children", () => {
+  async function createFixture(
+    capabilities: string[] = [
+      "children.manage",
+      "children.progress",
+    ],
+    mode: "shared" | "collaborative" = "collaborative",
+  ) {
+    const fixture = await createProductionGoalFixture(
+      capabilities,
+      mode,
+    );
+
+    const goalRef = fixture.database.doc(
+      `users/${fixture.owner.uid}/goals/${fixture.goal.id}`,
+    );
+
+    return {
+      ...fixture,
+      goalRef,
+    };
+  }
+
+  type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+  async function readGoal(fixture: Fixture) {
+    const snapshot = await fixture.goalRef.get();
+    return snapshot.data()!;
+  }
+
+  async function readChildren(
+    fixture: Fixture,
+    collection: "milestones" | "actions",
+  ) {
+    const snapshot = await fixture.goalRef
+      .collection(collection)
+      .get();
+
+    return snapshot.docs.map((document) => ({
+      id: document.id,
+      ...document.data(),
+    })) as Array<{
+      id: string;
+      title: string;
+      version: number;
+      order: number;
+      status: string;
+      notes?: string;
+      description?: string;
+    }>;
+  }
+
+  function request(
+    fixture: Fixture,
+    operation: string,
+    payload: Record<string, unknown>,
+  ) {
+    return {
+      mutationId: randomUUID(),
+      grantId: fixture.grant.id,
+      expectedGrantRevision: fixture.grant.revision,
+      resource: fixture.resource,
+      operation,
+      payload,
+    };
+  }
+
+  function execute(
+    fixture: Fixture,
+    mutation: ReturnType<typeof request>,
+  ) {
+    return executeCollaborativeMutation(
+      fixture.recipient.uid,
+      mutation,
+      fixture.dependencies,
+    );
+  }
+
+  async function expectArtifacts(
+    fixture: Fixture,
+    mutationId: string,
+    expected: readonly boolean[],
+  ) {
+    const owner = fixture.owner.uid;
+    const actor = fixture.recipient.uid;
+
+    const userRef = fixture.database
+      .collection("users")
+      .doc(owner);
+
+    const snapshots = await Promise.all([
+      fixture.database
+        .collection("relationshipCollaborativeMutationReceipts")
+        .doc(createCollaborativeReceiptId(actor, mutationId))
+        .get(),
+
+      userRef
+        .collection("notifications")
+        .doc(
+          createCollaborativeNotificationId(
+            owner,
+            actor,
+            mutationId,
+          ),
+        )
+        .get(),
+
+      userRef
+        .collection("collaborativeActivity")
+        .doc(
+          createCollaborativeActivityId(actor, mutationId),
+        )
+        .get(),
+    ]);
+
+    expect(
+      snapshots.map((snapshot) => snapshot.exists),
+    ).toEqual(expected);
+  }
+
+  async function readState(fixture: Fixture) {
+    const collections = [
+      "milestones",
+      "actions",
+      "structuralRevisions",
+      "measurementRevisions",
+      "configurationRevisions",
+      "historyEvents",
+      "derivationEvidence",
+    ];
+
+    const [goal, ...children] = await Promise.all([
+      fixture.goalRef.get(),
+      ...collections.map((collection) =>
+        fixture.goalRef.collection(collection).get(),
+      ),
+    ]);
+
+    return {
+      goal: goal.data(),
+      updateTime: goal.updateTime,
+      collections: children.map((snapshot) =>
+        snapshot.docs.map((document) => ({
+          id: document.id,
+          data: document.data(),
+          updateTime: document.updateTime,
+        })),
+      ),
+    };
+  }
+
+  async function createOwnerChild(
+    fixture: Fixture,
+    kind: "milestone" | "action",
+    title: string,
+    order = 0,
+  ) {
+    const goal = await readGoal(fixture);
+
+    const operation =
+      kind === "milestone"
+        ? fixture.goalOperations.createGoalMilestone
+        : fixture.goalOperations.createGoalAction;
+
+    return fixture.runGoalTransaction(async () =>
+      await operation(fixture.owner.uid, [
+        fixture.goal.id,
+        {
+          expectedGoalVersion: goal.version,
+          effectiveDateKey: fixture.today,
+          order,
+          input: {
+            goalId: fixture.goal.id,
+            title,
+            notes: `PRIVATE_NOTE_${title}`,
+            description: `PRIVATE_DESCRIPTION_${title}`,
+          },
+        },
+      ]),
+    );
+  }
+
+  it.each([
+    "milestone",
+    "action",
+  ] as const)(
+    "creates, edits, reorders and transitions a shared %s",
+    async (kind) => {
+      const fixture = await createFixture();
+
+      const collection =
+        kind === "milestone" ? "milestones" : "actions";
+
+      const original = await createOwnerChild(
+        fixture,
+        kind,
+        "Original child",
+      );
+
+      const creation = request(
+        fixture,
+        `${kind}.create`,
+        {
+          expectedGoalVersion: original.goal.version,
+          order: 1,
+          input: {
+            title: "Collaborative child",
+          },
+        },
+      );
+
+      expect(
+        (await execute(fixture, creation)).changed,
+      ).toBe(true);
+
+      await expectArtifacts(
+        fixture,
+        creation.mutationId,
+        [true, true, true],
+      );
+
+      const children = await readChildren(
+        fixture,
+        collection,
+      );
+
+      expect(children).toHaveLength(2);
+
+      const created = children.find(
+        (child) => child.title === "Collaborative child",
+      )!;
+
+      expect(created).toBeDefined();
+      expect(created.version).toBe(1);
+      expect(created.notes).toBeUndefined();
+      expect(created.description).toBeUndefined();
+
+      const goalAfterCreate = await readGoal(fixture);
+
+      expect(goalAfterCreate.version).toBe(
+        original.goal.version + 1,
+      );
+
+      const edit = request(
+        fixture,
+        `${kind}.edit`,
+        {
+          expectedGoalVersion: goalAfterCreate.version,
+          entityId: original.entity.id,
+          expectedVersion: original.entity.version,
+          updates: {
+            title: "Updated original child",
+            priority: "high",
+          },
+        },
+      );
+
+      expect(
+        (await execute(fixture, edit)).changed,
+      ).toBe(true);
+
+      const editedSnapshot = await fixture.goalRef
+        .collection(collection)
+        .doc(original.entity.id)
+        .get();
+
+      expect(editedSnapshot.data()).toMatchObject({
+        title: "Updated original child",
+        priority: "high",
+        version: original.entity.version + 1,
+        notes: "PRIVATE_NOTE_Original child",
+        description: "PRIVATE_DESCRIPTION_Original child",
+      });
+
+      await expectArtifacts(
+        fixture,
+        edit.mutationId,
+        [true, true, true],
+      );
+
+      const goalAfterEdit = await readGoal(fixture);
+
+      const reorder = request(
+        fixture,
+        `${kind}.reorder`,
+        {
+          expectedGoalVersion: goalAfterEdit.version,
+          orderedIds: [
+            created.id,
+            original.entity.id,
+          ],
+        },
+      );
+
+      expect(
+        (await execute(fixture, reorder)).changed,
+      ).toBe(true);
+
+      const reordered = await readChildren(
+        fixture,
+        collection,
+      );
+
+      expect(
+        [...reordered]
+          .sort((a, b) => a.order - b.order)
+          .map((child) => child.id),
+      ).toEqual([
+        created.id,
+        original.entity.id,
+      ]);
+
+      await expectArtifacts(
+        fixture,
+        reorder.mutationId,
+        [true, true, true],
+      );
+
+      const goalAfterReorder = await readGoal(fixture);
+
+      const target = reordered.find(
+        (child) => child.id === created.id,
+      )!;
+
+      const transition = request(
+        fixture,
+        `${kind}.transition`,
+        {
+          expectedGoalVersion: goalAfterReorder.version,
+          entityId: target.id,
+          expectedVersion: target.version,
+          transition: "start",
+        },
+      );
+
+      expect(
+        (await execute(fixture, transition)).changed,
+      ).toBe(true);
+
+      const transitioned = await fixture.goalRef
+        .collection(collection)
+        .doc(target.id)
+        .get();
+
+      expect(transitioned.data()).toMatchObject({
+        status: "in_progress",
+        version: target.version + 1,
+      });
+
+      await expectArtifacts(
+        fixture,
+        transition.mutationId,
+        [true, true, true],
+      );
+
+      const goalAfterTransition = await readGoal(fixture);
+
+      expect(goalAfterTransition.version).toBe(
+        goalAfterReorder.version + 1,
+      );
+
+      expect(goalAfterTransition.measurement).toEqual(
+        fixture.goal.measurement,
+      );
+
+      const shared = JSON.stringify(
+        await fixture.retrieve(),
+      );
+
+      expect(shared).toContain("Updated original child");
+      expect(shared).not.toContain("PRIVATE_NOTE_");
+      expect(shared).not.toContain("PRIVATE_DESCRIPTION_");
+
+      const finalState = await readState(fixture);
+
+      const replay = await execute(fixture, transition);
+
+      expect(replay.changed).toBe(true);
+      expect(await readState(fixture)).toEqual(finalState);
+    },
+    60_000,
+  );
+
+  it.each([
+    {
+      capabilities: ["children.progress"],
+      mode: "collaborative" as const,
+      operation: "action.create",
+    },
+    {
+      capabilities: ["children.manage"],
+      mode: "collaborative" as const,
+      operation: "action.transition",
+    },
+    {
+      capabilities: ["configuration.edit"],
+      mode: "collaborative" as const,
+      operation: "action.create",
+    },
+    {
+      capabilities: [],
+      mode: "shared" as const,
+      operation: "action.create",
+    },
+  ])(
+    "enforces capability separation: $capabilities / $operation",
+    async ({ capabilities, mode, operation }) => {
+      const fixture = await createFixture(
+        capabilities,
+        mode,
+      );
+
+      const child = await createOwnerChild(
+        fixture,
+        "action",
+        "Protected action",
+      );
+
+      const mutation = request(
+        fixture,
+        operation,
+        operation === "action.create"
+          ? {
+              expectedGoalVersion: child.goal.version,
+              order: 1,
+              input: {
+                title: "Unauthorized child",
+              },
+            }
+          : {
+              expectedGoalVersion: child.goal.version,
+              entityId: child.entity.id,
+              expectedVersion: child.entity.version,
+              transition: "start",
+            },
+      );
+
+      const before = await readState(fixture);
+
+      await expect(
+        execute(fixture, mutation),
+      ).rejects.toThrow();
+
+      expect(await readState(fixture)).toEqual(before);
+
+      await expectArtifacts(
+        fixture,
+        mutation.mutationId,
+        [false, false, false],
+      );
+    },
+    30_000,
+  );
+
+  it("rejects stale versions, private updates and unsupported transitions atomically", async () => {
+    const fixture = await createFixture();
+
+    const child = await createOwnerChild(
+      fixture,
+      "milestone",
+      "Protected milestone",
+    );
+
+    const before = await readState(fixture);
+
+    const base = {
+      expectedGoalVersion: child.goal.version,
+      entityId: child.entity.id,
+      expectedVersion: child.entity.version,
+    };
+
+    const mutations = [
+      request(fixture, "milestone.edit", {
+        ...base,
+        expectedGoalVersion: child.goal.version + 1,
+        updates: { title: "Stale parent" },
+      }),
+
+      request(fixture, "milestone.edit", {
+        ...base,
+        expectedVersion: child.entity.version + 1,
+        updates: { title: "Stale child" },
+      }),
+
+      ...[
+        "notes",
+        "description",
+        "successCriteria",
+        "weight",
+        "dependencyIds",
+        "archivedAt",
+        "userId",
+        "goalId",
+      ].map((field) =>
+        request(fixture, "milestone.edit", {
+          ...base,
+          updates: {
+            [field]: "Unauthorized value",
+          },
+        }),
+      ),
+
+      ...["archive", "restore"].map((transition) =>
+        request(fixture, "milestone.transition", {
+          ...base,
+          transition,
+        }),
+      ),
+
+      request(fixture, "milestone.transition", {
+        ...base,
+        transition: "complete",
+        completionOverride: true,
+      }),
+
+      request(fixture, "milestone.reorder", {
+        expectedGoalVersion: child.goal.version,
+        orderedIds: [
+          child.entity.id,
+          child.entity.id,
+        ],
+      }),
+    ];
+
+    for (const mutation of mutations) {
+      await expect(
+        execute(fixture, mutation),
+      ).rejects.toThrow();
+
+      await expectArtifacts(
+        fixture,
+        mutation.mutationId,
+        [false, false, false],
+      );
+    }
+
+    expect(await readState(fixture)).toEqual(before);
+  }, 60_000);
+
+  it("rejects cross-Goal child identifiers", async () => {
+    const fixture = await createFixture();
+    const other = await createFixture();
+
+    const foreignChild = await createOwnerChild(
+      other,
+      "action",
+      "Foreign action",
+    );
+
+    const before = await readState(fixture);
+    const otherBefore = await readState(other);
+
+    const mutation = request(
+      fixture,
+      "action.edit",
+      {
+        expectedGoalVersion: fixture.goal.version,
+        entityId: foreignChild.entity.id,
+        expectedVersion: foreignChild.entity.version,
+        updates: {
+          title: "Unauthorized cross-Goal update",
+        },
+      },
+    );
+
+    await expect(
+      execute(fixture, mutation),
+    ).rejects.toThrow();
+
+    expect(await readState(fixture)).toEqual(before);
+    expect(await readState(other)).toEqual(otherBefore);
+
+    await expectArtifacts(
+      fixture,
+      mutation.mutationId,
+      [false, false, false],
+    );
+  }, 30_000);
+
+  it("accepts an unchanged child edit without resource writes", async () => {
+    const fixture = await createFixture();
+
+    const child = await createOwnerChild(
+      fixture,
+      "action",
+      "Unchanged action",
+    );
+
+    const before = await readState(fixture);
+
+    const mutation = request(
+      fixture,
+      "action.edit",
+      {
+        expectedGoalVersion: child.goal.version,
+        entityId: child.entity.id,
+        expectedVersion: child.entity.version,
+        updates: {
+          title: child.entity.title,
+        },
+      },
+    );
+
+    const result = await execute(fixture, mutation);
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(await readState(fixture)).toEqual(before);
+
+    await expectArtifacts(
+      fixture,
+      mutation.mutationId,
+      [true, false, false],
+    );
+  }, 30_000);
+});
+
+describe("production collaborative Goal measurement integrity", () => {
+  const milestoneMeasurement = {
+    type: "milestone",
+    weightingMode: "equal",
+  } as const;
+
+  const hybridMeasurement = {
+    type: "hybrid",
+    milestoneComponent: milestoneMeasurement,
+    secondaryComponent: {
+      type: "percentage",
+      startingPercentage: 5000,
+    },
+    milestoneWeight: 6000,
+    secondaryWeight: 4000,
+  } as const;
+
+  async function createFixture(measurement: unknown) {
+    const fixture = await createProductionGoalFixture(
+      ["children.manage", "children.progress"],
+      "collaborative",
+      measurement,
+    );
+
+    const goalRef = fixture.database.doc(
+      `users/${fixture.owner.uid}/goals/${fixture.goal.id}`,
+    );
+
+    return {
+      ...fixture,
+      goalRef,
+    };
+  }
+
+  type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+  async function readGoal(fixture: Fixture) {
+    const snapshot = await fixture.goalRef.get();
+    return snapshot.data()!;
+  }
+
+  async function execute(
+    fixture: Fixture,
+    operation: string,
+    payload: Record<string, unknown>,
+  ) {
+    return executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        mutationId: randomUUID(),
+        grantId: fixture.grant.id,
+        expectedGrantRevision: fixture.grant.revision,
+        resource: fixture.resource,
+        operation,
+        payload,
+      },
+      fixture.dependencies,
+    );
+  }
+
+  async function createMilestone(
+    fixture: Fixture,
+    title: string,
+    order: number,
+  ) {
+    const goal = await readGoal(fixture);
+
+    const result = await execute(
+      fixture,
+      "milestone.create",
+      {
+        expectedGoalVersion: goal.version,
+        order,
+        input: { title },
+      },
+    );
+
+    expect(result.changed).toBe(true);
+
+    const snapshot = await fixture.goalRef
+      .collection("milestones")
+      .where("title", "==", title)
+      .get();
+
+    expect(snapshot.size).toBe(1);
+
+    return snapshot.docs[0].id;
+  }
+
+  async function transition(
+    fixture: Fixture,
+    entityId: string,
+    operation: string,
+    kind: "milestone" | "action" = "milestone",
+  ) {
+    const goal = await readGoal(fixture);
+
+    const child = await fixture.goalRef
+      .collection(
+        kind === "milestone" ? "milestones" : "actions",
+      )
+      .doc(entityId)
+      .get();
+
+    return execute(
+      fixture,
+      `${kind}.transition`,
+      {
+        expectedGoalVersion: goal.version,
+        expectedVersion: child.data()!.version,
+        entityId,
+        transition: operation,
+      },
+    );
+  }
+
+  async function expectProgress(
+    fixture: Fixture,
+    percentage: number,
+  ) {
+    const { projectGoalCalculatedProgress } = await import(
+      "../resources/adapters/goalCalculatedProgress"
+    );
+
+    type StoredGoal = Parameters<
+      typeof projectGoalCalculatedProgress
+    >[0];
+
+    const goal = await readGoal(fixture);
+
+    expect(goal.measurementProjection.status).toBe("ready");
+
+    expect(
+      projectGoalCalculatedProgress(
+        goal as StoredGoal,
+      ),
+    ).toMatchObject({
+      status: "available",
+      displayPercentage: percentage,
+    });
+  }
+
+  async function readHistory(fixture: Fixture) {
+    const collections = [
+      "structuralRevisions",
+      "measurementRevisions",
+      "configurationRevisions",
+      "historyEvents",
+      "derivationEvidence",
+    ];
+
+    return Promise.all(
+      collections.map(async (collection) => {
+        const snapshot = await fixture.goalRef
+          .collection(collection)
+          .get();
+
+        return snapshot.docs.map((document) => ({
+          id: document.id,
+          data: document.data(),
+          updateTime: document.updateTime,
+        }));
+      }),
+    );
+  }
+
+  it.each([
+    {
+      label: "equal milestone",
+      measurement: milestoneMeasurement,
+      expected: [0, 50, 100, 50],
+    },
+    {
+      label: "hybrid",
+      measurement: hybridMeasurement,
+      expected: [20, 50, 80, 50],
+    },
+  ])(
+    "recalculates $label progress through collaborative completion and reopening",
+    async ({ measurement, expected }) => {
+      const fixture = await createFixture(measurement);
+
+      const first = await createMilestone(
+        fixture,
+        "First milestone",
+        0,
+      );
+
+      const second = await createMilestone(
+        fixture,
+        "Second milestone",
+        1,
+      );
+
+      await expectProgress(fixture, expected[0]);
+
+      const before = await readHistory(fixture);
+
+      await transition(fixture, first, "start");
+      await transition(fixture, first, "complete");
+
+      await expectProgress(fixture, expected[1]);
+
+      await transition(fixture, second, "start");
+      await transition(fixture, second, "complete");
+
+      await expectProgress(fixture, expected[2]);
+
+      await transition(fixture, first, "reopen");
+
+      await expectProgress(fixture, expected[3]);
+
+      const goal = await readGoal(fixture);
+
+      expect(goal.measurement).toEqual(measurement);
+
+      const after = await readHistory(fixture);
+
+      before.forEach((documents, index) => {
+        for (const document of documents) {
+          expect(after[index]).toContainEqual(document);
+        }
+      });
+
+      expect(
+        after.reduce(
+          (total, documents) => total + documents.length,
+          0,
+        ),
+      ).toBeGreaterThan(
+        before.reduce(
+          (total, documents) => total + documents.length,
+          0,
+        ),
+      );
+    },
+    60_000,
+  );
+
+  it("rejects milestone completion while a required action remains incomplete", async () => {
+    const fixture = await createFixture(
+      milestoneMeasurement,
+    );
+
+    const milestoneId = await createMilestone(
+      fixture,
+      "Protected milestone",
+      0,
+    );
+
+    const goal = await readGoal(fixture);
+
+    await execute(fixture, "action.create", {
+      expectedGoalVersion: goal.version,
+      order: 0,
+      input: {
+        title: "Required action",
+        milestoneId,
+        isRequired: true,
+      },
+    });
+
+    const actions = await fixture.goalRef
+      .collection("actions")
+      .get();
+
+    expect(actions.size).toBe(1);
+
+    const actionId = actions.docs[0].id;
+
+    await transition(
+      fixture,
+      milestoneId,
+      "start",
+    );
+
+    const before = await readGoal(fixture);
+    const historyBefore = await readHistory(fixture);
+
+    await expect(
+      transition(fixture, milestoneId, "complete"),
+    ).rejects.toThrow();
+
+    expect(await readGoal(fixture)).toEqual(before);
+
+    expect(
+      await readHistory(fixture),
+    ).toEqual(historyBefore);
+
+    await expectProgress(fixture, 0);
+
+    await transition(
+      fixture,
+      actionId,
+      "start",
+      "action",
+    );
+
+    await transition(
+      fixture,
+      actionId,
+      "complete",
+      "action",
+    );
+
+    await transition(
+      fixture,
+      milestoneId,
+      "complete",
+    );
+
+    await expectProgress(fixture, 100);
+  }, 60_000);
+
+  it("rejects child identifiers belonging to another Goal owned by the same user", async () => {
+    const fixture = await createFixture(
+      milestoneMeasurement,
+    );
+
+    const otherGoal = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.createGoal(
+        fixture.owner.uid,
+        [{
+          input: {
+            title: "Unshared Goal",
+            startImmediately: true,
+            measurement: milestoneMeasurement,
+          },
+          effectiveDateKey: fixture.today,
+          order: 1,
+        }],
+      ),
+    );
+
+    const foreignChild = await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.createGoalMilestone(
+        fixture.owner.uid,
+        [
+          otherGoal.id,
+          {
+            expectedGoalVersion: otherGoal.version,
+            effectiveDateKey: fixture.today,
+            order: 0,
+            input: {
+              goalId: otherGoal.id,
+              title: "Unshared milestone",
+            },
+          },
+        ],
+      ),
+    );
+
+    const foreignRef = fixture.database.doc(
+      `users/${fixture.owner.uid}/goals/${otherGoal.id}`,
+    );
+
+    const childRef = foreignRef
+      .collection("milestones")
+      .doc(foreignChild.entity.id);
+
+    const before = await readGoal(fixture);
+    const foreignBefore = await foreignRef.get();
+    const childBefore = await childRef.get();
+    const historyBefore = await readHistory(fixture);
+
+    await expect(
+      execute(fixture, "milestone.edit", {
+        expectedGoalVersion: before.version,
+        entityId: foreignChild.entity.id,
+        expectedVersion: foreignChild.entity.version,
+        updates: {
+          title: "Unauthorized modification",
+        },
+      }),
+    ).rejects.toThrow();
+
+    expect(await readGoal(fixture)).toEqual(before);
+
+    expect(
+      await readHistory(fixture),
+    ).toEqual(historyBefore);
+
+    const foreignAfter = await foreignRef.get();
+    const childAfter = await childRef.get();
+
+    expect(foreignAfter.data()).toEqual(
+      foreignBefore.data(),
+    );
+
+    expect(foreignAfter.updateTime).toEqual(
+      foreignBefore.updateTime,
+    );
+
+    expect(childAfter.data()).toEqual(
+      childBefore.data(),
+    );
+
+    expect(childAfter.updateTime).toEqual(
+      childBefore.updateTime,
+    );
+  }, 30_000);
+
+  async function createCustomWeightingFixture() {
+    const fixture = await createFixture(
+      milestoneMeasurement,
+    );
+
+    const first = await createMilestone(
+      fixture,
+      "Seventy percent milestone",
+      0,
+    );
+
+    const second = await createMilestone(
+      fixture,
+      "Thirty percent milestone",
+      1,
+    );
+
+    const goal = await readGoal(fixture);
+
+    const weights = [
+      { milestoneId: first, weight: 7000 },
+      { milestoneId: second, weight: 3000 },
+    ];
+
+    await fixture.runGoalTransaction(() =>
+      fixture.goalOperations.updateGoalMilestoneWeighting(
+        fixture.owner.uid,
+        [
+          fixture.goal.id,
+          {
+            expectedGoalVersion: goal.version,
+            effectiveDateKey: fixture.today,
+            weightingMode: "custom",
+            weights,
+          },
+        ],
+      ),
+    );
+
+    return {
+      fixture,
+      first,
+      second,
+      weights,
+    };
+  }
+
+  async function readWeights(fixture: Fixture) {
+    const snapshot = await fixture.goalRef
+      .collection("milestones")
+      .get();
+
+    return new Map(
+      snapshot.docs.map((document) => [
+        document.id,
+        document.data().weight,
+      ]),
+    );
+  }
+
+  it("preserves owner-defined custom milestone weights through collaborative transitions", async () => {
+    const {
+      fixture,
+      first,
+      second,
+    } = await createCustomWeightingFixture();
+
+    const expectedWeights = new Map([
+      [first, 7000],
+      [second, 3000],
+    ]);
+
+    expect(await readWeights(fixture)).toEqual(
+      expectedWeights,
+    );
+
+    await expectProgress(fixture, 0);
+
+    const historyBefore = await readHistory(fixture);
+
+    await transition(fixture, first, "start");
+    await transition(fixture, first, "complete");
+
+    await expectProgress(fixture, 70);
+
+    expect(await readWeights(fixture)).toEqual(
+      expectedWeights,
+    );
+
+    await transition(fixture, second, "start");
+    await transition(fixture, second, "complete");
+
+    await expectProgress(fixture, 100);
+
+    await transition(fixture, first, "reopen");
+
+    await expectProgress(fixture, 30);
+
+    expect(await readWeights(fixture)).toEqual(
+      expectedWeights,
+    );
+
+    const goal = await readGoal(fixture);
+
+    expect(goal.measurement).toEqual({
+      type: "milestone",
+      weightingMode: "custom",
+    });
+
+    const historyAfter = await readHistory(fixture);
+
+    historyBefore.forEach((documents, index) => {
+      for (const document of documents) {
+        expect(historyAfter[index]).toContainEqual(
+          document,
+        );
+      }
+    });
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content.milestones).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          id: first,
+          weight: 7000,
+        }),
+        expect.objectContaining({
+          id: second,
+          weight: 3000,
+        }),
+      ]),
+    });
+  }, 60_000);
+
+  it("rejects unauthorized custom weighting changes without partial writes", async () => {
+    const {
+      fixture,
+      first,
+      second,
+    } = await createCustomWeightingFixture();
+
+    const goalBefore = await readGoal(fixture);
+    const historyBefore = await readHistory(fixture);
+    const weightsBefore = await readWeights(fixture);
+
+    const milestoneRef = fixture.goalRef
+      .collection("milestones")
+      .doc(first);
+
+    const milestoneBefore = await milestoneRef.get();
+
+    const invalidRequests = [
+      {
+        operation: "milestone.edit",
+        payload: {
+          expectedGoalVersion: goalBefore.version,
+          entityId: first,
+          expectedVersion: milestoneBefore.data()!.version,
+          updates: {
+            weight: 1000,
+          },
+        },
+      },
+      {
+        operation: "milestone.create",
+        payload: {
+          expectedGoalVersion: goalBefore.version,
+          order: 2,
+          input: {
+            title: "Unauthorized weighted milestone",
+            weight: 1000,
+          },
+        },
+      },
+      {
+        operation: "milestone.weighting.update",
+        payload: {
+          expectedGoalVersion: goalBefore.version,
+          weightingMode: "custom",
+          weights: [
+            { milestoneId: first, weight: 1000 },
+            { milestoneId: second, weight: 9000 },
+          ],
+        },
+      },
+    ];
+
+    for (const mutation of invalidRequests) {
+      const mutationId = randomUUID();
+
+      await expect(
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          {
+            mutationId,
+            grantId: fixture.grant.id,
+            expectedGrantRevision: fixture.grant.revision,
+            resource: fixture.resource,
+            ...mutation,
+          },
+          fixture.dependencies,
+        ),
+      ).rejects.toThrow();
+
+      const receipt = await fixture.database
+        .collection("relationshipCollaborativeMutationReceipts")
+        .doc(
+          createCollaborativeReceiptId(
+            fixture.recipient.uid,
+            mutationId,
+          ),
+        )
+        .get();
+
+      expect(receipt.exists).toBe(false);
+    }
+
+    expect(await readGoal(fixture)).toEqual(goalBefore);
+    expect(await readHistory(fixture)).toEqual(historyBefore);
+    expect(await readWeights(fixture)).toEqual(weightsBefore);
+
+    const milestoneAfter = await milestoneRef.get();
+
+    expect(milestoneAfter.data()).toEqual(
+      milestoneBefore.data(),
+    );
+
+    expect(milestoneAfter.updateTime).toEqual(
+      milestoneBefore.updateTime,
+    );
+
+    await expectProgress(fixture, 0);
+  }, 60_000);
+
 });

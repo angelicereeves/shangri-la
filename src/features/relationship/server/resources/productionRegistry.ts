@@ -41,10 +41,27 @@ import {
   habitConfigurationMutationAdapter,
 } from "../collaboration/adapters/habitConfigurationAdapter";
 
+import {
+  goalResourceAdapters,
+} from "./adapters/goalAdapters";
+
+import {
+  goalProgressMutationAdapters,
+} from "../collaboration/adapters/goalProgressAdapter";
+
+import {
+  goalConfigurationMutationAdapter,
+} from "../collaboration/adapters/goalConfigurationAdapter";
+
+import {
+  goalChildMutationAdapters,
+} from "../collaboration/adapters/goalChildAdapter";
+
 export function createProductionRelationshipRegistries() {
   const resources = createResourceAdapterRegistry([
     ...scheduleResourceAdapters,
     ...habitResourceAdapters,
+    ...goalResourceAdapters,
   ]);
 
   const operations = createCollaborativeOperationRegistry(
@@ -57,6 +74,9 @@ export function createProductionRelationshipRegistries() {
       habitConfigurationMutationAdapter,
       ...scheduleTemplateMutationAdapters,
       ...scheduleAssignmentMutationAdapters,
+      ...goalProgressMutationAdapters,
+      goalConfigurationMutationAdapter,
+      ...goalChildMutationAdapters,
     ],
   );
 
