@@ -13290,3 +13290,207 @@ describe("production Growth career history correction privacy", () => {
     ).toStrictEqual(canonical.canonical);
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth resource lifecycle
+========================================================= */
+
+const productionGrowthLifecycleOperations = {
+  skill: {
+    archive: "skill.archiveSkill",
+    restore: "skill.restoreSkill",
+  },
+  "learning-item": {
+    archive: "learning.archiveItem",
+    restore: "learning.restoreItem",
+  },
+  interest: {
+    archive: "personal.archiveInterest",
+    restore: "personal.restoreInterest",
+  },
+  "development-area": {
+    archive: "personal.archiveDevelopmentArea",
+    restore: "personal.restoreDevelopmentArea",
+  },
+  "career-direction": {
+    archive: "career.archiveDirection",
+    restore: "career.restoreDirection",
+  },
+  "career-role": {
+    archive: "career.archiveRole",
+    restore: "career.restoreRole",
+  },
+  path: {
+    archive: "path.archivePath",
+    restore: "path.restorePath",
+  },
+} as const;
+
+async function mutateProductionGrowthLifecycle(
+  fixture: ProductionGrowthPrivacyFixture,
+  action: "archive" | "restore",
+) {
+  const { canonical } =
+    await readProductionGrowthCanonical(fixture);
+
+  return mutateProductionGrowthPrivateData(
+    fixture,
+    productionGrowthLifecycleOperations[
+      fixture.resource.resourceType
+    ][action],
+    {
+      entityId: fixture.entityId,
+      expectedVersion: canonical.version,
+    },
+  );
+}
+
+async function listProductionGrowthSharedResources(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const { listSharedResources } = await import(
+    "../access/sharedResourceListing"
+  );
+
+  return listSharedResources(
+    fixture.recipient.uid,
+    {
+      module: "growth",
+      resourceType: fixture.resource.resourceType,
+      limit: 25,
+    },
+    fixture.dependencies.resources,
+  );
+}
+
+describe("production Growth resource lifecycle", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`conceals archived ${resourceType} resources from recipients`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const initial =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(initial.canonical.archivedAt).toBeUndefined();
+
+      expect(
+        (await fixture.retrieve()).summary.archived,
+      ).toBe(false);
+
+      expect(
+        (await listProductionGrowthSharedResources(fixture))
+          .items,
+      ).toHaveLength(1);
+
+      await mutateProductionGrowthLifecycle(
+        fixture,
+        "archive",
+      );
+
+      const archived =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(archived.canonical.archivedAt).toEqual(
+        expect.any(String),
+      );
+
+      expect(archived.canonical.version).toBe(
+        initial.canonical.version + 1,
+      );
+
+      expect(archived.canonical.title).toBe(
+        initial.canonical.title,
+      );
+
+      expect(archived.canonical.description).toBe(
+        initial.canonical.description,
+      );
+
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      const listing =
+        await listProductionGrowthSharedResources(fixture);
+
+      expect(listing.items).toEqual([]);
+
+      expect(
+        (await archived.reference.get()).data(),
+      ).toStrictEqual(archived.canonical);
+    });
+
+    it(`restores eligible shared access to ${resourceType} resources`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const initial =
+        await readProductionGrowthCanonical(fixture);
+
+      const initialShared = await fixture.retrieve();
+
+      await mutateProductionGrowthLifecycle(
+        fixture,
+        "archive",
+      );
+
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      await mutateProductionGrowthLifecycle(
+        fixture,
+        "restore",
+      );
+
+      const restored =
+        await readProductionGrowthCanonical(fixture);
+
+      expect(restored.canonical.archivedAt).toBeUndefined();
+
+      expect(restored.canonical.version).toBe(
+        initial.canonical.version + 2,
+      );
+
+      expect(restored.canonical.title).toBe(
+        initial.canonical.title,
+      );
+
+      expect(restored.canonical.description).toBe(
+        initial.canonical.description,
+      );
+
+      const shared = await fixture.retrieve();
+
+      expect(shared.summary.archived).toBe(false);
+
+      expect(shared.summary.reference).toStrictEqual(
+        initialShared.summary.reference,
+      );
+
+      expect(shared.content).toStrictEqual(
+        expectedProductionGrowthProjection(
+          resourceType,
+          restored.canonical,
+        ),
+      );
+
+      const listing =
+        await listProductionGrowthSharedResources(fixture);
+
+      expect(listing.items).toHaveLength(1);
+
+      expect(listing.items[0].summary.reference)
+        .toStrictEqual(fixture.resource);
+
+      expect(
+        (await restored.reference.get()).data(),
+      ).toStrictEqual(restored.canonical);
+    });
+  }
+});
