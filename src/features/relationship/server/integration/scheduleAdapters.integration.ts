@@ -433,11 +433,22 @@ describe("production Schedule resource adapters", () => {
       expect(adapter.definition.supportedModes)
         .toContain("shared");
 
-      expect(adapter.definition.supportedModes)
-        .not.toContain("collaborative");
+      if (adapter.definition.resourceType === "daily-record") {
+        expect(adapter.definition.supportedModes)
+          .toContain("collaborative");
 
-      expect(adapter.definition.collaborativeCapabilities)
-        .toEqual([]);
+        expect(
+          adapter.definition.collaborativeCapabilities.map(
+            (capability) => capability.id,
+          ),
+        ).toEqual(["progress.edit"]);
+      } else {
+        expect(adapter.definition.supportedModes)
+          .not.toContain("collaborative");
+
+        expect(adapter.definition.collaborativeCapabilities)
+          .toEqual([]);
+      }
     }
   });
 });

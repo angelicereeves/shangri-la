@@ -35,8 +35,16 @@ export const SCHEDULE_RESOURCE_DEFINITIONS = {
     supportedModes: [
       "associated",
       "shared",
+      "collaborative",
     ],
-    collaborativeCapabilities: [],
+    collaborativeCapabilities: [
+      {
+        id: "progress.edit",
+        label: "Update activity progress",
+        description:
+          "Start, complete, partially complete, skip, cancel, or return unlinked activities to pending.",
+      },
+    ],
   },
 } as const satisfies Record<
   string,

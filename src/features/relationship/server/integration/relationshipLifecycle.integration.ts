@@ -4538,3 +4538,393 @@ describe("notification bulk operations integration", () => {
     expect(after.mandatory).toBe(true);
   });
 });
+
+/* =========================================================
+   Production Schedule collaborative integration
+========================================================= */
+
+import {
+  createProductionRelationshipRegistries,
+} from "../resources/productionRegistry";
+
+import {
+  createTestDailyScheduleRecord,
+} from "@/features/schedule/testing/fixtures";
+
+async function createProductionScheduleFixture(
+  mode: "shared" | "collaborative" = "collaborative",
+) {
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection =
+    await createSharingConnection(owner, recipient);
+
+  const dependencies =
+    createProductionRelationshipRegistries();
+
+  const record = createTestDailyScheduleRecord({
+    userId: owner.uid,
+  });
+
+  const resource = {
+    module: "schedule" as const,
+    resourceType: "daily-record",
+    resourceId: record.id,
+    ownerUserId: owner.uid,
+  };
+
+  const database = getFirebaseAdminFirestore();
+
+  const recordRef = database
+    .collection(COLLECTIONS.USERS)
+    .doc(owner.uid)
+    .collection(COLLECTIONS.DAILY_RECORDS)
+    .doc(record.id);
+
+  await recordRef.set(
+    JSON.parse(JSON.stringify(record)),
+  );
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    {
+      relationshipId: connection.relationshipId,
+      resource,
+      mode,
+      capabilities:
+        mode === "collaborative"
+          ? ["progress.edit"]
+          : [],
+    },
+    dependencies.resources,
+  );
+
+  const request = {
+    mutationId: randomUUID(),
+    grantId: grant.id,
+    expectedGrantRevision: grant.revision,
+    resource,
+    operation: "progress.update",
+    payload: {
+      occurrenceId:
+        record.activities[0].activity.occurrenceId,
+      status: "completed",
+    },
+  };
+
+  function artifactRefs(
+    mutationId = request.mutationId,
+  ) {
+    const receiptId =
+      createCollaborativeReceiptId(
+        recipient.uid,
+        mutationId,
+      );
+
+    const notificationId =
+      createCollaborativeNotificationId(
+        owner.uid,
+        recipient.uid,
+        mutationId,
+      );
+
+    const activityId =
+      createCollaborativeActivityId(
+        recipient.uid,
+        mutationId,
+      );
+
+    return {
+      receiptId,
+      notificationId,
+      activityId,
+
+      receipt: database
+        .collection(
+          "relationshipCollaborativeMutationReceipts",
+        )
+        .doc(receiptId),
+
+      notification: database
+        .collection("users")
+        .doc(owner.uid)
+        .collection("notifications")
+        .doc(notificationId),
+
+      activity: database
+        .collection("users")
+        .doc(owner.uid)
+        .collection("collaborativeActivity")
+        .doc(activityId),
+    };
+  }
+
+  return {
+    owner,
+    recipient,
+    connection,
+    dependencies,
+    record,
+    recordRef,
+    resource,
+    grant,
+    request,
+    artifactRefs,
+  };
+}
+
+type ProductionScheduleFixture =
+  Awaited<
+    ReturnType<typeof createProductionScheduleFixture>
+  >;
+
+async function expectNoScheduleMutationArtifacts(
+  fixture: ProductionScheduleFixture,
+  mutationId = fixture.request.mutationId,
+) {
+  const refs = fixture.artifactRefs(mutationId);
+
+  const snapshots = await Promise.all([
+    refs.receipt.get(),
+    refs.activity.get(),
+    refs.notification.get(),
+  ]);
+
+  for (const snapshot of snapshots) {
+    expect(snapshot.exists).toBe(false);
+  }
+}
+
+describe("production Schedule collaborative executor", () => {
+  it("atomically persists progress and collaborative artifacts", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(true);
+
+    const refs = fixture.artifactRefs();
+
+    const [
+      record,
+      receiptSnapshot,
+      notificationSnapshot,
+      activitySnapshot,
+    ] = await Promise.all([
+      fixture.recordRef.get(),
+      refs.receipt.get(),
+      refs.notification.get(),
+      refs.activity.get(),
+    ]);
+
+    expect(record.data()?.activities[0].progress)
+      .toMatchObject({
+        status: "completed",
+        completionPercentage: 100,
+      });
+
+    expect(result.notificationId)
+      .toBe(refs.notificationId);
+
+    expect(receiptSnapshot.exists).toBe(true);
+    expect(notificationSnapshot.exists).toBe(true);
+    expect(activitySnapshot.exists).toBe(true);
+
+    const receipt = parseStoredCollaborativeReceipt(
+      receiptSnapshot.data(),
+      refs.receiptId,
+    );
+
+    expect(receipt.result).toEqual(result);
+
+    expect(record.data()?.userId)
+      .toBe(fixture.owner.uid);
+  });
+
+  it("returns the original result for an idempotent retry", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const first = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const before = await fixture.recordRef.get();
+
+    const second = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const after = await fixture.recordRef.get();
+
+    expect(second).toEqual(first);
+    expect(after.data()).toEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+  });
+
+  it("rejects a read-only recipient", async () => {
+    const fixture =
+      await createProductionScheduleFixture("shared");
+
+    const before = await fixture.recordRef.get();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    expect((await fixture.recordRef.get()).data())
+      .toEqual(before.data());
+
+    await expectNoScheduleMutationArtifacts(fixture);
+  });
+
+  it("rejects an unrelated account", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const outsider = await createAccount();
+
+    const before = await fixture.recordRef.get();
+
+    await expect(
+      executeCollaborativeMutation(
+        outsider.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    expect((await fixture.recordRef.get()).data())
+      .toEqual(before.data());
+
+    await expectNoScheduleMutationArtifacts(fixture);
+  });
+
+  it("rejects a stale grant revision", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const before = await fixture.recordRef.get();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          expectedGrantRevision:
+            fixture.grant.revision + 1,
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    expect((await fixture.recordRef.get()).data())
+      .toEqual(before.data());
+
+    await expectNoScheduleMutationArtifacts(fixture);
+  });
+
+  it("records a no-op without resource writes or notifications", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const before = await fixture.recordRef.get();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        payload: {
+          ...fixture.request.payload,
+          status: "pending",
+        },
+      },
+      fixture.dependencies,
+    );
+
+    const after = await fixture.recordRef.get();
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(after.data()).toEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+
+    const refs = fixture.artifactRefs();
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(true);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(false);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(false);
+  });
+
+  it("rejects private progress field injection", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    const before = await fixture.recordRef.get();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            notes: "Unauthorized modification",
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect((await fixture.recordRef.get()).data())
+      .toEqual(before.data());
+
+    await expectNoScheduleMutationArtifacts(fixture);
+  });
+
+  it("rejects modifications to finalized schedules", async () => {
+    const fixture =
+      await createProductionScheduleFixture();
+
+    await fixture.recordRef.update({
+      finalizedAt: new Date().toISOString(),
+    });
+
+    const before = await fixture.recordRef.get();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    expect((await fixture.recordRef.get()).data())
+      .toEqual(before.data());
+
+    await expectNoScheduleMutationArtifacts(fixture);
+  });
+});
