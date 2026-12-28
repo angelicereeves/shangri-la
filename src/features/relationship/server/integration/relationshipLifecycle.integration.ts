@@ -12423,3 +12423,870 @@ describe("production Growth populated private data", () => {
     ).toStrictEqual(canonical);
   }, 30_000);
 });
+
+describe("production Growth specialized record privacy", () => {
+  it("shares current proficiency without exposing private assessment records", async () => {
+    const fixture = await createProductionGrowthFixture("skill");
+
+    const { executeGrowthSkillMutation } = await import(
+      "@/features/growth/server/skills/executeMutation"
+    );
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const timestamp = new Date().toISOString();
+    const notes = `private-assessment-notes-${randomUUID()}`;
+    const evidence = `private-assessment-evidence-${randomUUID()}`;
+
+    const assessment = await executeGrowthSkillMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "skill.recordAssessment",
+          payload: {
+            skillId: fixture.entityId,
+            proficiency: 3,
+            assessedAt: timestamp,
+            notes,
+            evidence,
+          },
+        },
+      },
+      {
+        database: fixture.database,
+        createTimestamp: () => timestamp,
+      },
+    );
+
+    const assessmentReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_SKILL_ASSESSMENTS,
+      assessment.entityId,
+    );
+
+    const before = (await assessmentReference.get()).data();
+
+    expect(before).toMatchObject({
+      skillId: fixture.entityId,
+      proficiency: 3,
+      notes,
+      evidence,
+    });
+
+    const canonical = await readProductionGrowthCanonical(fixture);
+
+    expect(canonical.canonical).toMatchObject({
+      currentProficiency: 3,
+      currentAssessmentId: assessment.entityId,
+    });
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toEqual(
+      expectedProductionGrowthProjection(
+        "skill",
+        canonical.canonical,
+      ),
+    );
+
+    expect(shared.content).toMatchObject({
+      currentProficiency: 3,
+    });
+
+    const serialized = JSON.stringify(shared);
+
+    expect(serialized).not.toContain(notes);
+    expect(serialized).not.toContain(evidence);
+    expect(serialized).not.toContain(assessment.entityId);
+
+    expect(shared.content).not.toHaveProperty("currentAssessmentId");
+    expect(shared.content).not.toHaveProperty("assessments");
+    expect(shared.content).not.toHaveProperty("notes");
+    expect(shared.content).not.toHaveProperty("evidence");
+
+    expect((await assessmentReference.get()).data()).toEqual(before);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toEqual(canonical.canonical);
+  });
+});
+
+describe("production Growth specialized association privacy", () => {
+  it("protects private Career Role skill requirements", async () => {
+    const fixture =
+      await createProductionGrowthFixture("career-role");
+
+    const skill =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    const notes =
+      `private-skill-requirement-${randomUUID()}`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "career.updateRole",
+      {
+        skillRequirements: [
+          {
+            skillId: skill.entityId,
+            requiredProficiency: 4,
+            notes,
+          },
+        ],
+      },
+      [
+        skill.entityId,
+        notes,
+      ],
+    );
+  }, 30_000);
+});
+
+describe("production Growth career history privacy", () => {
+  it("does not expose private history associated with a shared Career Direction", async () => {
+    const fixture =
+      await createProductionGrowthFixture("career-direction");
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const sentinel = `private-career-history-${randomUUID()}`;
+
+    const privateFields = {
+      title: `${sentinel}-title`,
+      organizationName: `${sentinel}-organization`,
+      responsibilities: `${sentinel}-responsibilities`,
+      accomplishments: `${sentinel}-accomplishments`,
+      notes: `${sentinel}-notes`,
+    };
+
+    const history =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "career.createHistory",
+        {
+          ...privateFields,
+          experienceType: "employment",
+          directionIds: [fixture.entityId],
+        },
+      );
+
+    const reference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_CAREER_HISTORY,
+      history.entityId,
+    );
+
+    const before = (await reference.get()).data();
+
+    expect(before).toMatchObject({
+      ...privateFields,
+      experienceType: "employment",
+      directionIds: [fixture.entityId],
+    });
+
+    const canonical =
+      await readProductionGrowthCanonical(fixture);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toStrictEqual(
+      expectedProductionGrowthProjection(
+        "career-direction",
+        canonical.canonical,
+      ),
+    );
+
+    expect(shared.summary.title).toBe(fixture.title);
+
+    const serialized = JSON.stringify(shared);
+
+    for (const value of Object.values(privateFields)) {
+      expect(serialized).not.toContain(value);
+    }
+
+    expect(serialized).not.toContain(history.entityId);
+
+    expect(shared.content).not.toHaveProperty("history");
+    expect(shared.content).not.toHaveProperty("experience");
+    expect(shared.content).not.toHaveProperty("historyIds");
+
+    expect(
+      (await reference.get()).data(),
+    ).toStrictEqual(before);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toStrictEqual(canonical.canonical);
+  }, 30_000);
+});
+
+describe("production Growth organization privacy", () => {
+  it("protects private organizational references and tag associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const { executeGrowthOrganizationMutation } = await import(
+      "@/features/growth/server/organization/executeMutation"
+    );
+
+    const sentinel = `private-organization-${randomUUID()}`;
+
+    const domainName = `${sentinel}-domain`;
+    const tagName = `private-${randomUUID().slice(0, 8)}`;
+
+    const dependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+      generateEntityId: () => randomUUID(),
+    };
+
+    const domain = await executeGrowthOrganizationMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "organization.createDomain",
+          payload: {
+            name: domainName,
+            order: 0,
+          },
+        },
+      },
+      dependencies,
+    );
+
+    const tag = await executeGrowthOrganizationMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "organization.createTag",
+          payload: {
+            name: tagName,
+          },
+        },
+      },
+      dependencies,
+    );
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "skill.updateSkill",
+      {
+        organization: {
+          kind: "domain",
+          id: domain.entityId,
+        },
+        tagIds: [tag.entityId],
+      },
+      [
+        domain.entityId,
+        domainName,
+        tag.entityId,
+        tagName,
+      ],
+    );
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.summary).toMatchObject({
+      categoryId: null,
+      categoryLabel: null,
+    });
+
+    expect(shared.content).not.toHaveProperty("organization");
+    expect(shared.content).not.toHaveProperty("tagIds");
+    expect(shared.content).not.toHaveProperty("tags");
+  }, 30_000);
+});
+
+describe("production Growth path dependency privacy", () => {
+  it("shares visible Path steps without exposing their private dependency configuration", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const firstParent =
+      await readProductionGrowthCanonical(fixture);
+
+    const first =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "path.createStep",
+        {
+          pathId: fixture.entityId,
+          expectedPathVersion: firstParent.canonical.version,
+          title: "Public prerequisite step",
+        },
+      );
+
+    const secondParent =
+      await readProductionGrowthCanonical(fixture);
+
+    const second =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "path.createStep",
+        {
+          pathId: fixture.entityId,
+          expectedPathVersion: secondParent.canonical.version,
+          title: "Public dependent step",
+          dependencyIds: [first.entityId],
+        },
+      );
+
+    const firstReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_PATH_STEPS,
+      first.entityId,
+    );
+
+    const secondReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_PATH_STEPS,
+      second.entityId,
+    );
+
+    const firstBefore =
+      (await firstReference.get()).data();
+
+    const secondBefore =
+      (await secondReference.get()).data();
+
+    expect(secondBefore).toMatchObject({
+      dependencyIds: [first.entityId],
+    });
+
+    const parentBefore =
+      await readProductionGrowthCanonical(fixture);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toMatchObject({
+      steps: {
+        items: [
+          {
+            id: first.entityId,
+            title: "Public prerequisite step",
+          },
+          {
+            id: second.entityId,
+            title: "Public dependent step",
+          },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    const serialized = JSON.stringify(shared);
+
+    expect(serialized).not.toContain('"dependencyIds"');
+    expect(serialized).not.toContain('"dependencies"');
+
+    expect(
+      (await firstReference.get()).data(),
+    ).toStrictEqual(firstBefore);
+
+    expect(
+      (await secondReference.get()).data(),
+    ).toStrictEqual(secondBefore);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toStrictEqual(parentBefore.canonical);
+  }, 30_000);
+});
+
+describe("production Growth practice session privacy", () => {
+  it("protects Practice sessions associated with shared Development Path steps", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const { executeGrowthPracticeMutation } = await import(
+      "@/features/growth/server/practice/executeMutation"
+    );
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const sentinel = `private-practice-${randomUUID()}`;
+
+    const title = `${sentinel}-title`;
+    const notes = `${sentinel}-notes`;
+    const reflection = `${sentinel}-reflection`;
+
+    const timestamp = new Date().toISOString();
+
+    const endedAt = new Date(
+      Date.now() - 60_000,
+    ).toISOString();
+
+    const startedAt = new Date(
+      Date.parse(endedAt) - 1_800_000,
+    ).toISOString();
+
+    const session = await executeGrowthPracticeMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "practice.recordSession",
+          payload: {
+            title,
+            notes,
+            reflection,
+            startedAt,
+            endedAt,
+            durationMs: 1_800_000,
+          },
+        },
+      },
+      {
+        database: fixture.database,
+        createTimestamp: () => timestamp,
+      },
+    );
+
+    const sessionReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_PRACTICE_SESSIONS,
+      session.entityId,
+    );
+
+    const sessionBefore =
+      (await sessionReference.get()).data();
+
+    expect(sessionBefore).toMatchObject({
+      title,
+      notes,
+      reflection,
+      startedAt,
+      endedAt,
+      durationMs: 1_800_000,
+    });
+
+    const parent =
+      await readProductionGrowthCanonical(fixture);
+
+    const step =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "path.createStep",
+        {
+          pathId: fixture.entityId,
+          expectedPathVersion: parent.canonical.version,
+          title: "Public practice milestone",
+          practiceSessionIds: [session.entityId],
+        },
+      );
+
+    const stepReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_PATH_STEPS,
+      step.entityId,
+    );
+
+    const stepBefore =
+      (await stepReference.get()).data();
+
+    expect(stepBefore).toMatchObject({
+      practiceSessionIds: [session.entityId],
+    });
+
+    const parentBefore =
+      await readProductionGrowthCanonical(fixture);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toMatchObject({
+      steps: {
+        items: [
+          {
+            id: step.entityId,
+            title: "Public practice milestone",
+          },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    const serialized = JSON.stringify(shared);
+
+    for (const value of [
+      session.entityId,
+      title,
+      notes,
+      reflection,
+      startedAt,
+      endedAt,
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+
+    for (const field of [
+      "practiceSessionIds",
+      "practiceSessions",
+      "reflection",
+      "durationMs",
+    ]) {
+      expect(serialized).not.toContain(`"${field}"`);
+    }
+
+    expect(
+      (await sessionReference.get()).data(),
+    ).toStrictEqual(sessionBefore);
+
+    expect(
+      (await stepReference.get()).data(),
+    ).toStrictEqual(stepBefore);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toStrictEqual(parentBefore.canonical);
+  }, 30_000);
+});
+
+describe("production Growth assessment correction privacy", () => {
+  it("shares corrected proficiency without exposing assessment revision history", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const {
+      growthAdminDocument,
+      growthAdminCollection,
+    } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const sentinel = `private-assessment-revision-${randomUUID()}`;
+
+    const originalNotes = `${sentinel}-original-notes`;
+    const originalEvidence = `${sentinel}-original-evidence`;
+    const correctedNotes = `${sentinel}-corrected-notes`;
+    const correctedEvidence = `${sentinel}-corrected-evidence`;
+    const reason = `${sentinel}-correction-reason`;
+
+    const assessment =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "skill.recordAssessment",
+        {
+          skillId: fixture.entityId,
+          proficiency: 2,
+          assessedAt: new Date().toISOString(),
+          notes: originalNotes,
+          evidence: originalEvidence,
+        },
+      );
+
+    const originalShared = await fixture.retrieve();
+
+    expect(originalShared.content).toMatchObject({
+      currentProficiency: 2,
+    });
+
+    expect(JSON.stringify(originalShared))
+      .not.toContain(sentinel);
+
+    await mutateProductionGrowthPrivateData(
+      fixture,
+      "skill.correctAssessment",
+      {
+        entityId: assessment.entityId,
+        expectedVersion: assessment.version,
+        changes: {
+          proficiency: 4,
+          notes: correctedNotes,
+          evidence: correctedEvidence,
+        },
+        reason,
+      },
+    );
+
+    const assessmentReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_SKILL_ASSESSMENTS,
+      assessment.entityId,
+    );
+
+    const assessmentBefore =
+      (await assessmentReference.get()).data();
+
+    expect(assessmentBefore).toMatchObject({
+      proficiency: 4,
+      notes: correctedNotes,
+      evidence: correctedEvidence,
+    });
+
+    const revisionCollection = growthAdminCollection(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_RECORD_REVISIONS,
+    );
+
+    const revisionSnapshot =
+      await revisionCollection.get();
+
+    const revisionsBefore = revisionSnapshot.docs
+      .map((document) => ({
+        id: document.id,
+        data: document.data(),
+      }))
+      .sort((left, right) =>
+        left.id.localeCompare(right.id),
+      );
+
+    expect(revisionsBefore).toHaveLength(2);
+
+    const serializedRevisions =
+      JSON.stringify(revisionsBefore);
+
+    for (const value of [
+      originalNotes,
+      originalEvidence,
+      correctedNotes,
+      correctedEvidence,
+      reason,
+    ]) {
+      expect(serializedRevisions).toContain(value);
+    }
+
+    const canonical =
+      await readProductionGrowthCanonical(fixture);
+
+    expect(canonical.canonical).toMatchObject({
+      currentProficiency: 4,
+      currentAssessmentId: assessment.entityId,
+    });
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toStrictEqual(
+      expectedProductionGrowthProjection(
+        "skill",
+        canonical.canonical,
+      ),
+    );
+
+    expect(shared.content).toMatchObject({
+      currentProficiency: 4,
+    });
+
+    const serializedShared = JSON.stringify(shared);
+
+    expect(serializedShared).not.toContain(sentinel);
+    expect(serializedShared)
+      .not.toContain(assessment.entityId);
+
+    for (const revision of revisionsBefore) {
+      expect(serializedShared)
+        .not.toContain(revision.id);
+    }
+
+    for (const field of [
+      "currentAssessmentId",
+      "assessments",
+      "revisions",
+      "previousRevisionId",
+      "reason",
+      "evidence",
+      "notes",
+    ]) {
+      expect(shared.content).not.toHaveProperty(field);
+    }
+
+    expect(
+      (await assessmentReference.get()).data(),
+    ).toStrictEqual(assessmentBefore);
+
+    const revisionsAfter =
+      (await revisionCollection.get()).docs
+        .map((document) => ({
+          id: document.id,
+          data: document.data(),
+        }))
+        .sort((left, right) =>
+          left.id.localeCompare(right.id),
+        );
+
+    expect(revisionsAfter)
+      .toStrictEqual(revisionsBefore);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toStrictEqual(canonical.canonical);
+  }, 30_000);
+});
+
+describe("production Growth career history correction privacy", () => {
+  it("protects original and corrected Career history records and revisions", async () => {
+    const fixture =
+      await createProductionGrowthFixture("career-direction");
+
+    const {
+      growthAdminDocument,
+      growthAdminCollection,
+    } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const sentinel = `private-career-revision-${randomUUID()}`;
+
+    const originalFields = {
+      title: `${sentinel}-original-title`,
+      organizationName: `${sentinel}-original-organization`,
+      notes: `${sentinel}-original-notes`,
+      accomplishments: `${sentinel}-original-accomplishments`,
+    };
+
+    const correctedFields = {
+      title: `${sentinel}-corrected-title`,
+      organizationName: `${sentinel}-corrected-organization`,
+      notes: `${sentinel}-corrected-notes`,
+      accomplishments: `${sentinel}-corrected-accomplishments`,
+    };
+
+    const reason = `${sentinel}-correction-reason`;
+
+    const history =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "career.createHistory",
+        {
+          ...originalFields,
+          experienceType: "employment",
+          directionIds: [fixture.entityId],
+        },
+      );
+
+    const originalShared = await fixture.retrieve();
+
+    expect(JSON.stringify(originalShared))
+      .not.toContain(sentinel);
+
+    await mutateProductionGrowthPrivateData(
+      fixture,
+      "career.correctHistory",
+      {
+        entityId: history.entityId,
+        expectedVersion: history.version,
+        changes: correctedFields,
+        reason,
+      },
+    );
+
+    const historyReference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_CAREER_HISTORY,
+      history.entityId,
+    );
+
+    const historyBefore =
+      (await historyReference.get()).data();
+
+    expect(historyBefore).toMatchObject({
+      ...correctedFields,
+      directionIds: [fixture.entityId],
+      experienceType: "employment",
+    });
+
+    const revisionCollection = growthAdminCollection(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_RECORD_REVISIONS,
+    );
+
+    const readRevisions = async () =>
+      (await revisionCollection.get()).docs
+        .map((document) => ({
+          id: document.id,
+          data: document.data(),
+        }))
+        .sort((left, right) =>
+          left.id.localeCompare(right.id),
+        );
+
+    const revisionsBefore = await readRevisions();
+
+    expect(revisionsBefore).toHaveLength(2);
+
+    const serializedRevisions =
+      JSON.stringify(revisionsBefore);
+
+    for (const value of [
+      ...Object.values(originalFields),
+      ...Object.values(correctedFields),
+      reason,
+    ]) {
+      expect(serializedRevisions).toContain(value);
+    }
+
+    const canonical =
+      await readProductionGrowthCanonical(fixture);
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.content).toStrictEqual(
+      expectedProductionGrowthProjection(
+        "career-direction",
+        canonical.canonical,
+      ),
+    );
+
+    expect(shared.summary.title).toBe(fixture.title);
+
+    const serializedShared = JSON.stringify(shared);
+
+    expect(serializedShared).not.toContain(sentinel);
+    expect(serializedShared).not.toContain(history.entityId);
+
+    for (const revision of revisionsBefore) {
+      expect(serializedShared).not.toContain(revision.id);
+    }
+
+    for (const field of [
+      "history",
+      "historyIds",
+      "revisions",
+      "previousRevisionId",
+      "reason",
+      "accomplishments",
+      "organizationName",
+      "notes",
+    ]) {
+      expect(shared.content).not.toHaveProperty(field);
+    }
+
+    expect(
+      (await historyReference.get()).data(),
+    ).toStrictEqual(historyBefore);
+
+    expect(
+      await readRevisions(),
+    ).toStrictEqual(revisionsBefore);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toStrictEqual(canonical.canonical);
+  }, 30_000);
+});
