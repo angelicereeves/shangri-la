@@ -30,16 +30,13 @@ export interface ResourceDiscoveryPage {
  * Adapters must never return raw Firestore
  * documents or unrestricted module snapshots.
  */
-export type SharedResourceValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly SharedResourceValue[]
-  | {
-      readonly [key: string]:
-        SharedResourceValue;
-    };
+import type {
+  SharedResourceValue,
+} from "@/types/relationship/sharedResources";
+
+export type {
+  SharedResourceValue,
+} from "@/types/relationship/sharedResources";
 
 export interface SharedResourceContent {
   readonly summary:
