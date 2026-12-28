@@ -11971,3 +11971,455 @@ describe("production Growth child lifecycle integrity", () => {
     });
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth populated private data
+========================================================= */
+
+type ProductionGrowthPrivacyFixture = Awaited<
+  ReturnType<typeof createProductionGrowthFixture>
+>;
+
+async function mutateProductionGrowthPrivateData(
+  fixture: ProductionGrowthPrivacyFixture,
+  operationType: string,
+  payload: object,
+) {
+  const input = {
+    userId: fixture.owner.uid,
+    request: {
+      operationId: randomUUID(),
+      operationType,
+      payload,
+    },
+  };
+
+  const dependencies = {
+    database: fixture.database,
+    createTimestamp: () => new Date().toISOString(),
+  };
+
+  if (operationType.startsWith("skill.")) {
+    const { executeGrowthSkillMutation } = await import(
+      "@/features/growth/server/skills/executeMutation"
+    );
+
+    return executeGrowthSkillMutation(input, dependencies);
+  }
+
+  if (operationType.startsWith("learning.")) {
+    const { executeGrowthLearningMutation } = await import(
+      "@/features/growth/server/learning/executeMutation"
+    );
+
+    return executeGrowthLearningMutation(input, dependencies);
+  }
+
+  if (operationType.startsWith("personal.")) {
+    const { executeGrowthPersonalMutation } = await import(
+      "@/features/growth/server/personal/executeMutation"
+    );
+
+    return executeGrowthPersonalMutation(input, dependencies);
+  }
+
+  if (operationType.startsWith("career.")) {
+    const { executeGrowthCareerMutation } = await import(
+      "@/features/growth/server/career/executeMutation"
+    );
+
+    return executeGrowthCareerMutation(input, dependencies);
+  }
+
+  if (operationType.startsWith("path.")) {
+    const { executeGrowthPathMutation } = await import(
+      "@/features/growth/server/paths/executeMutation"
+    );
+
+    return executeGrowthPathMutation(input, dependencies);
+  }
+
+  throw new Error(
+    `Unsupported privacy fixture operation: ${operationType}`,
+  );
+}
+
+async function createProductionGrowthPrivateSkill(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  return mutateProductionGrowthPrivateData(
+    fixture,
+    "skill.createSkill",
+    {
+      title: `Private associated skill ${randomUUID()}`,
+    },
+  );
+}
+
+async function assertProductionGrowthPrivateChanges(
+  fixture: ProductionGrowthPrivacyFixture,
+  operationType: string,
+  changes: Record<string, unknown>,
+  privateValues: readonly string[],
+) {
+  const before =
+    await readProductionGrowthCanonical(fixture);
+
+  await mutateProductionGrowthPrivateData(
+    fixture,
+    operationType,
+    {
+      entityId: fixture.entityId,
+      expectedVersion: before.canonical.version,
+      changes,
+    },
+  );
+
+  const { reference, canonical } =
+    await readProductionGrowthCanonical(fixture);
+
+  // Prove that the private fields were actually persisted.
+  expect(canonical).toMatchObject(changes);
+
+  const result = await fixture.retrieve();
+
+  // Verify the entire permitted projection, not only the
+  // absence of individual private values.
+  expect(result.content).toStrictEqual(
+    expectedProductionGrowthProjection(
+      fixture.resource.resourceType,
+      canonical,
+    ),
+  );
+
+  for (const field of Object.keys(changes)) {
+    expect(result.content).not.toHaveProperty(field);
+  }
+
+  for (const value of privateValues) {
+    expect(JSON.stringify(result)).not.toContain(value);
+  }
+
+  expect(result.summary.title).toBe(fixture.title);
+
+  expect(
+    (await reference.get()).data(),
+  ).toStrictEqual(canonical);
+}
+
+describe("production Growth populated private data", () => {
+  it("protects Skill dependency associations and favorite state", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const dependency =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "skill.updateSkill",
+      {
+        dependencyIds: [dependency.entityId],
+        favorite: true,
+      },
+      [dependency.entityId],
+    );
+  }, 30_000);
+
+  it("protects Learning item notes, provider, URL and Skill associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("learning-item");
+
+    const skill =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    const sentinel = `private-${randomUUID()}`;
+
+    const notes = `${sentinel}-notes`;
+    const provider = `${sentinel}-provider`;
+    const url = `https://example.com/${sentinel}`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "learning.updateItem",
+      {
+        notes,
+        provider,
+        url,
+        skillIds: [skill.entityId],
+        favorite: true,
+      },
+      [
+        notes,
+        provider,
+        url,
+        skill.entityId,
+      ],
+    );
+  }, 30_000);
+
+  it("protects Interest notes and motivation", async () => {
+    const fixture =
+      await createProductionGrowthFixture("interest");
+
+    const sentinel = `private-${randomUUID()}`;
+
+    const notes = `${sentinel}-notes`;
+    const motivation = `${sentinel}-motivation`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "personal.updateInterest",
+      {
+        notes,
+        motivation,
+        favorite: true,
+      },
+      [notes, motivation],
+    );
+  }, 30_000);
+
+  it("protects Development Area private writing", async () => {
+    const fixture =
+      await createProductionGrowthFixture("development-area");
+
+    const sentinel = `private-${randomUUID()}`;
+
+    const notes = `${sentinel}-notes`;
+    const motivation = `${sentinel}-motivation`;
+    const desiredOutcome = `${sentinel}-outcome`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "personal.updateDevelopmentArea",
+      {
+        notes,
+        motivation,
+        desiredOutcome,
+        favorite: true,
+      },
+      [notes, motivation, desiredOutcome],
+    );
+  }, 30_000);
+
+  it("protects Career Direction private writing and associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("career-direction");
+
+    const skill =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    const developmentPath =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "path.createPath",
+        {
+          title: `Private career path ${randomUUID()}`,
+        },
+      );
+
+    const sentinel = `private-${randomUUID()}`;
+
+    const notes = `${sentinel}-notes`;
+    const motivation = `${sentinel}-motivation`;
+    const desiredOutcome = `${sentinel}-outcome`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "career.updateDirection",
+      {
+        notes,
+        motivation,
+        desiredOutcome,
+        skillIds: [skill.entityId],
+        pathIds: [developmentPath.entityId],
+        favorite: true,
+      },
+      [
+        notes,
+        motivation,
+        desiredOutcome,
+        skill.entityId,
+        developmentPath.entityId,
+      ],
+    );
+  }, 30_000);
+
+  it("protects Career Role private writing and associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("career-role");
+
+    const direction =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "career.createDirection",
+        {
+          title: `Private career direction ${randomUUID()}`,
+        },
+      );
+
+    const sentinel = `private-${randomUUID()}`;
+
+    const notes = `${sentinel}-notes`;
+    const responsibilities = `${sentinel}-responsibilities`;
+    const qualifications = `${sentinel}-qualifications`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "career.updateRole",
+      {
+        notes,
+        responsibilities,
+        qualifications,
+        directionIds: [direction.entityId],
+        favorite: true,
+      },
+      [
+        notes,
+        responsibilities,
+        qualifications,
+        direction.entityId,
+      ],
+    );
+  }, 30_000);
+
+  it("protects Development Path notes and Skill associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const skill =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    const notes = `private-path-${randomUUID()}`;
+
+    await assertProductionGrowthPrivateChanges(
+      fixture,
+      "path.updatePath",
+      {
+        notes,
+        skillIds: [skill.entityId],
+        favorite: true,
+      },
+      [notes, skill.entityId],
+    );
+  }, 30_000);
+
+  it("protects Development Path step notes and associations", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const skill =
+      await createProductionGrowthPrivateSkill(fixture);
+
+    const learning =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "learning.createItem",
+        {
+          title: `Private associated learning ${randomUUID()}`,
+          type: "course",
+        },
+      );
+
+    const notes = `private-step-${randomUUID()}`;
+
+    const { canonical: parent } =
+      await readProductionGrowthCanonical(fixture);
+
+    const step =
+      await mutateProductionGrowthPrivateData(
+        fixture,
+        "path.createStep",
+        {
+          pathId: fixture.entityId,
+          expectedPathVersion: parent.version,
+          title: "Public development step",
+          description: "Public step description",
+          notes,
+          skillIds: [skill.entityId],
+          learningItemIds: [learning.entityId],
+        },
+      );
+
+    const reference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_PATH_STEPS,
+      step.entityId,
+    );
+
+    const canonical = (await reference.get()).data();
+
+    if (!canonical) {
+      throw new Error("Expected canonical Path step.");
+    }
+
+    expect(canonical).toMatchObject({
+      notes,
+      skillIds: [skill.entityId],
+      learningItemIds: [learning.entityId],
+    });
+
+    const result = await fixture.retrieve();
+
+    expect(result.content).toMatchObject({
+      steps: {
+        items: [
+          {
+            id: step.entityId,
+            title: "Public development step",
+            description: "Public step description",
+            status: canonical.status,
+            order: canonical.order,
+            version: canonical.version,
+          },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    const projectedStep = {
+      id: canonical.id,
+      title: canonical.title,
+      description: canonical.description ?? null,
+      status: canonical.status,
+      order: canonical.order,
+      version: canonical.version,
+      completedAt: canonical.completedAt ?? null,
+      targetCompletionDate:
+        canonical.targetCompletionDate ?? null,
+    };
+
+    const { canonical: updatedParent } =
+      await readProductionGrowthCanonical(fixture);
+
+    expect(result.content).toStrictEqual({
+      ...expectedProductionGrowthProjection(
+        "path",
+        updatedParent,
+      ),
+      steps: {
+        items: [projectedStep],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+
+    for (const value of [
+      notes,
+      skill.entityId,
+      learning.entityId,
+    ]) {
+      expect(JSON.stringify(result)).not.toContain(value);
+    }
+
+    expect(
+      (await reference.get()).data(),
+    ).toStrictEqual(canonical);
+  }, 30_000);
+});
