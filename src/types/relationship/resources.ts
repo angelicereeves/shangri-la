@@ -1,7 +1,8 @@
 export const RELATIONSHIP_RESOURCE_MODULES = [
   "schedule",
   "habits",
-  "journal",
+  // Journal is intentionally private and cannot participate
+  // in Relationship resource sharing or collaboration.
   "goals",
   "growth",
   "wellness",

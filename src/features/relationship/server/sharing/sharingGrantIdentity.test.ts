@@ -98,7 +98,7 @@ describe("sharing grant identity", () => {
     { ownerUserId: "user-c" },
     { resourceId: "goal-b" },
     { resourceType: "milestone" },
-    { module: "journal" as const },
+    { module: "wellness" as const },
   ])(
     "isolates resource identities: %j",
     (patch) => {

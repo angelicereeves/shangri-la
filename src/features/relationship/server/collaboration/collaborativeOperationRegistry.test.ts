@@ -86,10 +86,10 @@ const resources = createResourceRegistry([
     ],
   },
   {
-    module: "journal",
-    resourceType: "entry",
-    singularLabel: "Entry",
-    pluralLabel: "Entries",
+    module: "wellness",
+    resourceType: "check-in",
+    singularLabel: "Check-in",
+    pluralLabel: "Check-ins",
 
     supportedModes: [
       "associated",
@@ -228,9 +228,9 @@ describe("collaborative operation registry", () => {
         [
           createAdapter({
             definition: {
-              module: "journal",
-              resourceType: "entry",
-              operation: "entry.update",
+              module: "wellness",
+              resourceType: "check-in",
+              operation: "check-in.update",
               requiredCapability: "details.edit",
             },
           }),

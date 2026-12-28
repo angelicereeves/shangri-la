@@ -520,7 +520,7 @@ describe("effective resource permissions", () => {
     { resourceId: "goal-b" },
     { ownerUserId: "user-c" },
     { resourceType: "milestone" },
-    { module: "journal" as const },
+    { module: "wellness" as const },
   ])(
     "denies mismatched resources: %j",
     (patch) => {

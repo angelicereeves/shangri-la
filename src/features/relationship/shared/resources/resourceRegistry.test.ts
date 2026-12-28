@@ -40,12 +40,12 @@ const goal: ResourceDefinition = {
   ],
 };
 
-const journal: ResourceDefinition = {
-  module: "journal",
-  resourceType: "entry",
+const wellness: ResourceDefinition = {
+  module: "wellness",
+  resourceType: "check-in",
 
-  singularLabel: "Journal entry",
-  pluralLabel: "Journal entries",
+  singularLabel: "Wellness check-in",
+  pluralLabel: "Wellness check-ins",
 
   supportedModes: [
     "associated",
@@ -65,7 +65,7 @@ const reference: RelationshipResourceReference = {
 describe("relationship resource registry", () => {
   it("registers supported resources", () => {
     const registry =
-      createResourceRegistry([goal, journal]);
+      createResourceRegistry([goal, wellness]);
 
     expect(
       registry.listDefinitions(),
@@ -78,11 +78,11 @@ describe("relationship resource registry", () => {
 
   it("filters resources by module", () => {
     const registry =
-      createResourceRegistry([goal, journal]);
+      createResourceRegistry([goal, wellness]);
 
     expect(
-      registry.listDefinitions("journal"),
-    ).toEqual([journal]);
+      registry.listDefinitions("wellness"),
+    ).toEqual([wellness]);
   });
 
   it("rejects duplicate definitions", () => {
@@ -121,14 +121,14 @@ describe("relationship resource registry", () => {
 
   it("rejects unsupported collaborative mode", () => {
     const registry =
-      createResourceRegistry([journal]);
+      createResourceRegistry([wellness]);
 
     expect(() =>
       registry.assertSupportedMode(
         {
           ...reference,
-          module: "journal",
-          resourceType: "entry",
+          module: "wellness",
+          resourceType: "check-in",
         },
         "collaborative",
       ),

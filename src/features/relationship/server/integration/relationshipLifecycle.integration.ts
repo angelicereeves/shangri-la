@@ -6720,3 +6720,359 @@ describe("production Habit progress collaborative executor", () => {
     await expectNoHabitMutationArtifacts(fixture);
   });
 });
+
+/* =========================================================
+   JOURNAL PRIVACY ISOLATION
+
+   Journal must remain completely private regardless of
+   connections, sharing grants or collaborative permissions.
+========================================================= */
+
+describe("Journal Relationship authorization isolation", () => {
+  async function journalPrivacyFixture() {
+    const fixture =
+      await createProductionHabitFixture();
+
+    const { relationshipSharingGrantAdminRef } =
+      await import(
+        "@/lib/firebase/relationshipAdminReferences"
+      );
+
+    const journalResource = {
+      module: "journal",
+      resourceType: "entry",
+      resourceId: randomUUID(),
+      ownerUserId: fixture.owner.uid,
+    };
+
+    const grantRef =
+      relationshipSharingGrantAdminRef(
+        fixture.grant.id,
+      );
+
+    return {
+      ...fixture,
+      journalResource,
+      grantRef,
+    };
+  }
+
+  it.each([
+    "associated",
+    "shared",
+    "collaborative",
+  ] as const)(
+    "rejects Journal grant creation in %s mode",
+    async (mode) => {
+      const data = await journalPrivacyFixture();
+
+      const grants = data.database
+        .collection("relationshipSharingGrants")
+        .where("ownerUserId", "==", data.owner.uid);
+
+      const before = await grants.get();
+
+      await expect(
+        createOwnedSharingGrant(
+          data.owner.uid,
+          {
+            relationshipId:
+              data.grant.relationshipId,
+            resource: data.journalResource,
+            mode,
+            capabilities:
+              mode === "collaborative"
+                ? ["entry.edit"]
+                : [],
+          },
+          data.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        name: "ZodError",
+      });
+
+      const after = await grants.get();
+
+      expect(after.docs.map((doc) => doc.data()))
+        .toEqual(before.docs.map((doc) => doc.data()));
+    },
+  );
+
+  it("rejects a mixed bulk request containing a Journal resource", async () => {
+    const { createBulkSharingGrants } =
+      await import("../sharing/bulkSharingMutations");
+
+    const data = await journalPrivacyFixture();
+
+    const grants = data.database
+      .collection("relationshipSharingGrants")
+      .where("ownerUserId", "==", data.owner.uid);
+
+    const before = await grants.get();
+
+    await expect(
+      createBulkSharingGrants(
+        data.owner.uid,
+        {
+          selections: [
+            {
+              relationshipId:
+                data.grant.relationshipId,
+              resource: data.resource,
+              mode: "associated",
+              capabilities: [],
+            },
+            {
+              relationshipId:
+                data.grant.relationshipId,
+              resource: data.journalResource,
+              mode: "shared",
+              capabilities: [],
+            },
+          ],
+        },
+        data.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      name: "ZodError",
+    });
+
+    const after = await grants.get();
+
+    expect(after.docs.map((doc) => doc.data()))
+      .toEqual(before.docs.map((doc) => doc.data()));
+  });
+
+  it("prevents an existing grant from being redirected to Journal", async () => {
+    const data = await journalPrivacyFixture();
+
+    const before = await data.grantRef.get();
+
+    await expect(
+      updateOwnedSharingGrant(
+        data.owner.uid,
+        {
+          grantId: data.grant.id,
+          expectedRevision: data.grant.revision,
+          mode: "shared",
+          capabilities: [],
+          resource: data.journalResource,
+        },
+        data.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      name: "ZodError",
+    });
+
+    const after = await data.grantRef.get();
+
+    expect(after.data()).toEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+  });
+
+  it("rejects a Journal collaborative mutation without creating artifacts", async () => {
+    const data = await journalPrivacyFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        data.recipient.uid,
+        {
+          ...data.request,
+          resource: data.journalResource,
+          operation: "entry.update",
+          payload: {
+            content: "Unauthorized Journal change",
+          },
+        },
+        data.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      name: "ZodError",
+    });
+
+    await expectUnchangedProductionHabit(data);
+  });
+
+  it("prevents Journal identifiers from substituting an authorized Habit resource", async () => {
+    const data = await journalPrivacyFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        data.recipient.uid,
+        {
+          ...data.request,
+          resource: {
+            ...data.resource,
+            resourceId:
+              data.journalResource.resourceId,
+          },
+        },
+        data.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expectUnchangedProductionHabit(data);
+  });
+
+  it("rejects Journal-filtered recipient resource listings", async () => {
+    const { listSharedResources } =
+      await import("../access/sharedResourceListing");
+
+    const data = await journalPrivacyFixture();
+
+    await expect(
+      listSharedResources(
+        data.recipient.uid,
+        {
+          module: "journal",
+        },
+        data.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      name: "ZodError",
+    });
+  });
+
+  it("rejects a forged persisted Journal grant at every authorization boundary", async () => {
+    const { createHash } =
+      await import("node:crypto");
+
+    const { relationshipSharingGrantAdminRef } =
+      await import(
+        "@/lib/firebase/relationshipAdminReferences"
+      );
+
+    const { getSharedResource } =
+      await import("../access/sharedResourceQueries");
+
+    const { listSharedResources } =
+      await import("../access/sharedResourceListing");
+
+    const { getOwnedSharingGrant } =
+      await import("../sharing/sharingGrantQueries");
+
+    const data = await journalPrivacyFixture();
+
+    // Reproduce the canonical identifier without using
+    // the production helper, which now rejects Journal.
+    const forgedId = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "relationship-sharing-grant-v1",
+          data.owner.uid,
+          data.grant.relationshipId,
+          data.grant.connectionId,
+          data.journalResource.module,
+          data.journalResource.resourceType,
+          data.journalResource.resourceId,
+        ]),
+      )
+      .digest("hex");
+
+    const forgedRef =
+      relationshipSharingGrantAdminRef(forgedId);
+
+    const forgedGrant = {
+      ...data.grant,
+      id: forgedId,
+      resource: data.journalResource,
+      mode: "collaborative",
+      capabilities: ["entry.edit"],
+    };
+
+    await forgedRef.create(forgedGrant);
+
+    try {
+      await expect(
+        data.database.runTransaction(
+          (transaction) =>
+            authorizeSharedResource(
+              transaction,
+              data.recipient.uid,
+              {
+                grantId: forgedId,
+              },
+              data.dependencies.resources,
+            ),
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        getSharedResource(
+          data.recipient.uid,
+          {
+            grantId: forgedId,
+          },
+          data.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        getOwnedSharingGrant(
+          data.owner.uid,
+          {
+            grantId: forgedId,
+          },
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        listSharedResources(
+          data.recipient.uid,
+          {},
+          data.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        updateOwnedSharingGrant(
+          data.owner.uid,
+          {
+            grantId: forgedId,
+            expectedRevision: data.grant.revision,
+            mode: "shared",
+            capabilities: [],
+          },
+          data.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        executeCollaborativeMutation(
+          data.recipient.uid,
+          {
+            ...data.request,
+            grantId: forgedId,
+            resource: data.journalResource,
+            operation: "entry.update",
+            payload: {
+              content: "Unauthorized change",
+            },
+          },
+          data.dependencies,
+        ),
+      ).rejects.toMatchObject({
+        name: "ZodError",
+      });
+
+      expect((await forgedRef.get()).data())
+        .toEqual(forgedGrant);
+
+      await expectUnchangedProductionHabit(data);
+    } finally {
+      await forgedRef.delete();
+    }
+  });
+});
