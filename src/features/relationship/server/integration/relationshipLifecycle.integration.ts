@@ -13879,3 +13879,374 @@ describe("production Growth grant lifecycle", () => {
     }, 30_000);
   }
 });
+
+/* =========================================================
+   Production Growth connection lifecycle
+========================================================= */
+
+async function disconnectProductionGrowthConnection(
+  fixture: ProductionGrowthPrivacyFixture,
+  actorUserId: string,
+) {
+  const result = await disconnectOwnedConnection(
+    actorUserId,
+    {
+      connectionId: fixture.connection.connectionId,
+    },
+  );
+
+  expect(result).toMatchObject({
+    connectionId: fixture.connection.connectionId,
+    disconnected: true,
+    disconnectedAt: expect.any(String),
+  });
+
+  const connection = await readTestConnection(
+    fixture.connection.connectionId,
+  );
+
+  expect(connection).toMatchObject({
+    id: fixture.connection.connectionId,
+    status: "disconnected",
+    disconnectedAt: result.disconnectedAt,
+  });
+
+  return result;
+}
+
+async function assertProductionGrowthConnectionInactive(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const connection = await readTestConnection(
+    fixture.connection.connectionId,
+  );
+
+  expect(connection.status).toBe("disconnected");
+
+  await assertProductionGrowthRecipientDenied(fixture);
+
+  expect(
+    await readProductionGrowthGrant(fixture),
+  ).toStrictEqual(fixture.grant);
+
+  await assertProductionGrowthOwnerDiscovery(fixture);
+}
+
+describe("production Growth connection lifecycle", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`invalidates ${resourceType} access when the owner disconnects`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      const initialShared = await fixture.retrieve();
+
+      expect(initialShared.permissions.canView).toBe(true);
+
+      expect(
+        (await listProductionGrowthSharedResources(fixture))
+          .items,
+      ).toHaveLength(1);
+
+      const disconnected =
+        await disconnectProductionGrowthConnection(
+          fixture,
+          fixture.owner.uid,
+        );
+
+      await assertProductionGrowthConnectionInactive(
+        fixture,
+      );
+
+      await expect(
+        createOwnedSharingGrant(
+          fixture.owner.uid,
+          fixture.selection,
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "CONNECTION_UNAVAILABLE",
+      });
+
+      const repeated =
+        await disconnectProductionGrowthConnection(
+          fixture,
+          fixture.owner.uid,
+        );
+
+      expect(repeated).toStrictEqual(disconnected);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(fixture.grant);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+    }, 30_000);
+
+    it(`invalidates ${resourceType} access when the recipient disconnects`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      const initialShared = await fixture.retrieve();
+
+      expect(initialShared.permissions.canView).toBe(true);
+
+      const disconnected =
+        await disconnectProductionGrowthConnection(
+          fixture,
+          fixture.recipient.uid,
+        );
+
+      await assertProductionGrowthConnectionInactive(
+        fixture,
+      );
+
+      const repeated =
+        await disconnectProductionGrowthConnection(
+          fixture,
+          fixture.owner.uid,
+        );
+
+      expect(repeated).toStrictEqual(disconnected);
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      expect(revoked).toMatchObject({
+        id: fixture.grant.id,
+        status: "revoked",
+        revision: fixture.grant.revision + 1,
+        connectionId: fixture.connection.connectionId,
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+    }, 30_000);
+
+    it(`does not resurrect historical ${resourceType} grants after reconnection`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      await disconnectProductionGrowthConnection(
+        fixture,
+        fixture.recipient.uid,
+      );
+
+      await assertProductionGrowthConnectionInactive(
+        fixture,
+      );
+
+      const reconnected =
+        await createSharingConnection(
+          fixture.owner,
+          fixture.recipient,
+        );
+
+      expect(reconnected.connectionId).not.toBe(
+        fixture.connection.connectionId,
+      );
+
+      const replacement = await readTestConnection(
+        reconnected.connectionId,
+      );
+
+      expect(replacement.status).toBe("connected");
+
+      await assertProductionGrowthConnectionInactive(
+        fixture,
+      );
+
+      const revoked =
+        await revokeProductionGrowthGrant(fixture);
+
+      const { reshareOwnedGrant } = await import(
+        "../sharing/sharingGrantMutations"
+      );
+
+      await expect(
+        reshareOwnedGrant(
+          fixture.owner.uid,
+          {
+            grantId: revoked.id,
+            expectedRevision: revoked.revision,
+            mode: "shared",
+            capabilities: [],
+          },
+          fixture.dependencies.resources,
+        ),
+      ).rejects.toMatchObject({
+        code: "CONNECTION_UNAVAILABLE",
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+
+      await assertProductionGrowthRecipientDenied(fixture);
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+    }, 30_000);
+
+    it(`allows fresh ${resourceType} sharing after reconnection without restoring historical access`, async () => {
+      const fixture =
+        await createProductionGrowthFixture(resourceType);
+
+      const before =
+        await readProductionGrowthCanonical(fixture);
+
+      const originalShared = await fixture.retrieve();
+
+      await disconnectProductionGrowthConnection(
+        fixture,
+        fixture.owner.uid,
+      );
+
+      await assertProductionGrowthRecipientDenied(fixture);
+
+      const reconnected =
+        await createSharingConnection(
+          fixture.owner,
+          fixture.recipient,
+        );
+
+      expect(reconnected.connectionId).not.toBe(
+        fixture.connection.connectionId,
+      );
+
+      await assertProductionGrowthRecipientDenied(fixture);
+
+      const newGrant =
+        await createOwnedSharingGrant(
+          fixture.owner.uid,
+          {
+            ...fixture.selection,
+            relationshipId: reconnected.relationshipId,
+          },
+          fixture.dependencies.resources,
+        );
+
+      expect(newGrant.id).not.toBe(fixture.grant.id);
+
+      expect(newGrant).toMatchObject({
+        status: "active",
+        connectionId: reconnected.connectionId,
+        relationshipId: reconnected.relationshipId,
+        resource: fixture.resource,
+        mode: "shared",
+        capabilities: [],
+      });
+
+      const shared = await getSharedResource(
+        fixture.recipient.uid,
+        { grantId: newGrant.id },
+        fixture.dependencies.resources,
+      );
+
+      expect(shared.grantId).toBe(newGrant.id);
+      expect(shared.connectionId).toBe(
+        reconnected.connectionId,
+      );
+
+      expect(shared.permissions.canView).toBe(true);
+      expect(shared.permissions.canCollaborate).toBe(false);
+
+      expect(shared.content).toStrictEqual(
+        originalShared.content,
+      );
+
+      expect(shared.summary).toStrictEqual(
+        originalShared.summary,
+      );
+
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      const listing =
+        await listProductionGrowthSharedResources(fixture);
+
+      expect(listing.items).toHaveLength(1);
+      expect(listing.items[0].grantId).toBe(newGrant.id);
+
+      expect(
+        listing.items[0].summary.reference,
+      ).toStrictEqual(fixture.resource);
+
+      // Replaying an old disconnection must not invalidate
+      // the newly established connection.
+      await disconnectProductionGrowthConnection(
+        fixture,
+        fixture.owner.uid,
+      );
+
+      const replacement = await readTestConnection(
+        reconnected.connectionId,
+      );
+
+      expect(replacement.status).toBe("connected");
+
+      await expect(
+        getSharedResource(
+          fixture.recipient.uid,
+          { grantId: newGrant.id },
+          fixture.dependencies.resources,
+        ),
+      ).resolves.toMatchObject({
+        grantId: newGrant.id,
+        connectionId: reconnected.connectionId,
+      });
+
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(fixture.grant);
+
+      const { relationshipSharingGrantAdminRef } =
+        await import(
+          "@/lib/firebase/relationshipAdminReferences"
+        );
+
+      expect(
+        (
+          await relationshipSharingGrantAdminRef(
+            newGrant.id,
+          ).get()
+        ).data(),
+      ).toStrictEqual(newGrant);
+
+      await assertProductionGrowthOwnerDiscovery(fixture);
+
+      expect(
+        (await before.reference.get()).data(),
+      ).toStrictEqual(before.canonical);
+    }, 30_000);
+  }
+});
