@@ -10672,17 +10672,26 @@ const productionGrowthResourceTypes = [
 type ProductionGrowthResourceType =
   (typeof productionGrowthResourceTypes)[number];
 
+interface ProductionGrowthFixtureContext {
+  owner: Awaited<ReturnType<typeof createAccount>>;
+  recipient: Awaited<ReturnType<typeof createAccount>>;
+  connection: Awaited<ReturnType<typeof createSharingConnection>>;
+}
+
 async function createProductionGrowthFixture(
   resourceType: ProductionGrowthResourceType,
   mode: "shared" | "associated" = "shared",
+  existingContext?: ProductionGrowthFixtureContext,
 ) {
-  const owner = await createAccount();
-  const recipient = await createAccount();
+  const owner =
+    existingContext?.owner ?? await createAccount();
 
-  const connection = await createSharingConnection(
-    owner,
-    recipient,
-  );
+  const recipient =
+    existingContext?.recipient ?? await createAccount();
+
+  const connection =
+    existingContext?.connection ??
+    await createSharingConnection(owner, recipient);
 
   const database = getFirebaseAdminFirestore();
   const dependencies = createProductionRelationshipRegistries();
@@ -14247,6 +14256,2103 @@ describe("production Growth connection lifecycle", () => {
       expect(
         (await before.reference.get()).data(),
       ).toStrictEqual(before.canonical);
+    }, 30_000);
+  }
+});
+
+/* =========================================================
+   Production Growth discovery and pagination
+========================================================= */
+
+async function createProductionGrowthPaginationFixtures(
+  resourceType: ProductionGrowthResourceType,
+  count: number,
+) {
+  const first =
+    await createProductionGrowthFixture(resourceType);
+
+  const fixtures = [first];
+
+  for (let index = 1; index < count; index += 1) {
+    fixtures.push(
+      await createProductionGrowthFixture(
+        resourceType,
+        "shared",
+        first,
+      ),
+    );
+  }
+
+  return fixtures;
+}
+
+describe("production Growth owner discovery pagination", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`paginates owned ${resourceType} resources without omissions, duplicates or account leakage`, async () => {
+      const fixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          5,
+        );
+
+      const first = fixtures[0];
+
+      const unrelated =
+        await createProductionGrowthFixture(resourceType);
+
+      const canonicalBefore = await Promise.all(
+        fixtures.map(readProductionGrowthCanonical),
+      );
+
+      const grantsBefore = await Promise.all(
+        fixtures.map(readProductionGrowthGrant),
+      );
+
+      const expectedIds = fixtures
+        .map((fixture) => fixture.entityId)
+        .sort();
+
+      expect(new Set(expectedIds).size).toBe(5);
+
+      const discover = (
+        ownerUserId: string,
+        limit: number,
+        afterId?: string,
+        categoryId?: string,
+      ) =>
+        first.dependencies.resources.discoverOwnedResources(
+          "growth",
+          resourceType,
+          {
+            ownerUserId,
+            limit,
+            ...(afterId === undefined ? {} : { afterId }),
+            ...(categoryId === undefined
+              ? {}
+              : { categoryId }),
+          },
+        );
+
+      // First page: exactly two canonical resources.
+      const pageOne = await discover(first.owner.uid, 2);
+
+      expect(
+        pageOne.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(expectedIds.slice(0, 2));
+
+      expect(pageOne.nextCursor).toBe(expectedIds[1]);
+
+      // Second page: resumes strictly after the cursor.
+      const pageTwo = await discover(
+        first.owner.uid,
+        2,
+        expectedIds[1],
+      );
+
+      expect(
+        pageTwo.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(expectedIds.slice(2, 4));
+
+      expect(pageTwo.nextCursor).toBe(expectedIds[3]);
+
+      // Final page: one remaining resource.
+      const pageThree = await discover(
+        first.owner.uid,
+        2,
+        expectedIds[3],
+      );
+
+      expect(
+        pageThree.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(expectedIds.slice(4));
+
+      expect(pageThree.nextCursor).toBeNull();
+
+      const allItems = [
+        ...pageOne.items,
+        ...pageTwo.items,
+        ...pageThree.items,
+      ];
+
+      const discoveredIds = allItems.map(
+        (item) => item.reference.resourceId,
+      );
+
+      expect(discoveredIds).toStrictEqual(expectedIds);
+      expect(new Set(discoveredIds).size).toBe(5);
+
+      expect(discoveredIds).not.toContain(
+        unrelated.entityId,
+      );
+
+      for (const item of allItems) {
+        expect(item.reference).toMatchObject({
+          module: "growth",
+          resourceType,
+          ownerUserId: first.owner.uid,
+        });
+
+        expect(item.archived).toBe(false);
+        expect(item.categoryId).toBeNull();
+        expect(item.categoryLabel).toBeNull();
+      }
+
+      // Replaying the same cursor produces the same page.
+      expect(
+        await discover(
+          first.owner.uid,
+          2,
+          expectedIds[1],
+        ),
+      ).toStrictEqual(pageTwo);
+
+      // A cursor at the final resource returns an empty page.
+      expect(
+        await discover(
+          first.owner.uid,
+          2,
+          expectedIds[4],
+        ),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // An exact-size page must not advertise another page.
+      const exactPage = await discover(first.owner.uid, 5);
+
+      expect(exactPage.items).toStrictEqual(allItems);
+      expect(exactPage.nextCursor).toBeNull();
+
+      // Maximum supported page size.
+      const maximumPage = await discover(
+        first.owner.uid,
+        100,
+      );
+
+      expect(maximumPage.items).toStrictEqual(allItems);
+      expect(maximumPage.nextCursor).toBeNull();
+
+      // Shared access does not confer canonical ownership.
+      expect(
+        await discover(first.recipient.uid, 100),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // Another account discovers only its own resources.
+      const unrelatedPage = await discover(
+        unrelated.owner.uid,
+        100,
+      );
+
+      expect(unrelatedPage.items).toHaveLength(1);
+
+      expect(
+        unrelatedPage.items[0].reference,
+      ).toStrictEqual(unrelated.resource);
+
+      expect(unrelatedPage.nextCursor).toBeNull();
+
+      // Growth resources are exposed as uncategorized.
+      expect(
+        await discover(
+          first.owner.uid,
+          100,
+          undefined,
+          randomUUID(),
+        ),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // Discovery must not mutate canonical data or grants.
+      for (let index = 0; index < fixtures.length; index += 1) {
+        expect(
+          (
+            await canonicalBefore[index].reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalBefore[index].canonical,
+        );
+
+        expect(
+          await readProductionGrowthGrant(fixtures[index]),
+        ).toStrictEqual(grantsBefore[index]);
+      }
+
+      // Archival preserves owner discovery and cursor order.
+      const archivedFixture = fixtures.find(
+        (fixture) => fixture.entityId === expectedIds[1],
+      );
+
+      if (!archivedFixture) {
+        throw new Error("Expected an archival fixture.");
+      }
+
+      await mutateProductionGrowthLifecycle(
+        archivedFixture,
+        "archive",
+      );
+
+      const archivedCanonical =
+        await readProductionGrowthCanonical(
+          archivedFixture,
+        );
+
+      expect(
+        archivedCanonical.canonical.archivedAt,
+      ).toEqual(expect.any(String));
+
+      const archivedPage = await discover(
+        first.owner.uid,
+        2,
+      );
+
+      expect(
+        archivedPage.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(expectedIds.slice(0, 2));
+
+      expect(archivedPage.items[0].archived).toBe(false);
+      expect(archivedPage.items[1].archived).toBe(true);
+      expect(archivedPage.nextCursor).toBe(expectedIds[1]);
+
+      // An archived resource remains a valid owner cursor.
+      expect(
+        await discover(
+          first.owner.uid,
+          2,
+          expectedIds[1],
+        ),
+      ).toStrictEqual(pageTwo);
+
+      await expect(
+        archivedFixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      expect(
+        await readProductionGrowthGrant(archivedFixture),
+      ).toStrictEqual(archivedFixture.grant);
+
+      expect(
+        (await archivedCanonical.reference.get()).data(),
+      ).toStrictEqual(archivedCanonical.canonical);
+
+      // Restoration preserves identity and pagination order.
+      await mutateProductionGrowthLifecycle(
+        archivedFixture,
+        "restore",
+      );
+
+      const restoredPage = await discover(
+        first.owner.uid,
+        100,
+      );
+
+      expect(
+        restoredPage.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(expectedIds);
+
+      expect(
+        restoredPage.items.every(
+          (item) => item.archived === false,
+        ),
+      ).toBe(true);
+
+      expect(restoredPage.nextCursor).toBeNull();
+
+      await expect(
+        archivedFixture.retrieve(),
+      ).resolves.toMatchObject({
+        grantId: archivedFixture.grant.id,
+      });
+
+      expect(
+        await readProductionGrowthGrant(archivedFixture),
+      ).toStrictEqual(archivedFixture.grant);
+    }, 30_000);
+  }
+});
+
+async function listProductionGrowthPage(
+  fixture: ProductionGrowthPrivacyFixture,
+  options: {
+    limit: number;
+    afterId?: string;
+    connectionId?: string;
+    resourceType?: ProductionGrowthResourceType;
+    actorUserId?: string;
+  },
+) {
+  const { listSharedResources } = await import(
+    "../access/sharedResourceListing"
+  );
+
+  return listSharedResources(
+    options.actorUserId ?? fixture.recipient.uid,
+    {
+      module: "growth",
+      resourceType:
+        options.resourceType ??
+        fixture.resource.resourceType,
+      limit: options.limit,
+      ...(options.afterId === undefined
+        ? {}
+        : { afterId: options.afterId }),
+      ...(options.connectionId === undefined
+        ? {}
+        : { connectionId: options.connectionId }),
+    },
+    fixture.dependencies.resources,
+  );
+}
+
+describe("production Growth recipient pagination", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`paginates shared ${resourceType} grants without duplicates, omissions or account leakage`, async () => {
+      const fixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          5,
+        );
+
+      const first = fixtures[0];
+
+      const unrelated =
+        await createProductionGrowthFixture(resourceType);
+
+      const otherType = productionGrowthResourceTypes.find(
+        (candidate) => candidate !== resourceType,
+      );
+
+      if (!otherType) {
+        throw new Error("Expected another Growth resource type.");
+      }
+
+      const otherResource =
+        await createProductionGrowthFixture(
+          otherType,
+          "shared",
+          first,
+        );
+
+      const associated =
+        await createProductionGrowthFixture(
+          resourceType,
+          "associated",
+          first,
+        );
+
+      const allFixtures = [
+        ...fixtures,
+        unrelated,
+        otherResource,
+        associated,
+      ];
+
+      const canonicalBefore = await Promise.all(
+        allFixtures.map(readProductionGrowthCanonical),
+      );
+
+      const grantsBefore = await Promise.all(
+        allFixtures.map(readProductionGrowthGrant),
+      );
+
+      const expectedGrantIds = fixtures
+        .map((fixture) => fixture.grant.id)
+        .sort();
+
+      expect(new Set(expectedGrantIds).size).toBe(5);
+
+      const collectedGrantIds: string[] = [];
+
+      let cursor: string | undefined;
+      let finished = false;
+
+      // Follow returned cursors rather than assuming that
+      // every scanned grant is visible to the recipient.
+      for (let index = 0; index < 10; index += 1) {
+        const page = await listProductionGrowthPage(
+          first,
+          {
+            limit: 2,
+            afterId: cursor,
+          },
+        );
+
+        expect(page.items.length).toBeLessThanOrEqual(2);
+
+        for (const item of page.items) {
+          expect(item.permissions.canView).toBe(true);
+
+          expect(
+            item.permissions.canCollaborate,
+          ).toBe(false);
+
+          expect(item.connectionId).toBe(
+            first.connection.connectionId,
+          );
+
+          expect(item.summary.reference).toMatchObject({
+            module: "growth",
+            resourceType,
+            ownerUserId: first.owner.uid,
+          });
+
+          expect(item.summary.archived).toBe(false);
+
+          expect(collectedGrantIds).not.toContain(
+            item.grantId,
+          );
+
+          collectedGrantIds.push(item.grantId);
+
+          const matchingFixture = fixtures.find(
+            (fixture) => fixture.grant.id === item.grantId,
+          );
+
+          expect(matchingFixture).toBeDefined();
+
+          expect(item.summary.reference).toStrictEqual(
+            matchingFixture?.resource,
+          );
+        }
+
+        if (page.nextCursor === null) {
+          finished = true;
+          break;
+        }
+
+        expect(page.nextCursor).not.toBe(cursor);
+
+        cursor = page.nextCursor;
+      }
+
+      expect(finished).toBe(true);
+
+      expect(collectedGrantIds).toStrictEqual(
+        expectedGrantIds,
+      );
+
+      expect(collectedGrantIds).not.toContain(
+        unrelated.grant.id,
+      );
+
+      expect(collectedGrantIds).not.toContain(
+        associated.grant.id,
+      );
+
+      expect(collectedGrantIds).not.toContain(
+        otherResource.grant.id,
+      );
+
+      // Repeated reads of an unchanged page are deterministic.
+      const initialPage = await listProductionGrowthPage(
+        first,
+        { limit: 2 },
+      );
+
+      expect(
+        await listProductionGrowthPage(first, {
+          limit: 2,
+        }),
+      ).toStrictEqual(initialPage);
+
+      // Explicit connection filtering preserves valid results.
+      const connectionPage =
+        await listProductionGrowthPage(first, {
+          limit: 25,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(
+        connectionPage.items.map((item) => item.grantId),
+      ).toStrictEqual(expectedGrantIds);
+
+      expect(connectionPage.nextCursor).toBeNull();
+
+      // An unrelated connection cannot expose its grants.
+      expect(
+        await listProductionGrowthPage(first, {
+          limit: 25,
+          connectionId:
+            unrelated.connection.connectionId,
+        }),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // Resource-type filtering selects only the requested type.
+      const otherPage = await listProductionGrowthPage(
+        first,
+        {
+          limit: 25,
+          resourceType: otherType,
+        },
+      );
+
+      expect(otherPage.items).toHaveLength(1);
+
+      expect(otherPage.items[0].grantId).toBe(
+        otherResource.grant.id,
+      );
+
+      expect(otherPage.nextCursor).toBeNull();
+
+      // Owners do not receive their own outbound grants.
+      expect(
+        await listProductionGrowthPage(first, {
+          limit: 25,
+          actorUserId: first.owner.uid,
+        }),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // An unrelated recipient receives only their own grant.
+      const unrelatedPage =
+        await listProductionGrowthPage(first, {
+          limit: 25,
+          actorUserId: unrelated.recipient.uid,
+        });
+
+      expect(unrelatedPage.items).toHaveLength(1);
+
+      expect(unrelatedPage.items[0].grantId).toBe(
+        unrelated.grant.id,
+      );
+
+      expect(unrelatedPage.nextCursor).toBeNull();
+
+      // Associated grants do not confer recipient visibility.
+      await expect(
+        associated.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      // Listing must not modify canonical data or grants.
+      for (
+        let index = 0;
+        index < allFixtures.length;
+        index += 1
+      ) {
+        expect(
+          (
+            await canonicalBefore[index].reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalBefore[index].canonical,
+        );
+
+        expect(
+          await readProductionGrowthGrant(
+            allFixtures[index],
+          ),
+        ).toStrictEqual(grantsBefore[index]);
+      }
+    }, 30_000);
+  }
+});
+
+async function collectProductionGrowthPages(
+  fixture: ProductionGrowthPrivacyFixture,
+  options: {
+    limit: number;
+    afterId?: string;
+    connectionId?: string;
+  },
+) {
+  const items = [];
+  const seenGrantIds = new Set<string>();
+  const seenCursors = new Set<string>();
+
+  let cursor = options.afterId;
+
+  if (cursor !== undefined) {
+    seenCursors.add(cursor);
+  }
+
+  for (let index = 0; index < 20; index += 1) {
+    const page = await listProductionGrowthPage(
+      fixture,
+      {
+        ...options,
+        afterId: cursor,
+      },
+    );
+
+    expect(page.items.length).toBeLessThanOrEqual(
+      options.limit,
+    );
+
+    for (const item of page.items) {
+      expect(seenGrantIds.has(item.grantId)).toBe(false);
+      expect(item.permissions.canView).toBe(true);
+      expect(item.permissions.canCollaborate).toBe(false);
+      expect(item.summary.archived).toBe(false);
+
+      seenGrantIds.add(item.grantId);
+      items.push(item);
+    }
+
+    if (page.nextCursor === null) {
+      return items;
+    }
+
+    expect(seenCursors.has(page.nextCursor)).toBe(false);
+
+    if (cursor !== undefined) {
+      expect(page.nextCursor > cursor).toBe(true);
+    }
+
+    seenCursors.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+
+  throw new Error(
+    "Growth recipient pagination failed to terminate.",
+  );
+}
+
+describe("production Growth revoked grant pagination", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`excludes revoked ${resourceType} grants without disrupting valid recipient pagination`, async () => {
+      const fixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          7,
+        );
+
+      const ordered = [...fixtures].sort(
+        (left, right) =>
+          left.grant.id < right.grant.id
+            ? -1
+            : left.grant.id > right.grant.id
+              ? 1
+              : 0,
+      );
+
+      const first = ordered[0];
+
+      const canonicalBefore = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      const originalGrantIds = ordered.map(
+        (fixture) => fixture.grant.id,
+      );
+
+      const initialItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        initialItems.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds);
+
+      // Capture a cursor before invalidating its grant.
+      const initialPage = await listProductionGrowthPage(
+        first,
+        { limit: 2 },
+      );
+
+      expect(
+        initialPage.items.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds.slice(0, 2));
+
+      expect(initialPage.nextCursor).toBe(
+        originalGrantIds[1],
+      );
+
+      // Revoke grants at the beginning, at a previous
+      // cursor boundary, and at the end of the result set.
+      const revokedFixtures = [
+        ordered[0],
+        ordered[1],
+        ordered[6],
+      ];
+
+      const revokedGrants = [];
+
+      for (const fixture of revokedFixtures) {
+        const revoked =
+          await revokeProductionGrowthGrant(fixture);
+
+        expect(revoked).toMatchObject({
+          id: fixture.grant.id,
+          status: "revoked",
+          revision: fixture.grant.revision + 1,
+        });
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(revoked);
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        revokedGrants.push(revoked);
+      }
+
+      const revokedIds = new Set(
+        revokedGrants.map((grant) => grant.id),
+      );
+
+      const expectedActiveIds = originalGrantIds.filter(
+        (id) => !revokedIds.has(id),
+      );
+
+      expect(expectedActiveIds).toHaveLength(4);
+
+      // Every page size must return the same authorized set.
+      for (const limit of [1, 2, 3, 25]) {
+        const items =
+          await collectProductionGrowthPages(first, {
+            limit,
+          });
+
+        expect(
+          items.map((item) => item.grantId),
+        ).toStrictEqual(expectedActiveIds);
+
+        for (const item of items) {
+          expect(revokedIds.has(item.grantId)).toBe(false);
+
+          expect(item.summary.reference).toMatchObject({
+            module: "growth",
+            resourceType,
+            ownerUserId: first.owner.uid,
+          });
+        }
+      }
+
+      // A previously issued cursor remains a position,
+      // not an authorization token.
+      const resumedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          afterId: originalGrantIds[1],
+        });
+
+      expect(
+        resumedItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedActiveIds);
+
+      // A revoked terminal cursor cannot restart pagination.
+      expect(
+        await listProductionGrowthPage(first, {
+          limit: 2,
+          afterId: originalGrantIds[6],
+        }),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      // Explicit connection filtering must also exclude
+      // revoked grants.
+      const connectionItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(
+        connectionItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedActiveIds);
+
+      // Revocation must not remove canonical owner resources.
+      const ownerPage =
+        await first.dependencies.resources.discoverOwnedResources(
+          "growth",
+          resourceType,
+          {
+            ownerUserId: first.owner.uid,
+            limit: 100,
+          },
+        );
+
+      expect(
+        ownerPage.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(
+        ordered.map((fixture) => fixture.entityId).sort(),
+      );
+
+      expect(
+        ownerPage.items.every(
+          (item) => item.archived === false,
+        ),
+      ).toBe(true);
+
+      expect(ownerPage.nextCursor).toBeNull();
+
+      // Valid grants retain their original access.
+      for (const fixture of ordered) {
+        if (!revokedIds.has(fixture.grant.id)) {
+          await expect(
+            fixture.retrieve(),
+          ).resolves.toMatchObject({
+            grantId: fixture.grant.id,
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(fixture.grant);
+        }
+      }
+
+      // Explicitly reshare the revoked cursor grant.
+      const resharedFixture = revokedFixtures[1];
+      const revoked = revokedGrants[1];
+
+      const { reshareOwnedGrant } = await import(
+        "../sharing/sharingGrantMutations"
+      );
+
+      const reshared = await reshareOwnedGrant(
+        resharedFixture.owner.uid,
+        {
+          grantId: revoked.id,
+          expectedRevision: revoked.revision,
+          mode: "shared",
+          capabilities: [],
+        },
+        resharedFixture.dependencies.resources,
+      );
+
+      expect(reshared).toMatchObject({
+        id: revoked.id,
+        status: "active",
+        revision: revoked.revision + 1,
+        resource: resharedFixture.resource,
+        connectionId: first.connection.connectionId,
+      });
+
+      const expectedResharedIds = [
+        ...expectedActiveIds,
+        reshared.id,
+      ].sort();
+
+      const resharedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        resharedItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedResharedIds);
+
+      await expect(
+        resharedFixture.retrieve(),
+      ).resolves.toMatchObject({
+        grantId: reshared.id,
+      });
+
+      // Resharing does not reactivate other revoked grants.
+      for (const index of [0, 2]) {
+        await expect(
+          revokedFixtures[index].retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect(
+          await readProductionGrowthGrant(
+            revokedFixtures[index],
+          ),
+        ).toStrictEqual(revokedGrants[index]);
+      }
+
+      expect(
+        await readProductionGrowthGrant(resharedFixture),
+      ).toStrictEqual(reshared);
+
+      // All canonical documents must remain unchanged.
+      for (
+        let index = 0;
+        index < canonicalBefore.length;
+        index += 1
+      ) {
+        expect(
+          (
+            await canonicalBefore[index].reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalBefore[index].canonical,
+        );
+      }
+    }, 30_000);
+  }
+});
+
+describe("production Growth archived resource pagination", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`skips archived ${resourceType} resources without losing authorized pagination results`, async () => {
+      const fixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          7,
+        );
+
+      const ordered = [...fixtures].sort(
+        (left, right) =>
+          left.grant.id < right.grant.id
+            ? -1
+            : left.grant.id > right.grant.id
+              ? 1
+              : 0,
+      );
+
+      const first = ordered[0];
+
+      const canonicalBefore = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      const grantsBefore = await Promise.all(
+        ordered.map(readProductionGrowthGrant),
+      );
+
+      const originalGrantIds = ordered.map(
+        (fixture) => fixture.grant.id,
+      );
+
+      const initialItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        initialItems.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds);
+
+      const initialPage = await listProductionGrowthPage(
+        first,
+        { limit: 2 },
+      );
+
+      expect(initialPage.nextCursor).toBe(
+        originalGrantIds[1],
+      );
+
+      // Archive resources at the beginning, at a previous
+      // cursor boundary, in the middle, and at the end.
+      const archivedIndexes = [0, 1, 3, 6];
+
+      const archivedFixtures = archivedIndexes.map(
+        (index) => ordered[index],
+      );
+
+      const archivedIds = new Set(
+        archivedFixtures.map(
+          (fixture) => fixture.grant.id,
+        ),
+      );
+
+      const archivedResourceIds = new Set(
+        archivedFixtures.map(
+          (fixture) => fixture.entityId,
+        ),
+      );
+
+      for (const fixture of archivedFixtures) {
+        await mutateProductionGrowthLifecycle(
+          fixture,
+          "archive",
+        );
+
+        const { canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        expect(canonical.archivedAt).toEqual(
+          expect.any(String),
+        );
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        // Archival must not revoke or rewrite the grant.
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(fixture.grant);
+      }
+
+      const canonicalAfterArchive = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      const expectedVisibleIds = originalGrantIds.filter(
+        (id) => !archivedIds.has(id),
+      );
+
+      expect(expectedVisibleIds).toHaveLength(3);
+
+      // Different page sizes must expose exactly the same
+      // authorized resources despite skipped grants.
+      for (const limit of [1, 2, 3, 25]) {
+        const items =
+          await collectProductionGrowthPages(first, {
+            limit,
+          });
+
+        expect(
+          items.map((item) => item.grantId),
+        ).toStrictEqual(expectedVisibleIds);
+
+        for (const item of items) {
+          expect(
+            archivedIds.has(item.grantId),
+          ).toBe(false);
+
+          expect(
+            archivedResourceIds.has(
+              item.summary.reference.resourceId,
+            ),
+          ).toBe(false);
+
+          expect(item.summary.archived).toBe(false);
+        }
+      }
+
+      // An archived resource's previous cursor remains
+      // usable without restoring its visibility.
+      const resumedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          afterId: originalGrantIds[1],
+        });
+
+      expect(
+        resumedItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedVisibleIds);
+
+      // A terminal archived cursor cannot restart listing.
+      expect(
+        await listProductionGrowthPage(first, {
+          limit: 2,
+          afterId: originalGrantIds[6],
+        }),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      const connectionItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(
+        connectionItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedVisibleIds);
+
+      // Owners retain discovery access to archived records.
+      const ownerPage =
+        await first.dependencies.resources.discoverOwnedResources(
+          "growth",
+          resourceType,
+          {
+            ownerUserId: first.owner.uid,
+            limit: 100,
+          },
+        );
+
+      expect(ownerPage.items).toHaveLength(7);
+      expect(ownerPage.nextCursor).toBeNull();
+
+      expect(
+        ownerPage.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(
+        ordered.map(
+          (fixture) => fixture.entityId,
+        ).sort(),
+      );
+
+      for (const item of ownerPage.items) {
+        expect(item.archived).toBe(
+          archivedResourceIds.has(
+            item.reference.resourceId,
+          ),
+        );
+      }
+
+      // Discovery and listing must not change the archived
+      // canonical records or any sharing grants.
+      for (
+        let index = 0;
+        index < ordered.length;
+        index += 1
+      ) {
+        expect(
+          (
+            await canonicalAfterArchive[index]
+              .reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalAfterArchive[index].canonical,
+        );
+
+        expect(
+          await readProductionGrowthGrant(
+            ordered[index],
+          ),
+        ).toStrictEqual(grantsBefore[index]);
+
+        if (!archivedIndexes.includes(index)) {
+          expect(
+            canonicalAfterArchive[index].canonical,
+          ).toStrictEqual(
+            canonicalBefore[index].canonical,
+          );
+
+          await expect(
+            ordered[index].retrieve(),
+          ).resolves.toMatchObject({
+            grantId: ordered[index].grant.id,
+          });
+        }
+      }
+
+      // Restore one archived resource without restoring
+      // any of the other archived resources.
+      const restoredFixture = ordered[3];
+
+      await mutateProductionGrowthLifecycle(
+        restoredFixture,
+        "restore",
+      );
+
+      const restoredCanonical =
+        await readProductionGrowthCanonical(
+          restoredFixture,
+        );
+
+      expect(
+        restoredCanonical.canonical.archivedAt,
+      ).toBeUndefined();
+
+      expect(
+        restoredCanonical.canonical.version,
+      ).toBe(
+        canonicalBefore[3].canonical.version + 2,
+      );
+
+      const expectedRestoredIds = [
+        ...expectedVisibleIds,
+        restoredFixture.grant.id,
+      ].sort();
+
+      const restoredItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        restoredItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedRestoredIds);
+
+      await expect(
+        restoredFixture.retrieve(),
+      ).resolves.toMatchObject({
+        grantId: restoredFixture.grant.id,
+      });
+
+      expect(
+        await readProductionGrowthGrant(
+          restoredFixture,
+        ),
+      ).toStrictEqual(restoredFixture.grant);
+
+      for (const index of [0, 1, 6]) {
+        await expect(
+          ordered[index].retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect(
+          (
+            await canonicalAfterArchive[index]
+              .reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalAfterArchive[index].canonical,
+        );
+      }
+
+      // Restore all remaining resources and confirm the
+      // original complete result set is recovered.
+      for (const index of [0, 1, 6]) {
+        await mutateProductionGrowthLifecycle(
+          ordered[index],
+          "restore",
+        );
+      }
+
+      const finalCanonical = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      const finalItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        finalItems.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds);
+
+      for (
+        let index = 0;
+        index < ordered.length;
+        index += 1
+      ) {
+        const canonical =
+          finalCanonical[index].canonical;
+
+        expect(canonical.archivedAt).toBeUndefined();
+
+        expect(canonical.version).toBe(
+          canonicalBefore[index].canonical.version +
+            (archivedIndexes.includes(index) ? 2 : 0),
+        );
+
+        expect(canonical.title).toBe(
+          canonicalBefore[index].canonical.title,
+        );
+
+        expect(canonical.description).toBe(
+          canonicalBefore[index].canonical.description,
+        );
+
+        expect(
+          await readProductionGrowthGrant(
+            ordered[index],
+          ),
+        ).toStrictEqual(grantsBefore[index]);
+
+        await expect(
+          ordered[index].retrieve(),
+        ).resolves.toMatchObject({
+          grantId: ordered[index].grant.id,
+        });
+
+        expect(
+          (
+            await finalCanonical[index].reference.get()
+          ).data(),
+        ).toStrictEqual(canonical);
+      }
+    }, 30_000);
+  }
+});
+
+describe("production Growth disconnected connection pagination", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`isolates disconnected ${resourceType} grants while preserving other connected owners`, async () => {
+      const disconnectedFixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          4,
+        );
+
+      const first = disconnectedFixtures[0];
+
+      const secondOwner = await createAccount();
+
+      const secondConnection =
+        await createSharingConnection(
+          secondOwner,
+          first.recipient,
+        );
+
+      const secondContext: ProductionGrowthFixtureContext = {
+        owner: secondOwner,
+        recipient: first.recipient,
+        connection: secondConnection,
+      };
+
+      const connectedFixtures = [];
+
+      for (let index = 0; index < 4; index += 1) {
+        connectedFixtures.push(
+          await createProductionGrowthFixture(
+            resourceType,
+            "shared",
+            secondContext,
+          ),
+        );
+      }
+
+      const allFixtures = [
+        ...disconnectedFixtures,
+        ...connectedFixtures,
+      ];
+
+      const canonicalBefore = await Promise.all(
+        allFixtures.map(readProductionGrowthCanonical),
+      );
+
+      const grantsBefore = await Promise.all(
+        allFixtures.map(readProductionGrowthGrant),
+      );
+
+      const originalGrantIds = allFixtures
+        .map((fixture) => fixture.grant.id)
+        .sort();
+
+      const disconnectedIds = new Set(
+        disconnectedFixtures.map(
+          (fixture) => fixture.grant.id,
+        ),
+      );
+
+      const expectedConnectedIds = connectedFixtures
+        .map((fixture) => fixture.grant.id)
+        .sort();
+
+      expect(new Set(originalGrantIds).size).toBe(8);
+
+      const initialItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        initialItems.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds);
+
+      // Both connections are independently discoverable.
+      const initialDisconnectedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(
+        initialDisconnectedItems.map(
+          (item) => item.grantId,
+        ),
+      ).toStrictEqual(
+        [...disconnectedIds].sort(),
+      );
+
+      const initialConnectedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: secondConnection.connectionId,
+        });
+
+      expect(
+        initialConnectedItems.map(
+          (item) => item.grantId,
+        ),
+      ).toStrictEqual(expectedConnectedIds);
+
+      // Capture a genuine pagination cursor belonging
+      // to the connection that will be disconnected.
+      const historicalPage =
+        await listProductionGrowthPage(first, {
+          limit: 1,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(historicalPage.items).toHaveLength(1);
+
+      const historicalCursor = historicalPage.nextCursor;
+
+      if (historicalCursor === null) {
+        throw new Error(
+          "Expected a historical connection cursor.",
+        );
+      }
+
+      expect(
+        disconnectedIds.has(historicalCursor),
+      ).toBe(true);
+
+      // Disconnect only the first owner.
+      await disconnectProductionGrowthConnection(
+        first,
+        first.owner.uid,
+      );
+
+      const survivingConnection =
+        await readTestConnection(
+          secondConnection.connectionId,
+        );
+
+      expect(survivingConnection.status).toBe(
+        "connected",
+      );
+
+      // Every page size must return only resources from
+      // the connection that remains authorized.
+      for (const limit of [1, 2, 3, 25]) {
+        const items =
+          await collectProductionGrowthPages(first, {
+            limit,
+          });
+
+        expect(
+          items.map((item) => item.grantId),
+        ).toStrictEqual(expectedConnectedIds);
+
+        for (const item of items) {
+          expect(
+            disconnectedIds.has(item.grantId),
+          ).toBe(false);
+
+          expect(item.connectionId).toBe(
+            secondConnection.connectionId,
+          );
+
+          expect(item.summary.reference).toMatchObject({
+            module: "growth",
+            resourceType,
+            ownerUserId: secondOwner.uid,
+          });
+        }
+      }
+
+      // Explicitly filtering the disconnected connection
+      // must never expose historical grants.
+      const disconnectedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: first.connection.connectionId,
+        });
+
+      expect(disconnectedItems).toStrictEqual([]);
+
+      const historicalItems =
+        await collectProductionGrowthPages(first, {
+          limit: 1,
+          connectionId: first.connection.connectionId,
+          afterId: historicalCursor,
+        });
+
+      expect(historicalItems).toStrictEqual([]);
+
+      // A historical cursor used without the connection
+      // filter remains only a position in grant-ID order.
+      const resumedItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          afterId: historicalCursor,
+        });
+
+      expect(
+        resumedItems.map((item) => item.grantId),
+      ).toStrictEqual(
+        expectedConnectedIds.filter(
+          (id) => id > historicalCursor,
+        ),
+      );
+
+      const survivingItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          connectionId: secondConnection.connectionId,
+        });
+
+      expect(
+        survivingItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedConnectedIds);
+
+      // Direct retrieval must enforce the same isolation.
+      for (const fixture of disconnectedFixtures) {
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+      }
+
+      for (const fixture of connectedFixtures) {
+        await expect(
+          fixture.retrieve(),
+        ).resolves.toMatchObject({
+          grantId: fixture.grant.id,
+          connectionId: secondConnection.connectionId,
+        });
+      }
+
+      // Both owners retain canonical discovery access.
+      for (const fixtures of [
+        disconnectedFixtures,
+        connectedFixtures,
+      ]) {
+        const ownerFixture = fixtures[0];
+
+        const ownerPage =
+          await ownerFixture.dependencies.resources.discoverOwnedResources(
+            "growth",
+            resourceType,
+            {
+              ownerUserId: ownerFixture.owner.uid,
+              limit: 100,
+            },
+          );
+
+        expect(
+          ownerPage.items.map(
+            (item) => item.reference.resourceId,
+          ),
+        ).toStrictEqual(
+          fixtures.map(
+            (fixture) => fixture.entityId,
+          ).sort(),
+        );
+
+        expect(ownerPage.nextCursor).toBeNull();
+
+        expect(
+          ownerPage.items.every(
+            (item) => item.archived === false,
+          ),
+        ).toBe(true);
+      }
+
+      // Replaying disconnection must not affect the
+      // recipient's other active connection.
+      await disconnectProductionGrowthConnection(
+        first,
+        first.recipient.uid,
+      );
+
+      const finalConnection =
+        await readTestConnection(
+          secondConnection.connectionId,
+        );
+
+      expect(finalConnection).toStrictEqual(
+        survivingConnection,
+      );
+
+      const finalItems =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        finalItems.map((item) => item.grantId),
+      ).toStrictEqual(expectedConnectedIds);
+
+      // Connection invalidation must not rewrite any
+      // historical grants or canonical Growth records.
+      for (
+        let index = 0;
+        index < allFixtures.length;
+        index += 1
+      ) {
+        expect(
+          await readProductionGrowthGrant(
+            allFixtures[index],
+          ),
+        ).toStrictEqual(grantsBefore[index]);
+
+        expect(
+          (
+            await canonicalBefore[index].reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalBefore[index].canonical,
+        );
+      }
+    }, 30_000);
+  }
+});
+
+describe("production Growth mixed pagination invalidation", () => {
+  for (const resourceType of productionGrowthResourceTypes) {
+    it(`preserves ${resourceType} cursor continuity across mixed resource and grant invalidation`, async () => {
+      const fixtures =
+        await createProductionGrowthPaginationFixtures(
+          resourceType,
+          8,
+        );
+
+      const ordered = [...fixtures].sort(
+        (left, right) =>
+          left.grant.id < right.grant.id
+            ? -1
+            : left.grant.id > right.grant.id
+              ? 1
+              : 0,
+      );
+
+      const first = ordered[0];
+
+      const originalGrantIds = ordered.map(
+        (fixture) => fixture.grant.id,
+      );
+
+      const canonicalBefore = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      const grantsBefore = await Promise.all(
+        ordered.map(readProductionGrowthGrant),
+      );
+
+      expect(new Set(originalGrantIds).size).toBe(8);
+
+      // Obtain genuine cursors before changing authorization.
+      const firstPage = await listProductionGrowthPage(
+        first,
+        { limit: 2 },
+      );
+
+      expect(
+        firstPage.items.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds.slice(0, 2));
+
+      expect(firstPage.nextCursor).toBe(
+        originalGrantIds[1],
+      );
+
+      const secondPage = await listProductionGrowthPage(
+        first,
+        {
+          limit: 2,
+          afterId: originalGrantIds[1],
+        },
+      );
+
+      expect(
+        secondPage.items.map((item) => item.grantId),
+      ).toStrictEqual(originalGrantIds.slice(2, 4));
+
+      expect(secondPage.nextCursor).toBe(
+        originalGrantIds[3],
+      );
+
+      // Invalidate resources and grants at different
+      // positions, including both issued cursor boundaries.
+      const revokedIndexes = [1, 5];
+      const archivedIndexes = [3, 5, 7];
+
+      const revokedGrants = new Map<
+        string,
+        Awaited<ReturnType<typeof revokeProductionGrowthGrant>>
+      >();
+
+      for (const index of revokedIndexes) {
+        const fixture = ordered[index];
+
+        const revoked =
+          await revokeProductionGrowthGrant(fixture);
+
+        expect(revoked).toMatchObject({
+          id: fixture.grant.id,
+          status: "revoked",
+          revision: fixture.grant.revision + 1,
+        });
+
+        revokedGrants.set(
+          fixture.grant.id,
+          revoked,
+        );
+      }
+
+      for (const index of archivedIndexes) {
+        await mutateProductionGrowthLifecycle(
+          ordered[index],
+          "archive",
+        );
+      }
+
+      const invalidatedIndexes = new Set([
+        ...revokedIndexes,
+        ...archivedIndexes,
+      ]);
+
+      const expectedVisibleIds =
+        originalGrantIds.filter(
+          (_, index) => !invalidatedIndexes.has(index),
+        );
+
+      expect(expectedVisibleIds).toHaveLength(4);
+
+      const canonicalAfterInvalidation =
+        await Promise.all(
+          ordered.map(readProductionGrowthCanonical),
+        );
+
+      // Direct retrieval must enforce the combined state.
+      for (
+        let index = 0;
+        index < ordered.length;
+        index += 1
+      ) {
+        const fixture = ordered[index];
+
+        if (invalidatedIndexes.has(index)) {
+          await expect(
+            fixture.retrieve(),
+          ).rejects.toMatchObject({
+            code: "NOT_FOUND",
+          });
+        } else {
+          await expect(
+            fixture.retrieve(),
+          ).resolves.toMatchObject({
+            grantId: fixture.grant.id,
+          });
+        }
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(
+          revokedGrants.get(fixture.grant.id) ??
+            grantsBefore[index],
+        );
+      }
+
+      // Fresh pagination must return exactly the currently
+      // authorized result set.
+      for (const limit of [1, 2, 3, 25]) {
+        const items =
+          await collectProductionGrowthPages(first, {
+            limit,
+          });
+
+        expect(
+          items.map((item) => item.grantId),
+        ).toStrictEqual(expectedVisibleIds);
+      }
+
+      // Previously issued cursors must remain positional.
+      // They must never restore historical authorization.
+      for (const cursor of [
+        originalGrantIds[1],
+        originalGrantIds[3],
+      ]) {
+        const resumedItems =
+          await collectProductionGrowthPages(first, {
+            limit: 2,
+            afterId: cursor,
+          });
+
+        expect(
+          resumedItems.map((item) => item.grantId),
+        ).toStrictEqual(
+          expectedVisibleIds.filter(
+            (id) => id > cursor,
+          ),
+        );
+
+        const filteredItems =
+          await collectProductionGrowthPages(first, {
+            limit: 2,
+            afterId: cursor,
+            connectionId:
+              first.connection.connectionId,
+          });
+
+        expect(
+          filteredItems.map((item) => item.grantId),
+        ).toStrictEqual(
+          expectedVisibleIds.filter(
+            (id) => id > cursor,
+          ),
+        );
+      }
+
+      // Pagination must not modify invalidated records.
+      for (
+        let index = 0;
+        index < ordered.length;
+        index += 1
+      ) {
+        expect(
+          (
+            await canonicalAfterInvalidation[index]
+              .reference.get()
+          ).data(),
+        ).toStrictEqual(
+          canonicalAfterInvalidation[index].canonical,
+        );
+
+        expect(
+          await readProductionGrowthGrant(
+            ordered[index],
+          ),
+        ).toStrictEqual(
+          revokedGrants.get(
+            ordered[index].grant.id,
+          ) ?? grantsBefore[index],
+        );
+      }
+
+      // Restore a resource that has also been revoked.
+      // Resource restoration must not override revocation.
+      const doublyInvalidated = ordered[5];
+
+      await mutateProductionGrowthLifecycle(
+        doublyInvalidated,
+        "restore",
+      );
+
+      const restoredCanonical =
+        await readProductionGrowthCanonical(
+          doublyInvalidated,
+        );
+
+      expect(
+        restoredCanonical.canonical.archivedAt,
+      ).toBeUndefined();
+
+      expect(
+        restoredCanonical.canonical.version,
+      ).toBe(
+        canonicalBefore[5].canonical.version + 2,
+      );
+
+      await expect(
+        doublyInvalidated.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      const afterPartialRestore =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        afterPartialRestore.map(
+          (item) => item.grantId,
+        ),
+      ).toStrictEqual(expectedVisibleIds);
+
+      expect(
+        await readProductionGrowthGrant(
+          doublyInvalidated,
+        ),
+      ).toStrictEqual(
+        revokedGrants.get(
+          doublyInvalidated.grant.id,
+        ),
+      );
+
+      // Restore an archived resource whose grant
+      // has remained active.
+      const archivedCursorFixture = ordered[3];
+
+      await mutateProductionGrowthLifecycle(
+        archivedCursorFixture,
+        "restore",
+      );
+
+      const expectedRestoredIds = [
+        ...expectedVisibleIds,
+        archivedCursorFixture.grant.id,
+      ].sort();
+
+      const afterRestore =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+        });
+
+      expect(
+        afterRestore.map((item) => item.grantId),
+      ).toStrictEqual(expectedRestoredIds);
+
+      // Restoring the resource at a cursor boundary
+      // must not cause it to be returned after itself.
+      const afterRestoredCursor =
+        await collectProductionGrowthPages(first, {
+          limit: 2,
+          afterId: originalGrantIds[3],
+        });
+
+      expect(
+        afterRestoredCursor.map(
+          (item) => item.grantId,
+        ),
+      ).toStrictEqual(
+        expectedRestoredIds.filter(
+          (id) => id > originalGrantIds[3],
+        ),
+      );
+
+      // Explicit resharing is required to restore access
+      // to the previously revoked and archived resource.
+      const revoked = revokedGrants.get(
+        doublyInvalidated.grant.id,
+      );
+
+      if (!revoked) {
+        throw new Error(
+          "Expected a persisted revoked grant.",
+        );
+      }
+
+      const { reshareOwnedGrant } = await import(
+        "../sharing/sharingGrantMutations"
+      );
+
+      const reshared = await reshareOwnedGrant(
+        doublyInvalidated.owner.uid,
+        {
+          grantId: revoked.id,
+          expectedRevision: revoked.revision,
+          mode: "shared",
+          capabilities: [],
+        },
+        doublyInvalidated.dependencies.resources,
+      );
+
+      expect(reshared).toMatchObject({
+        id: revoked.id,
+        status: "active",
+        revision: revoked.revision + 1,
+        resource: doublyInvalidated.resource,
+      });
+
+      const expectedFinalIds = [
+        ...expectedRestoredIds,
+        reshared.id,
+      ].sort();
+
+      const finalCanonical = await Promise.all(
+        ordered.map(readProductionGrowthCanonical),
+      );
+
+      for (const limit of [1, 2, 3, 25]) {
+        const items =
+          await collectProductionGrowthPages(first, {
+            limit,
+          });
+
+        expect(
+          items.map((item) => item.grantId),
+        ).toStrictEqual(expectedFinalIds);
+      }
+
+      // Unrelated invalidations must remain effective.
+      for (const index of [1, 7]) {
+        await expect(
+          ordered[index].retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+      }
+
+      // Owner discovery retains all canonical resources.
+      const ownerPage =
+        await first.dependencies.resources.discoverOwnedResources(
+          "growth",
+          resourceType,
+          {
+            ownerUserId: first.owner.uid,
+            limit: 100,
+          },
+        );
+
+      expect(ownerPage.items).toHaveLength(8);
+      expect(ownerPage.nextCursor).toBeNull();
+
+      expect(
+        ownerPage.items.map(
+          (item) => item.reference.resourceId,
+        ),
+      ).toStrictEqual(
+        ordered.map(
+          (fixture) => fixture.entityId,
+        ).sort(),
+      );
+
+      expect(
+        ownerPage.items
+          .filter((item) => item.archived)
+          .map((item) => item.reference.resourceId),
+      ).toStrictEqual([ordered[7].entityId]);
+
+      // Verify final canonical and persisted grant integrity.
+      for (
+        let index = 0;
+        index < ordered.length;
+        index += 1
+      ) {
+        const fixture = ordered[index];
+        const canonical = finalCanonical[index].canonical;
+
+        const expectedVersionIncrease =
+          index === 3 || index === 5
+            ? 2
+            : index === 7
+              ? 1
+              : 0;
+
+        expect(canonical.version).toBe(
+          canonicalBefore[index].canonical.version +
+            expectedVersionIncrease,
+        );
+
+        expect(canonical.title).toBe(
+          canonicalBefore[index].canonical.title,
+        );
+
+        expect(canonical.description).toBe(
+          canonicalBefore[index].canonical.description,
+        );
+
+        expect(
+          (
+            await finalCanonical[index].reference.get()
+          ).data(),
+        ).toStrictEqual(canonical);
+
+        const expectedGrant =
+          index === 5
+            ? reshared
+            : revokedGrants.get(fixture.grant.id) ??
+              grantsBefore[index];
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(expectedGrant);
+
+        if (expectedFinalIds.includes(fixture.grant.id)) {
+          await expect(
+            fixture.retrieve(),
+          ).resolves.toMatchObject({
+            grantId: fixture.grant.id,
+          });
+        }
+      }
     }, 30_000);
   }
 });
