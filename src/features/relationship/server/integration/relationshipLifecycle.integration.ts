@@ -705,3 +705,1044 @@ describe("mutual connection lifecycle", () => {
     );
   });
 });
+
+import {
+  createOwnedSharingGrant,
+  updateOwnedSharingGrant,
+  revokeOwnedSharingGrant,
+  reshareOwnedGrant,
+} from "../sharing/sharingGrantMutations";
+
+import {
+  createBulkSharingGrants,
+} from "../sharing/bulkSharingMutations";
+
+import {
+  getOwnedSharingGrant,
+  listOwnedSharingGrants,
+} from "../sharing/sharingGrantQueries";
+
+import {
+  createResourceAdapterRegistry,
+} from "../resources/adapterRegistry";
+
+import {
+  resolveResourcePermissions,
+} from "../../shared/sharing/permissionResolution";
+
+import {
+  parseStoredConnection,
+} from "../connections/connectionIntegrity";
+
+import type {
+  RelationshipResourceAdapter,
+} from "../resources/resourceAdapter";
+
+import type {
+  RelationshipResourceReference,
+  RelationshipResourceSummary,
+} from "@/types/relationship/resources";
+
+async function createSharingConnection(
+  owner: TestAccount,
+  recipient: TestAccount,
+) {
+  const submission =
+    await submitInvitation(owner, recipient);
+
+  const accepted =
+    await acceptReceivedInvitation(
+      recipient.uid,
+      {
+        invitationId: requireInvitationId(
+          submission.invitationId,
+        ),
+      },
+    );
+
+  const receipt =
+    await getOwnedEmailInvitationReceipt(
+      owner.uid,
+      {
+        receiptId: submission.receiptId,
+      },
+    );
+
+  if (!receipt.relationshipId) {
+    throw new Error(
+      "Expected linked owner relationship.",
+    );
+  }
+
+  return {
+    connectionId: accepted.connectionId,
+    relationshipId: receipt.relationshipId,
+  };
+}
+
+function sharingResource(
+  ownerUserId: string,
+  resourceId = randomUUID(),
+): RelationshipResourceReference {
+  return {
+    ownerUserId,
+    module: "goals",
+    resourceType: "goal",
+    resourceId,
+  };
+}
+
+
+function testResourceRef(
+  resource: RelationshipResourceReference,
+) {
+  return getFirebaseAdminFirestore()
+    .collection("users")
+    .doc(resource.ownerUserId)
+    .collection("relationshipTestResources")
+    .doc(resource.resourceId);
+}
+
+async function seedSharingResource(
+  resource: RelationshipResourceReference,
+  archived = false,
+): Promise<RelationshipResourceSummary> {
+  const summary: RelationshipResourceSummary = {
+    reference: resource,
+    title: "Integration test goal",
+    description: "Test resource description",
+    categoryId: "learning",
+    categoryLabel: "Learning",
+    archived,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await testResourceRef(resource).set(summary);
+
+  return summary;
+}
+
+function createSharingTestAdapters() {
+  const adapter: RelationshipResourceAdapter = {
+    definition: {
+      module: "goals",
+      resourceType: "goal",
+      singularLabel: "Goal",
+      pluralLabel: "Goals",
+
+      supportedModes: [
+        "associated",
+        "shared",
+        "collaborative",
+      ],
+
+      collaborativeCapabilities: [
+        {
+          id: "progress.add",
+          label: "Add progress",
+          description: "Record goal progress.",
+        },
+        {
+          id: "details.edit",
+          label: "Edit details",
+          description: "Update goal details.",
+        },
+      ],
+    },
+
+    async discoverOwnedResources() {
+      return {
+        items: [],
+        nextCursor: null,
+      };
+    },
+
+    async readOwnedSummary(
+      transaction,
+      resource,
+    ) {
+      const snapshot =
+        await transaction.get(
+          testResourceRef(resource),
+        );
+
+      return snapshot.exists
+        ? snapshot.data() as RelationshipResourceSummary
+        : null;
+    },
+
+    async readSharedContent(
+      transaction,
+      resource,
+    ) {
+      const snapshot =
+        await transaction.get(
+          testResourceRef(resource),
+        );
+
+      if (!snapshot.exists) {
+        return null;
+      }
+
+      return {
+        summary:
+          snapshot.data() as RelationshipResourceSummary,
+
+        content: {
+          progress: 25,
+        },
+      };
+    },
+  };
+
+  return createResourceAdapterRegistry([
+    adapter,
+  ]);
+}
+
+async function createSharingFixture() {
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection =
+    await createSharingConnection(
+      owner,
+      recipient,
+    );
+
+  const resource =
+    sharingResource(owner.uid);
+
+  await seedSharingResource(resource);
+
+  const adapters =
+    createSharingTestAdapters();
+
+  const selection = {
+    relationshipId:
+      connection.relationshipId,
+
+    resource,
+
+    mode: "shared" as const,
+
+    capabilities: [],
+  };
+
+  return {
+    owner,
+    recipient,
+    connection,
+    resource,
+    adapters,
+    selection,
+  };
+}
+
+async function readTestConnection(
+  connectionId: string,
+) {
+  const snapshot =
+    await relationshipConnectionAdminRef(
+      connectionId,
+    ).get();
+
+  return parseStoredConnection(
+    snapshot.data(),
+    connectionId,
+  );
+}
+
+describe("sharing authorization and private associations", () => {
+  it("supports private associations without a connection", async () => {
+    const owner = await createAccount();
+
+    const relationship =
+      await createRelationshipRecord(
+        owner.uid,
+        {
+          name: "Independent relationship",
+          category: "friendship",
+        },
+      );
+
+    const resource =
+      sharingResource(owner.uid);
+
+    await seedSharingResource(resource);
+
+    const adapters =
+      createSharingTestAdapters();
+
+    const selection = {
+      relationshipId: relationship.id,
+      resource,
+      capabilities: [],
+    };
+
+    const grant =
+      await createOwnedSharingGrant(
+        owner.uid,
+        {
+          ...selection,
+          mode: "associated",
+        },
+        adapters,
+      );
+
+    expect(grant.mode).toBe("associated");
+    expect(grant.connectionId).toBeNull();
+    expect(grant.recipientUserId).toBeNull();
+
+    await expect(
+      createOwnedSharingGrant(
+        owner.uid,
+        {
+          ...selection,
+          mode: "shared",
+        },
+        adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONNECTION_UNAVAILABLE",
+    });
+  });
+
+  it("creates explicit read-only sharing grants", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const grant =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    expect(grant.ownerUserId).toBe(
+      fixture.owner.uid,
+    );
+
+    expect(grant.recipientUserId).toBe(
+      fixture.recipient.uid,
+    );
+
+    expect(grant.connectionId).toBe(
+      fixture.connection.connectionId,
+    );
+
+    expect(grant.resource).toEqual(
+      fixture.resource,
+    );
+
+    expect(grant.capabilities).toEqual([]);
+    expect(grant.revision).toBe(1);
+
+    const permissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant,
+
+        connection:
+          await readTestConnection(
+            fixture.connection.connectionId,
+          ),
+
+        registry: fixture.adapters.registry,
+      });
+
+    expect(permissions.canView).toBe(true);
+    expect(permissions.canCollaborate).toBe(false);
+    expect(permissions.canManageSharing).toBe(false);
+  });
+
+  it("rejects attempts to share another account's resource", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.recipient.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+  });
+
+  it("rejects missing and archived resources", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const missing =
+      sharingResource(fixture.owner.uid);
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          ...fixture.selection,
+          resource: missing,
+        },
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await seedSharingResource(
+      fixture.resource,
+      true,
+    );
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+  });
+
+  it("rejects unsupported collaborative capabilities", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          ...fixture.selection,
+          mode: "collaborative",
+          capabilities: ["resource.delete"],
+        },
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    const page =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+      );
+
+    expect(page.items).toHaveLength(0);
+  });
+});
+
+describe("transactional sharing grant lifecycle", () => {
+  it("prevents duplicate grants during concurrent creation", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const results = await Promise.all([
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+    ]);
+
+    expect(results[0]).toEqual(results[1]);
+
+    const page =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+      );
+
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0].revision).toBe(1);
+  });
+
+  it("enforces revision-protected permission changes", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const original =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    const request = {
+      grantId: original.id,
+      expectedRevision: original.revision,
+      mode: "collaborative",
+      capabilities: ["progress.add"],
+    };
+
+    const updated =
+      await updateOwnedSharingGrant(
+        fixture.owner.uid,
+        request,
+        fixture.adapters,
+      );
+
+    expect(updated.id).toBe(original.id);
+    expect(updated.revision).toBe(2);
+    expect(updated.mode).toBe("collaborative");
+
+    expect(updated.capabilities).toEqual([
+      "progress.add",
+    ]);
+
+    const permissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant: updated,
+
+        connection:
+          await readTestConnection(
+            fixture.connection.connectionId,
+          ),
+
+        registry: fixture.adapters.registry,
+      });
+
+    expect(permissions.canView).toBe(true);
+    expect(permissions.canCollaborate).toBe(true);
+
+    expect(permissions.capabilities).toEqual([
+      "progress.add",
+    ]);
+
+    expect(permissions.capabilities).not.toContain(
+      "details.edit",
+    );
+
+    await expect(
+      updateOwnedSharingGrant(
+        fixture.owner.uid,
+        request,
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    const unchanged =
+      await updateOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          ...request,
+          expectedRevision: updated.revision,
+        },
+        fixture.adapters,
+      );
+
+    expect(unchanged).toEqual(updated);
+  });
+
+  it("prevents recipients from managing owner grants", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const grant =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    await expect(
+      getOwnedSharingGrant(
+        fixture.recipient.uid,
+        { grantId: grant.id },
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expect(
+      updateOwnedSharingGrant(
+        fixture.recipient.uid,
+        {
+          grantId: grant.id,
+          expectedRevision: grant.revision,
+          mode: "collaborative",
+          capabilities: ["details.edit"],
+        },
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expect(
+      revokeOwnedSharingGrant(
+        fixture.recipient.uid,
+        {
+          grantId: grant.id,
+          expectedRevision: grant.revision,
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const page =
+      await listOwnedSharingGrants(
+        fixture.recipient.uid,
+      );
+
+    expect(page.items).toHaveLength(0);
+  });
+
+  it("requires explicit re-sharing after revocation", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const original =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    const revokeRequest = {
+      grantId: original.id,
+      expectedRevision: original.revision,
+    };
+
+    const revoked =
+      await revokeOwnedSharingGrant(
+        fixture.owner.uid,
+        revokeRequest,
+      );
+
+    expect(revoked.status).toBe("revoked");
+    expect(revoked.revision).toBe(2);
+
+    expect(
+      await revokeOwnedSharingGrant(
+        fixture.owner.uid,
+        revokeRequest,
+      ),
+    ).toEqual(revoked);
+
+    const permissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant: revoked,
+
+        connection:
+          await readTestConnection(
+            fixture.connection.connectionId,
+          ),
+
+        registry: fixture.adapters.registry,
+      });
+
+    expect(permissions.canView).toBe(false);
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expect(
+      updateOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          grantId: revoked.id,
+          expectedRevision: revoked.revision,
+          mode: "shared",
+        },
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    const restored =
+      await reshareOwnedGrant(
+        fixture.owner.uid,
+        {
+          grantId: revoked.id,
+          expectedRevision: revoked.revision,
+          mode: "shared",
+        },
+        fixture.adapters,
+      );
+
+    expect(restored.id).toBe(original.id);
+    expect(restored.status).toBe("active");
+    expect(restored.revision).toBe(3);
+    expect(restored.revokedAt).toBeNull();
+
+    expect(restored.createdAt).toBe(
+      original.createdAt,
+    );
+  });
+});
+
+describe("explicit bulk sharing transactions", () => {
+  it("persists only explicitly selected resources", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const second =
+      sharingResource(fixture.owner.uid);
+
+    const unselected =
+      sharingResource(fixture.owner.uid);
+
+    await seedSharingResource(second);
+    await seedSharingResource(unselected);
+
+    const request = {
+      selections: [
+        fixture.selection,
+        {
+          ...fixture.selection,
+          resource: second,
+        },
+      ],
+    };
+
+    const result =
+      await createBulkSharingGrants(
+        fixture.owner.uid,
+        request,
+        fixture.adapters,
+      );
+
+    expect(result.createdCount).toBe(2);
+    expect(result.unchangedCount).toBe(0);
+
+    const replay =
+      await createBulkSharingGrants(
+        fixture.owner.uid,
+        request,
+        fixture.adapters,
+      );
+
+    expect(replay.createdCount).toBe(0);
+    expect(replay.unchangedCount).toBe(2);
+
+    const future =
+      sharingResource(fixture.owner.uid);
+
+    await seedSharingResource(future);
+
+    const page =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+      );
+
+    expect(page.items).toHaveLength(2);
+
+    const sharedIds =
+      page.items.map(
+        (grant) => grant.resource.resourceId,
+      );
+
+    expect(sharedIds).not.toContain(
+      unselected.resourceId,
+    );
+
+    expect(sharedIds).not.toContain(
+      future.resourceId,
+    );
+  });
+
+  it("rolls back an entire batch when one resource is invalid", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const missing =
+      sharingResource(fixture.owner.uid);
+
+    await expect(
+      createBulkSharingGrants(
+        fixture.owner.uid,
+        {
+          selections: [
+            fixture.selection,
+            {
+              ...fixture.selection,
+              resource: missing,
+            },
+          ],
+        },
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const page =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+      );
+
+    expect(page.items).toHaveLength(0);
+  });
+
+  it("supports owner-scoped filtering and pagination", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const resources = [
+      fixture.resource,
+      sharingResource(fixture.owner.uid),
+      sharingResource(fixture.owner.uid),
+    ];
+
+    for (const resource of resources.slice(1)) {
+      await seedSharingResource(resource);
+    }
+
+    const result =
+      await createBulkSharingGrants(
+        fixture.owner.uid,
+        {
+          selections: resources.map(
+            (resource) => ({
+              ...fixture.selection,
+              resource,
+            }),
+          ),
+        },
+        fixture.adapters,
+      );
+
+    const first =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+        {
+          relationshipId:
+            fixture.connection.relationshipId,
+
+          status: "active",
+          limit: 2,
+        },
+      );
+
+    expect(first.items).toHaveLength(2);
+    expect(first.nextCursor).not.toBeNull();
+
+    const second =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+        {
+          relationshipId:
+            fixture.connection.relationshipId,
+
+          status: "active",
+          limit: 2,
+          afterId: first.nextCursor!,
+        },
+      );
+
+    expect(second.items).toHaveLength(1);
+    expect(second.nextCursor).toBeNull();
+
+    expect(
+      new Set(
+        [...first.items, ...second.items]
+          .map((grant) => grant.id),
+      ).size,
+    ).toBe(3);
+
+    const target = result.grants[0];
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: target.id,
+        expectedRevision: target.revision,
+      },
+    );
+
+    const revoked =
+      await listOwnedSharingGrants(
+        fixture.owner.uid,
+        {
+          status: "revoked",
+        },
+      );
+
+    expect(revoked.items).toHaveLength(1);
+    expect(revoked.items[0].id).toBe(target.id);
+  });
+});
+
+describe("sharing isolation across connection lifecycles", () => {
+  it("invalidates old grants without restoring them on reconnection", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const original =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    const association =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          ...fixture.selection,
+          mode: "associated",
+        },
+        fixture.adapters,
+      );
+
+    await disconnectOwnedConnection(
+      fixture.recipient.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    const disconnected =
+      await readTestConnection(
+        fixture.connection.connectionId,
+      );
+
+    const oldPermissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant: original,
+        connection: disconnected,
+        registry: fixture.adapters.registry,
+      });
+
+    expect(oldPermissions.canView).toBe(false);
+
+    expect(
+      await getOwnedSharingGrant(
+        fixture.owner.uid,
+        { grantId: association.id },
+      ),
+    ).toEqual(association);
+
+    await expect(
+      createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONNECTION_UNAVAILABLE",
+    });
+
+    const reconnected =
+      await createSharingConnection(
+        fixture.owner,
+        fixture.recipient,
+      );
+
+    expect(reconnected.connectionId).not.toBe(
+      fixture.connection.connectionId,
+    );
+
+    const replacement =
+      await readTestConnection(
+        reconnected.connectionId,
+      );
+
+    const inheritedPermissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant: original,
+        connection: replacement,
+        registry: fixture.adapters.registry,
+      });
+
+    expect(
+      inheritedPermissions.canView,
+    ).toBe(false);
+
+    const newGrant =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          ...fixture.selection,
+
+          relationshipId:
+            reconnected.relationshipId,
+        },
+        fixture.adapters,
+      );
+
+    expect(newGrant.id).not.toBe(original.id);
+
+    expect(newGrant.connectionId).toBe(
+      reconnected.connectionId,
+    );
+
+    const newPermissions =
+      resolveResourcePermissions({
+        actorUserId: fixture.recipient.uid,
+        resource: fixture.resource,
+        grant: newGrant,
+        connection: replacement,
+        registry: fixture.adapters.registry,
+      });
+
+    expect(newPermissions.canView).toBe(true);
+  });
+
+  it("allows owners to revoke grants after disconnection", async () => {
+    const fixture =
+      await createSharingFixture();
+
+    const grant =
+      await createOwnedSharingGrant(
+        fixture.owner.uid,
+        fixture.selection,
+        fixture.adapters,
+      );
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    await getFirebaseAdminAuth().updateUser(
+      fixture.owner.uid,
+      {
+        emailVerified: false,
+      },
+    );
+
+    const revoked =
+      await revokeOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          grantId: grant.id,
+          expectedRevision: grant.revision,
+        },
+      );
+
+    expect(revoked.status).toBe("revoked");
+  });
+});
