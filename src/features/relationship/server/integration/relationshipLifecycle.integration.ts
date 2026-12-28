@@ -11381,3 +11381,209 @@ describe("production Growth projection integrity", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth populated child privacy
+========================================================= */
+
+describe("production Growth populated child privacy", () => {
+  it("protects private Learning unit writing", async () => {
+    const fixture =
+      await createProductionGrowthFixture("learning-item");
+
+    const { executeGrowthLearningMutation } = await import(
+      "@/features/growth/server/learning/executeMutation"
+    );
+
+    const { growthAdminDocument } = await import(
+      "@/lib/firebase/growthAdminReferences"
+    );
+
+    const sentinel = `private-learning-${randomUUID()}`;
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const created = await executeGrowthLearningMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "learning.createUnit",
+          payload: {
+            learningItemId: fixture.entityId,
+            title: "Public learning unit",
+            order: 0,
+          },
+        },
+      },
+      mutationDependencies,
+    );
+
+    await executeGrowthLearningMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType: "learning.updateUnit",
+          payload: {
+            entityId: created.entityId,
+            expectedVersion: created.version,
+            changes: {
+              notes: sentinel,
+            },
+          },
+        },
+      },
+      mutationDependencies,
+    );
+
+    const reference = growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      COLLECTIONS.GROWTH_LEARNING_UNITS,
+      created.entityId,
+    );
+
+    const canonical = (await reference.get()).data();
+
+    expect(canonical).toBeDefined();
+    expect(canonical?.notes).toBe(sentinel);
+
+    const result = await fixture.retrieve();
+
+    expect(result.content).toMatchObject({
+      units: {
+        items: [
+          {
+            id: created.entityId,
+            title: "Public learning unit",
+          },
+        ],
+      },
+    });
+
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+
+    expect(
+      (await reference.get()).data(),
+    ).toStrictEqual(canonical);
+  }, 30_000);
+
+  it("projects canonically created Learning units in order", async () => {
+    const fixture =
+      await createProductionGrowthFixture("learning-item");
+
+    const { executeGrowthLearningMutation } = await import(
+      "@/features/growth/server/learning/executeMutation"
+    );
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const createUnit = (title: string, order: number) =>
+      executeGrowthLearningMutation(
+        {
+          userId: fixture.owner.uid,
+          request: {
+            operationId: randomUUID(),
+            operationType: "learning.createUnit",
+            payload: {
+              learningItemId: fixture.entityId,
+              title,
+              order,
+            },
+          },
+        },
+        mutationDependencies,
+      );
+
+    const last = await createUnit("Third unit", 30);
+    const first = await createUnit("First unit", 10);
+    const middle = await createUnit("Second unit", 20);
+
+    const result = await fixture.retrieve();
+
+    expect(result.content).toMatchObject({
+      units: {
+        items: [
+          {
+            id: first.entityId,
+            title: "First unit",
+          },
+          {
+            id: middle.entityId,
+            title: "Second unit",
+          },
+          {
+            id: last.entityId,
+            title: "Third unit",
+          },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+  }, 30_000);
+
+  it("projects canonically created Development Path steps", async () => {
+    const fixture =
+      await createProductionGrowthFixture("path");
+
+    const { executeGrowthPathMutation } = await import(
+      "@/features/growth/server/paths/executeMutation"
+    );
+
+    const mutationDependencies = {
+      database: fixture.database,
+      createTimestamp: () => new Date().toISOString(),
+    };
+
+    const createStep = async (title: string) => {
+      const { canonical } =
+        await readProductionGrowthCanonical(fixture);
+
+      return executeGrowthPathMutation(
+        {
+          userId: fixture.owner.uid,
+          request: {
+            operationId: randomUUID(),
+            operationType: "path.createStep",
+            payload: {
+              pathId: fixture.entityId,
+              expectedPathVersion: canonical.version,
+              title,
+            },
+          },
+        },
+        mutationDependencies,
+      );
+    };
+
+    const first = await createStep("First development step");
+    const second = await createStep("Second development step");
+
+    const result = await fixture.retrieve();
+
+    expect(result.content).toMatchObject({
+      steps: {
+        items: [
+          {
+            id: first.entityId,
+            title: "First development step",
+          },
+          {
+            id: second.entityId,
+            title: "Second development step",
+          },
+        ],
+        hasMore: false,
+        limit: 100,
+      },
+    });
+  }, 30_000);
+});
