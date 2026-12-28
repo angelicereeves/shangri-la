@@ -1,6 +1,14 @@
 import "server-only";
 
 import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
+
+import {
+  buildInvitationAcceptedNotificationEvent,
+} from "@/features/notifications/server/relationshipNotificationEvents";
+
+import {
   relationshipRecordAdminRef,
 } from "@/lib/firebase/relationshipAdminReferences";
 
@@ -10,10 +18,6 @@ import {
 
 
 import { randomUUID } from "node:crypto";
-
-import {
-  getFirebaseAdminFirestore,
-} from "@/lib/firebase/admin";
 
 import {
   relationshipInvitationAdminRef,
@@ -87,9 +91,6 @@ export async function acceptReceivedInvitation(
 
   await resolveRelationshipAccount(actorUserId);
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const invitationReference =
     relationshipInvitationAdminRef(
       request.invitationId,
@@ -125,8 +126,8 @@ export async function acceptReceivedInvitation(
 
   const newConnectionId = randomUUID();
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(
           invitationReference,
@@ -453,6 +454,15 @@ export async function acceptReceivedInvitation(
           senderLink.record.id,
       };
 
+      const notification =
+          buildInvitationAcceptedNotificationEvent(
+            parseStoredInvitation(
+            finalInvitation,
+            current.id,
+          ),
+          connection,
+        );
+
       /*
        * All transaction reads are complete.
        * Begin atomic persistence.
@@ -501,6 +511,8 @@ export async function acceptReceivedInvitation(
           updatedAt: now,
         }),
       );
+
+      queueNotification(notification);
 
       return {
         connectionId: connection.id,

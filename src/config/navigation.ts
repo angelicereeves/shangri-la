@@ -204,6 +204,13 @@ export const mobileNavigationIcons = {
 
 export const additionalPageInformation: PageInformation[] = [
   {
+    title: "Notifications",
+    description: "Stay informed and connected.",
+    icon: Bell,
+    href: ROUTES.NOTIFICATIONS,
+  },
+
+  {
     title: "Wellness",
     description:
       "Make time for your physical and mental wellbeing.",

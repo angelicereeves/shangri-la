@@ -1,10 +1,14 @@
 import "server-only";
 
-import { z } from "zod";
+import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
 
 import {
-  getFirebaseAdminFirestore,
-} from "@/lib/firebase/admin";
+  buildConnectionDisconnectedNotificationEvent,
+} from "@/features/notifications/server/relationshipNotificationEvents";
+
+import { z } from "zod";
 
 import {
   relationshipConnectionAdminRef,
@@ -63,16 +67,13 @@ export async function disconnectOwnedConnection(
 
   await assertRelationshipRevocationAccount(actorUserId);
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const reference =
     relationshipConnectionAdminRef(
       request.connectionId,
     );
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(reference);
 
@@ -167,6 +168,11 @@ export async function disconnectOwnedConnection(
         );
       }
 
+      const notification =
+          buildConnectionDisconnectedNotificationEvent(
+            candidate,
+        );
+
       transaction.set(reference, candidate);
 
       transaction.set(
@@ -177,6 +183,8 @@ export async function disconnectOwnedConnection(
           updatedAt: now,
         }),
       );
+
+      queueNotification(notification);
 
       return {
         connectionId: candidate.id,

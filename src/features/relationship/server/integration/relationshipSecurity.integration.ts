@@ -8,6 +8,7 @@ import {
 import {
   initializeTestEnvironment,
   assertFails,
+  assertSucceeds,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 
@@ -18,6 +19,7 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
 
@@ -178,4 +180,221 @@ describe("relationship direct Firestore protection", () => {
       }
     });
   }
+});
+
+
+describe("notification preference security", () => {
+  const ownerId = "notification-preference-owner";
+
+  const preferencePath =
+    `users/${ownerId}/preferences/general`;
+
+  const legacyNotifications = {
+    enabled: true,
+    scheduleReminders: true,
+    habitReminders: true,
+    hydrationReminders: true,
+    journalReminders: true,
+    weeklyReviewReminders: true,
+  };
+
+  const preferences = {
+    appearance: {
+      theme: "emerald",
+      mode: "light",
+      reducedMotion: false,
+    },
+
+    regional: {
+      timezone: "UTC",
+      locale: "en-US",
+      timeFormat: "24-hour",
+      measurementSystem: "metric",
+      weekStartsOn: "monday",
+    },
+
+    wellness: {
+      hydrationGoalMl: 2000,
+      sleepGoalMinutes: 480,
+    },
+
+    dashboard: {
+      showSchedule: true,
+      showHydration: true,
+      showMoodCheckIn: true,
+      showPriorities: true,
+      showHabits: true,
+      showGoals: true,
+      showDailyReflection: true,
+    },
+
+    notifications: legacyNotifications,
+
+    privacy: {
+      allowConnectionRequests: true,
+    },
+
+    features: Object.fromEntries(
+      [
+        "schedule",
+        "physical-wellness",
+        "mental-wellness",
+        "growth",
+        "habits",
+        "goals",
+        "journal",
+        "insights",
+        "relationship",
+        "hydration",
+        "sleep",
+        "reading",
+        "hobbies",
+        "job-search",
+        "projects",
+        "learning",
+      ].map((feature) => [feature, true]),
+    ),
+  };
+
+  async function seedLegacyPreferences() {
+    await environment.withSecurityRulesDisabled(
+      async (context) => {
+        const database = context.firestore();
+
+        await setDoc(
+          doc(database, preferencePath),
+          {
+            ...preferences,
+            updatedAt: serverTimestamp(),
+          },
+        );
+      },
+    );
+  }
+
+  function ownerReference() {
+    return doc(
+      environment
+        .authenticatedContext(ownerId, {
+          email_verified: true,
+        })
+        .firestore(),
+      preferencePath,
+    );
+  }
+
+  it("allows legacy accounts to update notification preferences", async () => {
+    await seedLegacyPreferences();
+
+    const reference = ownerReference();
+
+    await assertSucceeds(
+      updateDoc(reference, {
+        "notifications.relationshipNotifications": false,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    await assertSucceeds(
+      updateDoc(reference, {
+        "notifications.sharingNotifications": true,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+
+    const snapshot = await getDoc(reference);
+
+    if (
+      snapshot.data()?.notifications
+        .relationshipNotifications !== false ||
+      snapshot.data()?.notifications
+        .sharingNotifications !== true
+    ) {
+      throw new Error(
+        "Notification preferences were not preserved.",
+      );
+    }
+  });
+
+  it("allows both new notification preferences to be disabled", async () => {
+    await seedLegacyPreferences();
+
+    await assertSucceeds(
+      updateDoc(ownerReference(), {
+        "notifications.relationshipNotifications": false,
+        "notifications.sharingNotifications": false,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  for (const field of [
+    "relationshipNotifications",
+    "sharingNotifications",
+  ]) {
+    it(`rejects invalid values for ${field}`, async () => {
+      await seedLegacyPreferences();
+
+      for (const invalidValue of ["true", 1, null]) {
+        await assertFails(
+          updateDoc(ownerReference(), {
+            [`notifications.${field}`]: invalidValue,
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+    });
+
+    it(`prevents other accounts from changing ${field}`, async () => {
+      await seedLegacyPreferences();
+
+      const reference = doc(
+        environment
+          .authenticatedContext("notification-outsider")
+          .firestore(),
+        preferencePath,
+      );
+
+      await assertFails(
+        updateDoc(reference, {
+          [`notifications.${field}`]: false,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+  }
+
+  it("rejects unsupported mandatory notification preferences", async () => {
+    await seedLegacyPreferences();
+
+    for (const field of [
+      "mandatoryNotifications",
+      "collaborativeChangeNotifications",
+    ]) {
+      await assertFails(
+        updateDoc(ownerReference(), {
+          [`notifications.${field}`]: false,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+  });
+
+  it("prevents unauthenticated notification preference updates", async () => {
+    await seedLegacyPreferences();
+
+    const reference = doc(
+      environment
+        .unauthenticatedContext()
+        .firestore(),
+      preferencePath,
+    );
+
+    await assertFails(
+      updateDoc(reference, {
+        "notifications.relationshipNotifications": false,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
 });

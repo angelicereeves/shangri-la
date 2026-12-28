@@ -61,6 +61,8 @@ export function createDefaultPreferences():
       hydrationReminders: false,
       journalReminders: false,
       weeklyReviewReminders: false,
+      relationshipNotifications: true,
+      sharingNotifications: true,
     },
 
     privacy: {

@@ -1,5 +1,13 @@
 import "server-only";
 
+import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
+
+import {
+  buildInvitationReceivedNotificationEvent,
+} from "@/features/notifications/server/relationshipNotificationEvents";
+
 import { randomUUID } from "node:crypto";
 
 import {
@@ -116,9 +124,6 @@ export async function redeemOwnedConnectionCode(
 
   await resolveRelationshipAccount(actorUserId);
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const digest =
     digestConnectionCode(request.code);
 
@@ -151,8 +156,8 @@ export async function redeemOwnedConnectionCode(
 
   const invitationId = randomUUID();
 
-  await database.runTransaction(
-    async (transaction) => {
+  await runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(reference);
 
@@ -231,6 +236,11 @@ export async function redeemOwnedConnectionCode(
           now,
         });
 
+      const notification =
+          buildInvitationReceivedNotificationEvent(
+            invitation,
+        );
+
       writePreparedInvitation(
         transaction,
         invitation,
@@ -238,6 +248,8 @@ export async function redeemOwnedConnectionCode(
       );
 
       transaction.set(reference, redeemed);
+
+      queueNotification(notification);
     },
   );
 

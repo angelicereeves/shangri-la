@@ -1,4 +1,5 @@
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn(),
   runTransaction: vi.fn(),
   resolveAccount: vi.fn(),
+  deliverNotification: vi.fn(),
 }));
 
 vi.mock("@/lib/firebase/admin", () => ({
@@ -106,13 +108,30 @@ beforeEach(() => {
     disabled: false,
   });
 
+  mocks.deliverNotification.mockResolvedValue({
+    delivered: false,
+    reason: "notificationsDisabled",
+  });
+
   mocks.runTransaction.mockImplementation(
-    async (callback) =>
-      callback({
+    async (callback) => {
+      const result = await callback({
         get: mocks.get,
         set: mocks.set,
-      }),
+      });
+
+      // Delivery must never occur inside the
+      // primary disconnection transaction.
+      expect(mocks.deliverNotification)
+        .not.toHaveBeenCalled();
+
+      return result;
+    },
   );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("transactional disconnection", () => {
@@ -126,6 +145,16 @@ describe("transactional disconnection", () => {
         );
 
       expect(result.disconnected).toBe(true);
+
+      expect(mocks.deliverNotification)
+        .toHaveBeenCalledExactlyOnceWith({
+          type: "relationship.connection.disconnected",
+          recipientUserId:
+            actor === "user-a" ? "user-b" : "user-a",
+          actorUserId: actor,
+          connectionId: "connection-a",
+          createdAt: result.disconnectedAt,
+        });
 
       expect(mocks.set)
         .toHaveBeenCalledWith(
@@ -146,6 +175,66 @@ describe("transactional disconnection", () => {
     },
   );
 
+  it("preserves successful disconnection when optional notification delivery fails", async () => {
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => {});
+
+    mocks.deliverNotification.mockRejectedValue(
+      new Error("Notification delivery unavailable"),
+    );
+
+    const result = await disconnectOwnedConnection(
+      "user-a",
+      { connectionId: "connection-a" },
+    );
+
+    expect(result.disconnected).toBe(true);
+
+    expect(mocks.set).toHaveBeenCalledWith(
+      "connection:connection-a",
+      expect.objectContaining({
+        status: "disconnected",
+        disconnectedByUserId: "user-a",
+      }),
+    );
+
+    expect(mocks.set).toHaveBeenCalledWith(
+      `pair:${pairId}`,
+      expect.objectContaining({
+        activeConnectionId: null,
+      }),
+    );
+
+    expect(mocks.deliverNotification)
+      .toHaveBeenCalledOnce();
+
+    expect(warning).toHaveBeenCalledOnce();
+  });
+
+  it("does not deliver notifications when the disconnection transaction fails to commit", async () => {
+    mocks.runTransaction.mockImplementation(
+      async (callback) => {
+        await callback({
+          get: mocks.get,
+          set: mocks.set,
+        });
+
+        throw new Error("Transaction commit failed");
+      },
+    );
+
+    await expect(
+      disconnectOwnedConnection(
+        "user-a",
+        { connectionId: "connection-a" },
+      ),
+    ).rejects.toThrow("Transaction commit failed");
+
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
+  });
+
   it("rejects unrelated accounts", async () => {
     await expect(
       disconnectOwnedConnection(
@@ -155,6 +244,8 @@ describe("transactional disconnection", () => {
     ).rejects.toThrow("PERMISSION_DENIED");
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 
   it("rejects missing connections", async () => {
@@ -168,6 +259,8 @@ describe("transactional disconnection", () => {
     ).rejects.toThrow("NOT_FOUND");
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 
   it("rejects inconsistent pair indexes", async () => {
@@ -189,6 +282,8 @@ describe("transactional disconnection", () => {
     ).rejects.toThrow("INTEGRITY_ERROR");
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 
   it("preserves the original disconnection", async () => {
@@ -210,6 +305,8 @@ describe("transactional disconnection", () => {
     expect(result.disconnectedAt).toBe(NOW);
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 
   it("does not disconnect a newer connection during replay", async () => {
@@ -238,6 +335,8 @@ describe("transactional disconnection", () => {
     );
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 
   it("rejects injected actor identities", async () => {
@@ -252,5 +351,17 @@ describe("transactional disconnection", () => {
     ).rejects.toThrow();
 
     expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.deliverNotification)
+      .not.toHaveBeenCalled();
   });
 });
+
+
+vi.mock(
+  "@/features/notifications/server/notificationDelivery",
+  () => ({
+    deliverRelationshipNotification:
+      mocks.deliverNotification,
+    prepareNotificationDelivery: vi.fn(),
+  }),
+);

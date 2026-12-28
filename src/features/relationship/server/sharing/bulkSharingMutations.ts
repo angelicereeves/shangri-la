@@ -1,8 +1,12 @@
 import "server-only";
 
 import {
-  getFirebaseAdminFirestore,
-} from "@/lib/firebase/admin";
+  buildSharingGrantNotificationEvents,
+} from "@/features/notifications/server/sharingNotificationEvents";
+
+import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
 
 import {
   relationshipSharingGrantAdminRef,
@@ -57,11 +61,8 @@ export async function createBulkSharingGrants(
     actorUserId,
   );
 
-  const database =
-    getFirebaseAdminFirestore();
-
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const now = new Date().toISOString();
 
       const grants:
@@ -163,6 +164,16 @@ export async function createBulkSharingGrants(
         unchangedCount++;
       }
 
+      for (const pending of pendingWrites) {
+        buildSharingGrantNotificationEvents(
+          null,
+          pending.grant,
+        ).forEach(queueNotification);
+      }
+
+      /*
+       * All reads and validation are complete.
+       */
       for (const pending of pendingWrites) {
         transaction.create(
           pending.reference,

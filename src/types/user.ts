@@ -91,6 +91,8 @@ export interface NotificationPreferences {
   hydrationReminders: boolean;
   journalReminders: boolean;
   weeklyReviewReminders: boolean;
+  relationshipNotifications: boolean;
+  sharingNotifications: boolean;
 }
 
 export interface PrivacyPreferences {

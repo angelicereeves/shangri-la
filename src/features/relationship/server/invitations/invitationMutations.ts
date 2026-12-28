@@ -1,5 +1,13 @@
 import "server-only";
 
+import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
+
+import {
+  buildInvitationReceivedNotificationEvent,
+} from "@/features/notifications/server/relationshipNotificationEvents";
+
 import type {
   EmailInvitationSubmissionResult,
 } from "@/types/relationship/emailInvitationReceipts";
@@ -167,8 +175,8 @@ export async function sendEmailInvitation(
       receiptId,
     );
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const now = new Date().toISOString();
 
       await assertLinkableRelationship(
@@ -225,11 +233,18 @@ export async function sendEmailInvitation(
             now,
           });
 
+        const notification =
+          buildInvitationReceivedNotificationEvent(
+            invitation,
+          );
+
         writePreparedInvitation(
           transaction,
           invitation,
           slot,
         );
+
+        queueNotification(notification);
       }
 
       transaction.create(

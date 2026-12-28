@@ -1,8 +1,12 @@
 import "server-only";
 
 import {
-  getFirebaseAdminFirestore,
-} from "@/lib/firebase/admin";
+  buildSharingGrantNotificationEvents,
+} from "@/features/notifications/server/sharingNotificationEvents";
+
+import {
+  runTransactionWithOptionalNotifications,
+} from "@/features/notifications/server/optionalNotificationTransaction";
 
 import {
   relationshipSharingGrantAdminRef,
@@ -88,11 +92,8 @@ export async function createOwnedSharingGrant(
     actorUserId,
   );
 
-  const database =
-    getFirebaseAdminFirestore();
-
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const context =
         await loadSharingGrantContext(
           transaction,
@@ -124,10 +125,18 @@ export async function createOwnedSharingGrant(
         );
 
       if (!snapshot.exists) {
+        const notifications =
+          buildSharingGrantNotificationEvents(
+          null,
+            candidate,
+          );
+
         transaction.create(
           reference,
           candidate,
         );
+
+        notifications.forEach(queueNotification);
 
         return candidate;
       }
@@ -175,16 +184,13 @@ export async function updateOwnedSharingGrant(
     actorUserId,
   );
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const reference =
     relationshipSharingGrantAdminRef(
       request.grantId,
     );
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(reference);
 
@@ -249,10 +255,18 @@ export async function updateOwnedSharingGrant(
           current.id,
         );
 
+      const notifications =
+        buildSharingGrantNotificationEvents(
+          current,
+          validated,
+        );
+
       transaction.set(
         reference,
         validated,
       );
+
+      notifications.forEach(queueNotification);
 
       return validated;
     },
@@ -270,16 +284,13 @@ export async function revokeOwnedSharingGrant(
     actorUserId,
   );
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const reference =
     relationshipSharingGrantAdminRef(
       request.grantId,
     );
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(reference);
 
@@ -314,10 +325,18 @@ export async function revokeOwnedSharingGrant(
           candidate,
         );
 
+      const notifications =
+        buildSharingGrantNotificationEvents(
+          current,
+          validated,
+        );
+
       transaction.set(
         reference,
         validated,
       );
+
+      notifications.forEach(queueNotification);
 
       return validated;
     },
@@ -336,16 +355,13 @@ export async function reshareOwnedGrant(
     actorUserId,
   );
 
-  const database =
-    getFirebaseAdminFirestore();
-
   const reference =
     relationshipSharingGrantAdminRef(
       request.grantId,
     );
 
-  return database.runTransaction(
-    async (transaction) => {
+  return runTransactionWithOptionalNotifications(
+    async (transaction, queueNotification) => {
       const snapshot =
         await transaction.get(reference);
 
@@ -431,10 +447,18 @@ export async function reshareOwnedGrant(
           current.id,
         );
 
+      const notifications =
+        buildSharingGrantNotificationEvents(
+          current,
+          validated,
+        );
+
       transaction.set(
         reference,
         validated,
       );
+
+      notifications.forEach(queueNotification);
 
       return validated;
     },

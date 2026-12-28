@@ -35,6 +35,8 @@ export const ROUTES = {
 
   RELATIONSHIP: "/relationship",
 
+  NOTIFICATIONS: "/notifications",
+
 
   SETTINGS: {
     ROOT: "/settings",

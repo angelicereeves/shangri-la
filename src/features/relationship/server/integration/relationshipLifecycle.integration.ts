@@ -3558,3 +3558,983 @@ describe("collaborative mutation atomic rollback", () => {
       .toBe(true);
   });
 });
+
+
+import {
+  getOwnedNotification,
+  listOwnedNotifications,
+  getOwnedNotificationUnreadCount,
+} from "@/features/notifications/server/notificationQueries";
+
+import {
+  setOwnedNotificationReadState,
+} from "@/features/notifications/server/notificationReadMutations";
+
+async function configureNotificationPreferences(
+  userId: string,
+  enabled = true,
+  relationshipNotifications = true,
+  sharingNotifications = true,
+) {
+  await getFirebaseAdminFirestore()
+    .collection(COLLECTIONS.USERS)
+    .doc(userId)
+    .collection(COLLECTIONS.PREFERENCES)
+    .doc(DOCUMENTS.GENERAL_PREFERENCES)
+    .set({
+      notifications: {
+        enabled,
+        scheduleReminders: false,
+        habitReminders: false,
+        hydrationReminders: false,
+        journalReminders: false,
+        weeklyReviewReminders: false,
+        relationshipNotifications,
+        sharingNotifications,
+      },
+    }, { merge: true });
+}
+
+describe("notification delivery integration", () => {
+  it("delivers invitations and acceptance without duplicate notifications", async () => {
+    const sender = await createAccount();
+    const recipient = await createAccount();
+
+    await configureNotificationPreferences(sender.uid);
+    await configureNotificationPreferences(recipient.uid);
+
+    const submission =
+      await submitInvitation(sender, recipient);
+
+    const invitationId =
+      requireInvitationId(submission.invitationId);
+
+    const received = await listOwnedNotifications(
+      recipient.uid,
+      {
+        type: "relationship.invitation.received",
+      },
+    );
+
+    expect(received.items).toHaveLength(1);
+
+    expect(received.items[0]).toMatchObject({
+      actorUserId: sender.uid,
+      recipientUserId: recipient.uid,
+      invitationId,
+      mandatory: false,
+      readAt: null,
+    });
+
+    const accepted = await acceptReceivedInvitation(
+      recipient.uid,
+      { invitationId },
+    );
+
+    await acceptReceivedInvitation(
+      recipient.uid,
+      { invitationId },
+    );
+
+    const notifications =
+      await listOwnedNotifications(sender.uid, {
+        type: "relationship.invitation.accepted",
+      });
+
+    expect(notifications.items).toHaveLength(1);
+
+    expect(notifications.items[0]).toMatchObject({
+      actorUserId: recipient.uid,
+      recipientUserId: sender.uid,
+      invitationId,
+      connectionId: accepted.connectionId,
+    });
+  });
+
+  it("suppresses optional relationship notifications without blocking invitations", async () => {
+    const sender = await createAccount();
+    const recipient = await createAccount();
+
+    await configureNotificationPreferences(
+      recipient.uid,
+      true,
+      false,
+      true,
+    );
+
+    const submission =
+      await submitInvitation(sender, recipient);
+
+    expect(submission.invitationId).not.toBeNull();
+
+    const notifications =
+      await listOwnedNotifications(recipient.uid);
+
+    expect(notifications.items).toHaveLength(0);
+  });
+
+  it("delivers sharing and permission change notifications", async () => {
+    const fixture = await createSharingFixture();
+
+    await configureNotificationPreferences(
+      fixture.recipient.uid,
+    );
+
+    const grant = await createOwnedSharingGrant(
+      fixture.owner.uid,
+      fixture.selection,
+      fixture.adapters,
+    );
+
+    await createOwnedSharingGrant(
+      fixture.owner.uid,
+      fixture.selection,
+      fixture.adapters,
+    );
+
+    const updated = await updateOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: grant.id,
+        expectedRevision: grant.revision,
+        mode: "collaborative",
+        capabilities: ["progress.add"],
+      },
+      fixture.adapters,
+    );
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: updated.id,
+        expectedRevision: updated.revision,
+      },
+    );
+
+    const page = await listOwnedNotifications(
+      fixture.recipient.uid,
+    );
+
+    const events = page.items.filter(
+      (notification) =>
+        "grantId" in notification &&
+        notification.grantId === grant.id,
+    );
+
+    expect(events.map((event) => event.type).sort())
+      .toEqual([
+        "relationship.resource.shared",
+        "relationship.resource.collaborationGranted",
+        "relationship.resource.permissionRevoked",
+      ].sort());
+  });
+
+  it("suppresses optional sharing notifications independently", async () => {
+    const fixture = await createSharingFixture();
+
+    await configureNotificationPreferences(
+      fixture.recipient.uid,
+      true,
+      true,
+      false,
+    );
+
+    const grant = await createOwnedSharingGrant(
+      fixture.owner.uid,
+      fixture.selection,
+      fixture.adapters,
+    );
+
+    expect(grant.status).toBe("active");
+
+    const page = await listOwnedNotifications(
+      fixture.recipient.uid,
+      {
+        type: "relationship.resource.shared",
+      },
+    );
+
+    expect(page.items).toHaveLength(0);
+  });
+
+  it("always delivers mandatory owner notifications despite disabled preferences", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await configureNotificationPreferences(
+      fixture.owner.uid,
+      false,
+      false,
+      false,
+    );
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(result.notificationId).not.toBeNull();
+
+    const notification = await getOwnedNotification(
+      fixture.owner.uid,
+      {
+        notificationId: result.notificationId!,
+      },
+    );
+
+    expect(notification).toMatchObject({
+      type: "collaboration.resource.changed",
+      mandatory: true,
+      recipientUserId: fixture.owner.uid,
+      actorUserId: fixture.recipient.uid,
+      readAt: null,
+    });
+
+    await expect(
+      getOwnedNotification(
+        fixture.recipient.uid,
+        {
+          notificationId: result.notificationId!,
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("preserves notification history after disconnection", async () => {
+    const fixture = await createSharingFixture();
+
+    await configureNotificationPreferences(
+      fixture.recipient.uid,
+    );
+
+    await createOwnedSharingGrant(
+      fixture.owner.uid,
+      fixture.selection,
+      fixture.adapters,
+    );
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    const page = await listOwnedNotifications(
+      fixture.recipient.uid,
+    );
+
+    expect(
+      page.items.filter(
+        (item) =>
+          item.type === "relationship.resource.shared",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      page.items.filter(
+        (item) =>
+          item.type === "relationship.connection.disconnected",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("notification retrieval and read state integration", () => {
+  it("isolates notification retrieval and read-state changes", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const notificationId = result.notificationId!;
+
+    await expect(
+      setOwnedNotificationReadState(
+        fixture.recipient.uid,
+        {
+          notificationId,
+          state: "read",
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const before = await getOwnedNotification(
+      fixture.owner.uid,
+      { notificationId },
+    );
+
+    expect(before.readAt).toBeNull();
+
+    const read = await setOwnedNotificationReadState(
+      fixture.owner.uid,
+      {
+        notificationId,
+        state: "read",
+      },
+    );
+
+    expect(read.changed).toBe(true);
+    expect(read.readAt).not.toBeNull();
+
+    const replay = await setOwnedNotificationReadState(
+      fixture.owner.uid,
+      {
+        notificationId,
+        state: "read",
+      },
+    );
+
+    expect(replay.changed).toBe(false);
+    expect(replay.readAt).toBe(read.readAt);
+
+    const unread =
+      await setOwnedNotificationReadState(
+        fixture.owner.uid,
+        {
+          notificationId,
+          state: "unread",
+        },
+      );
+
+    expect(unread.changed).toBe(true);
+    expect(unread.readAt).toBeNull();
+  });
+
+  it("keeps unread counts consistent with persisted read state", async () => {
+    const sender = await createAccount();
+    const recipient = await createAccount();
+
+    await configureNotificationPreferences(
+      recipient.uid,
+    );
+
+    await submitInvitation(sender, recipient);
+
+    const page = await listOwnedNotifications(
+      recipient.uid,
+      { unreadOnly: true },
+    );
+
+    expect(page.items).toHaveLength(1);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        recipient.uid,
+      ),
+    ).toEqual({
+      unreadCount: 1,
+    });
+
+    await setOwnedNotificationReadState(
+      recipient.uid,
+      {
+        notificationId: page.items[0].id,
+        state: "read",
+      },
+    );
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        recipient.uid,
+      ),
+    ).toEqual({
+      unreadCount: 0,
+    });
+
+    const history = await listOwnedNotifications(
+      recipient.uid,
+    );
+
+    expect(history.items).toHaveLength(1);
+    expect(history.items[0].readAt).not.toBeNull();
+
+    const unread = await listOwnedNotifications(
+      recipient.uid,
+      { unreadOnly: true },
+    );
+
+    expect(unread.items).toHaveLength(0);
+  });
+});
+
+
+import {
+  setBulkOwnedNotificationReadState,
+} from "@/features/notifications/server/notificationReadMutations";
+
+import {
+  markAllOwnedNotificationsRead,
+} from "@/features/notifications/server/markAllNotificationsRead";
+
+import {
+  persistRelationshipNotification,
+} from "@/features/notifications/server/notificationPersistence";
+
+async function seedNotificationHistory(
+  recipientUserId: string,
+  actorUserId: string,
+  count: number,
+  createdAt = "2025-01-01T12:00:00.000Z",
+) {
+  const results = [];
+
+  for (let index = 0; index < count; index += 1) {
+    results.push(
+      await persistRelationshipNotification({
+        type: "relationship.invitation.received",
+        recipientUserId,
+        actorUserId,
+        invitationId: randomUUID(),
+        createdAt,
+      }),
+    );
+  }
+
+  return results.map(
+    (result) => result.notificationId,
+  );
+}
+
+describe("notification bulk operations integration", () => {
+  it("paginates notifications with identical timestamps without omissions or duplicates", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const expectedIds =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        13,
+      );
+
+    const receivedIds: string[] = [];
+
+    let cursor: string | undefined;
+
+    for (let pageIndex = 0; pageIndex < 4; pageIndex += 1) {
+      const page = await listOwnedNotifications(
+        owner.uid,
+        {
+          limit: 4,
+          ...(cursor ? { cursor } : {}),
+        },
+      );
+
+      receivedIds.push(
+        ...page.items.map((item) => item.id),
+      );
+
+      if (page.nextCursor === null) {
+        expect(pageIndex).toBe(3);
+        break;
+      }
+
+      expect(page.nextCursor).not.toBe(cursor);
+
+      cursor = page.nextCursor;
+    }
+
+    expect(receivedIds).toHaveLength(13);
+
+    expect(new Set(receivedIds).size).toBe(13);
+
+    expect(receivedIds).toEqual(
+      [...expectedIds].sort().reverse(),
+    );
+  });
+
+  it("rejects cursors belonging to another account or filter", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    await seedNotificationHistory(
+      owner.uid,
+      actor.uid,
+      3,
+    );
+
+    const page = await listOwnedNotifications(
+      owner.uid,
+      { limit: 1 },
+    );
+
+    expect(page.nextCursor).not.toBeNull();
+
+    const cursor = page.nextCursor!;
+
+    await expect(
+      listOwnedNotifications(actor.uid, {
+        limit: 1,
+        cursor,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+    });
+
+    await expect(
+      listOwnedNotifications(owner.uid, {
+        limit: 1,
+        cursor,
+        unreadOnly: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+    });
+
+    await expect(
+      listOwnedNotifications(owner.uid, {
+        limit: 1,
+        cursor,
+        type: "relationship.invitation.received",
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+    });
+  });
+
+  it("updates multiple notifications atomically and preserves event content", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const notificationIds =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        5,
+      );
+
+    const before = await listOwnedNotifications(
+      owner.uid,
+    );
+
+    const result =
+      await setBulkOwnedNotificationReadState(
+        owner.uid,
+        {
+          notificationIds,
+          state: "read",
+        },
+      );
+
+    expect(result.changedCount).toBe(5);
+    expect(result.results).toHaveLength(5);
+
+    expect(
+      result.results.every(
+        (item) =>
+          item.changed &&
+          item.readAt !== null,
+      ),
+    ).toBe(true);
+
+    const after = await listOwnedNotifications(
+      owner.uid,
+    );
+
+    expect(after.items).toEqual(
+      before.items.map((notification) => ({
+        ...notification,
+        readAt: result.results.find(
+          (item) =>
+            item.notificationId === notification.id,
+        )!.readAt,
+      })),
+    );
+
+    const replay =
+      await setBulkOwnedNotificationReadState(
+        owner.uid,
+        {
+          notificationIds,
+          state: "read",
+        },
+      );
+
+    expect(replay.changedCount).toBe(0);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 0,
+    });
+  });
+
+  it("rolls back the entire bulk update when any notification is missing or unauthorized", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const ownerIds =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        3,
+      );
+
+    const otherIds =
+      await seedNotificationHistory(
+        actor.uid,
+        owner.uid,
+        1,
+      );
+
+    for (const invalidId of [
+      randomUUID(),
+      otherIds[0],
+    ]) {
+      await expect(
+        setBulkOwnedNotificationReadState(
+          owner.uid,
+          {
+            notificationIds: [
+              ...ownerIds,
+              invalidId,
+            ],
+            state: "read",
+          },
+        ),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+    }
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 3,
+    });
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        actor.uid,
+      ),
+    ).toEqual({
+      unreadCount: 1,
+    });
+  });
+
+  it("rejects duplicate notification identifiers", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const [notificationId] =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        1,
+      );
+
+    await expect(
+      setBulkOwnedNotificationReadState(
+        owner.uid,
+        {
+          notificationIds: [
+            notificationId,
+            notificationId,
+          ],
+          state: "read",
+        },
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 1,
+    });
+  });
+
+  it("marks notifications as read across multiple bounded batches", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    await seedNotificationHistory(
+      owner.uid,
+      actor.uid,
+      105,
+    );
+
+    const first =
+      await markAllOwnedNotificationsRead(
+        owner.uid,
+      );
+
+    expect(first.changedCount).toBe(100);
+    expect(first.hasMore).toBe(true);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 5,
+    });
+
+    const second =
+      await markAllOwnedNotificationsRead(
+        owner.uid,
+        {
+          cutoff: first.cutoff,
+        },
+      );
+
+    expect(second.changedCount).toBe(5);
+    expect(second.hasMore).toBe(false);
+    expect(second.cutoff).toBe(first.cutoff);
+
+    const replay =
+      await markAllOwnedNotificationsRead(
+        owner.uid,
+        {
+          cutoff: first.cutoff,
+        },
+      );
+
+    expect(replay.changedCount).toBe(0);
+    expect(replay.hasMore).toBe(false);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 0,
+    });
+  }, 60000);
+
+  it("preserves notifications created after the mark-all cutoff", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    await seedNotificationHistory(
+      owner.uid,
+      actor.uid,
+      3,
+      "2025-01-01T12:00:00.000Z",
+    );
+
+    const newerIds =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        2,
+        "2025-01-03T12:00:00.000Z",
+      );
+
+    const result =
+      await markAllOwnedNotificationsRead(
+        owner.uid,
+        {
+          cutoff: "2025-01-02T12:00:00.000Z",
+        },
+      );
+
+    expect(result.changedCount).toBe(3);
+    expect(result.hasMore).toBe(false);
+
+    const unread =
+      await listOwnedNotifications(
+        owner.uid,
+        {
+          unreadOnly: true,
+        },
+      );
+
+    expect(
+      unread.items.map((item) => item.id).sort(),
+    ).toEqual(
+      [...newerIds].sort(),
+    );
+  });
+
+  it("rejects future mark-all cutoff timestamps", async () => {
+    const owner = await createAccount();
+
+    await expect(
+      markAllOwnedNotificationsRead(
+        owner.uid,
+        {
+          cutoff: new Date(
+            Date.now() + 86400000,
+          ).toISOString(),
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+    });
+  });
+
+  it("handles concurrent overlapping read-state mutations", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const notificationIds =
+      await seedNotificationHistory(
+        owner.uid,
+        actor.uid,
+        6,
+      );
+
+    const results = await Promise.all([
+      setBulkOwnedNotificationReadState(
+        owner.uid,
+        {
+          notificationIds:
+            notificationIds.slice(0, 4),
+          state: "read",
+        },
+      ),
+
+      setBulkOwnedNotificationReadState(
+        owner.uid,
+        {
+          notificationIds:
+            notificationIds.slice(2),
+          state: "read",
+        },
+      ),
+    ]);
+
+    expect(
+      results.reduce(
+        (total, result) =>
+          total + result.changedCount,
+        0,
+      ),
+    ).toBe(6);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 0,
+    });
+
+    await setBulkOwnedNotificationReadState(
+      owner.uid,
+      {
+        notificationIds,
+        state: "unread",
+      },
+    );
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 6,
+    });
+  });
+
+  it("deduplicates concurrent creation of the same notification", async () => {
+    const owner = await createAccount();
+    const actor = await createAccount();
+
+    const input = {
+      type: "relationship.invitation.received",
+      recipientUserId: owner.uid,
+      actorUserId: actor.uid,
+      invitationId: randomUUID(),
+      createdAt: new Date().toISOString(),
+    } as const;
+
+    const results = await Promise.all([
+      persistRelationshipNotification(input),
+      persistRelationshipNotification(input),
+      persistRelationshipNotification(input),
+    ]);
+
+    expect(
+      new Set(
+        results.map(
+          (result) => result.notificationId,
+        ),
+      ).size,
+    ).toBe(1);
+
+    expect(
+      results.filter(
+        (result) => result.created,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      await getOwnedNotificationUnreadCount(
+        owner.uid,
+      ),
+    ).toEqual({
+      unreadCount: 1,
+    });
+  });
+
+  it("preserves mandatory notification content during mark-all operations", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const mutation =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const notificationId =
+      mutation.notificationId!;
+
+    const before =
+      await getOwnedNotification(
+        fixture.owner.uid,
+        { notificationId },
+      );
+
+    expect(before.mandatory).toBe(true);
+    expect(before.readAt).toBeNull();
+
+    await markAllOwnedNotificationsRead(
+      fixture.owner.uid,
+    );
+
+    const after =
+      await getOwnedNotification(
+        fixture.owner.uid,
+        { notificationId },
+      );
+
+    expect(after.readAt).not.toBeNull();
+
+    expect(after).toEqual({
+      ...before,
+      readAt: after.readAt,
+    });
+
+    expect(after.mandatory).toBe(true);
+  });
+});
