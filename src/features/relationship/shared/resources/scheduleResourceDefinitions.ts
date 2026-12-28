@@ -11,8 +11,40 @@ export const SCHEDULE_RESOURCE_DEFINITIONS = {
     supportedModes: [
       "associated",
       "shared",
+      "collaborative",
     ],
-    collaborativeCapabilities: [],
+    collaborativeCapabilities: [
+      {
+        id: "template.edit",
+        label: "Edit template details",
+        description:
+          "Change the template name, description, color, and icon.",
+      },
+      {
+        id: "activities.add",
+        label: "Add activities",
+        description:
+          "Add unlinked activities to templates without active schedule dependencies.",
+      },
+      {
+        id: "activities.edit",
+        label: "Edit activities",
+        description:
+          "Edit permitted activity details on templates without active schedule dependencies.",
+      },
+      {
+        id: "activities.remove",
+        label: "Remove activities",
+        description:
+          "Remove unprotected activities from templates without active schedule dependencies.",
+      },
+      {
+        id: "activities.reorder",
+        label: "Reorder activities",
+        description:
+          "Change activity ordering on templates without active schedule dependencies.",
+      },
+    ],
   },
 
   assignment: {

@@ -4928,3 +4928,357 @@ describe("production Schedule collaborative executor", () => {
     await expectNoScheduleMutationArtifacts(fixture);
   });
 });
+
+async function createProductionTemplateFixture(
+  capabilities: string[] = ["template.edit"],
+  mode: "shared" | "collaborative" = "collaborative",
+) {
+  const { createTestScheduleTemplate } =
+    await import("@/features/schedule/testing/fixtures");
+
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection =
+    await createSharingConnection(owner, recipient);
+
+  const dependencies =
+    createProductionRelationshipRegistries();
+
+  const template = createTestScheduleTemplate({
+    userId: owner.uid,
+  });
+
+  const database = getFirebaseAdminFirestore();
+
+  const ownerRef = database
+    .collection(COLLECTIONS.USERS)
+    .doc(owner.uid);
+
+  const templateRef = ownerRef
+    .collection(COLLECTIONS.SCHEDULE_TEMPLATES)
+    .doc(template.id);
+
+  const revisionRef = ownerRef
+    .collection("scheduleMetadata")
+    .doc("state");
+
+  await templateRef.set(
+    JSON.parse(JSON.stringify(template)),
+  );
+
+  const resource = {
+    module: "schedule" as const,
+    resourceType: "template",
+    resourceId: template.id,
+    ownerUserId: owner.uid,
+  };
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    {
+      relationshipId: connection.relationshipId,
+      resource,
+      mode,
+      capabilities:
+        mode === "collaborative"
+          ? capabilities
+          : [],
+    },
+    dependencies.resources,
+  );
+
+  const request = {
+    mutationId: randomUUID(),
+    grantId: grant.id,
+    expectedGrantRevision: grant.revision,
+    resource,
+    operation: "template.update",
+    payload: {
+      expectedVersion: template.version,
+      changes: {
+        name: "Collaboratively updated template",
+      },
+    },
+  };
+
+  const receiptId = createCollaborativeReceiptId(
+    recipient.uid,
+    request.mutationId,
+  );
+
+  const notificationId =
+    createCollaborativeNotificationId(
+      owner.uid,
+      recipient.uid,
+      request.mutationId,
+    );
+
+  const activityId = createCollaborativeActivityId(
+    recipient.uid,
+    request.mutationId,
+  );
+
+  const artifacts = {
+    receipt: database
+      .collection("relationshipCollaborativeMutationReceipts")
+      .doc(receiptId),
+
+    notification: ownerRef
+      .collection("notifications")
+      .doc(notificationId),
+
+    activity: ownerRef
+      .collection("collaborativeActivity")
+      .doc(activityId),
+  };
+
+  return {
+    owner,
+    recipient,
+    dependencies,
+    template,
+    templateRef,
+    revisionRef,
+    request,
+    artifacts,
+    receiptId,
+    notificationId,
+  };
+}
+
+type ProductionTemplateFixture =
+  Awaited<ReturnType<typeof createProductionTemplateFixture>>;
+
+async function expectNoTemplateMutationWrites(
+  fixture: ProductionTemplateFixture,
+) {
+  expect(
+    (await fixture.templateRef.get()).data()?.version,
+  ).toBe(fixture.template.version);
+
+  expect((await fixture.revisionRef.get()).exists)
+    .toBe(false);
+
+  for (const reference of Object.values(fixture.artifacts)) {
+    expect((await reference.get()).exists)
+      .toBe(false);
+  }
+}
+
+describe("production Schedule template collaboration", () => {
+  it("atomically persists template changes, revisions, and collaborative artifacts", async () => {
+    const fixture =
+      await createProductionTemplateFixture();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(true);
+
+    expect(
+      (await fixture.templateRef.get()).data(),
+    ).toMatchObject({
+      userId: fixture.owner.uid,
+      name: "Collaboratively updated template",
+      version: 2,
+    });
+
+    expect(
+      (await fixture.revisionRef.get()).data(),
+    ).toMatchObject({
+      userId: fixture.owner.uid,
+      revision: 1,
+    });
+
+    expect(result.notificationId)
+      .toBe(fixture.notificationId);
+
+    const receipt = parseStoredCollaborativeReceipt(
+      (await fixture.artifacts.receipt.get()).data(),
+      fixture.receiptId,
+    );
+
+    expect(receipt.result).toEqual(result);
+
+    expect(
+      (await fixture.artifacts.notification.get()).exists,
+    ).toBe(true);
+
+    expect(
+      (await fixture.artifacts.activity.get()).exists,
+    ).toBe(true);
+  });
+
+  it("does not increment revisions on an idempotent retry", async () => {
+    const fixture =
+      await createProductionTemplateFixture();
+
+    const first = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    const beforeTemplate =
+      await fixture.templateRef.get();
+
+    const beforeRevision =
+      await fixture.revisionRef.get();
+
+    const second = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    expect(second).toEqual(first);
+
+    expect(
+      (await fixture.templateRef.get()).updateTime,
+    ).toEqual(beforeTemplate.updateTime);
+
+    expect(
+      (await fixture.revisionRef.get()).updateTime,
+    ).toEqual(beforeRevision.updateTime);
+  });
+
+  it("rejects recipients without the required capability", async () => {
+    const fixture =
+      await createProductionTemplateFixture([
+        "activities.add",
+      ]);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectNoTemplateMutationWrites(fixture);
+  });
+
+  it("rejects read-only recipients", async () => {
+    const fixture =
+      await createProductionTemplateFixture(
+        [],
+        "shared",
+      );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toBeInstanceOf(RelationshipDomainError);
+
+    await expectNoTemplateMutationWrites(fixture);
+  });
+
+  it("allows authorized structural activity removal", async () => {
+    const fixture =
+      await createProductionTemplateFixture([
+        "activities.remove",
+      ]);
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        operation: "activity.remove",
+        payload: {
+          expectedVersion: fixture.template.version,
+          activityId: fixture.template.activities[0].id,
+        },
+      },
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(true);
+
+    expect(
+      (await fixture.templateRef.get()).data()?.activities,
+    ).toEqual([]);
+
+    expect(
+      (await fixture.revisionRef.get()).data()?.revision,
+    ).toBe(1);
+
+    expect(
+      (await fixture.artifacts.notification.get()).exists,
+    ).toBe(true);
+  });
+
+  it("rejects stale template versions without collaborative artifacts", async () => {
+    const fixture =
+      await createProductionTemplateFixture();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          payload: {
+            ...fixture.request.payload,
+            expectedVersion:
+              fixture.template.version + 1,
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expectNoTemplateMutationWrites(fixture);
+  });
+
+  it("records no-op receipts without revisions or notifications", async () => {
+    const fixture =
+      await createProductionTemplateFixture();
+
+    const before = await fixture.templateRef.get();
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      {
+        ...fixture.request,
+        payload: {
+          expectedVersion: fixture.template.version,
+          changes: {
+            name: fixture.template.name,
+          },
+        },
+      },
+      fixture.dependencies,
+    );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(
+      (await fixture.templateRef.get()).updateTime,
+    ).toEqual(before.updateTime);
+
+    expect((await fixture.revisionRef.get()).exists)
+      .toBe(false);
+
+    expect(
+      (await fixture.artifacts.receipt.get()).exists,
+    ).toBe(true);
+
+    expect(
+      (await fixture.artifacts.notification.get()).exists,
+    ).toBe(false);
+
+    expect(
+      (await fixture.artifacts.activity.get()).exists,
+    ).toBe(false);
+  });
+});

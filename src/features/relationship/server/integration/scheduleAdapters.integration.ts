@@ -433,7 +433,21 @@ describe("production Schedule resource adapters", () => {
       expect(adapter.definition.supportedModes)
         .toContain("shared");
 
-      if (adapter.definition.resourceType === "daily-record") {
+      if (adapter.definition.resourceType === "template") {
+        expect(adapter.definition.supportedModes)
+          .toContain("collaborative");
+
+        expect(
+          adapter.definition.collaborativeCapabilities
+            .map((capability) => capability.id),
+        ).toEqual([
+          "template.edit",
+          "activities.add",
+          "activities.edit",
+          "activities.remove",
+          "activities.reorder",
+        ]);
+      } else if (adapter.definition.resourceType === "daily-record") {
         expect(adapter.definition.supportedModes)
           .toContain("collaborative");
 

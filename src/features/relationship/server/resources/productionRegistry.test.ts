@@ -82,7 +82,7 @@ describe("production Relationship registries", () => {
     ).toThrow();
   });
 
-  it.each(["template", "assignment"])(
+  it.each(["assignment"])(
     "does not enable collaboration for %s",
     (resourceType) => {
       const { resources } =
@@ -108,6 +108,85 @@ describe("production Relationship registries", () => {
       operations.resolveOperation(
         resource,
         "activity.timing.update",
+      ),
+    ).toThrow();
+  });
+});
+
+describe("production Schedule template registration", () => {
+  const template = {
+    ...resource,
+    resourceType: "template",
+    resourceId: "test-template",
+  };
+
+  const contracts = [
+    ["template.update", "template.edit"],
+    ["activity.add", "activities.add"],
+    ["activity.update", "activities.edit"],
+    ["activity.remove", "activities.remove"],
+    ["activity.reorder", "activities.reorder"],
+  ] as const;
+
+  it("enables template collaboration", () => {
+    const { resources } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      resources.registry.assertSupportedMode(
+        template,
+        "collaborative",
+      ),
+    ).not.toThrow();
+  });
+
+  it.each(contracts)(
+    "registers %s with capability %s",
+    (operation, capability) => {
+      const { resources, operations } =
+        createProductionRelationshipRegistries();
+
+      expect(
+        operations.resolveOperation(
+          template,
+          operation,
+        ).definition,
+      ).toEqual({
+        module: "schedule",
+        resourceType: "template",
+        operation,
+        requiredCapability: capability,
+      });
+
+      expect(() =>
+        resources.registry.assertSupportedCapabilities(
+          template,
+          [capability],
+        ),
+      ).not.toThrow();
+    },
+  );
+
+  it("does not enable progress editing on templates", () => {
+    const { resources } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      resources.registry.assertSupportedCapabilities(
+        template,
+        ["progress.edit"],
+      ),
+    ).toThrow();
+  });
+
+  it("does not enable template archiving", () => {
+    const { operations } =
+      createProductionRelationshipRegistries();
+
+    expect(() =>
+      operations.resolveOperation(
+        template,
+        "template.archive",
       ),
     ).toThrow();
   });

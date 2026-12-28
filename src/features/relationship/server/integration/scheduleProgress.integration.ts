@@ -299,3 +299,28 @@ describe("production Schedule collaborative progress", () => {
       .toEqual(before.data());
   });
 });
+
+describe("Schedule progress approval compatibility", () => {
+  it("updates progress without removing existing approval metadata", async () => {
+    const fixture = await createFixture();
+
+    await fixture.reference.update({
+      libraryValidationId: "existing-approval",
+    });
+
+    const result = await fixture.execute({
+      occurrenceId: fixture.occurrenceId,
+      status: "completed",
+    });
+
+    expect(result.changed).toBe(true);
+
+    const stored = (await fixture.reference.get()).data();
+
+    expect(stored?.libraryValidationId)
+      .toBe("existing-approval");
+
+    expect(stored?.activities[0].progress.status)
+      .toBe("completed");
+  });
+});

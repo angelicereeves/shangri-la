@@ -2,6 +2,10 @@ import "server-only";
 
 import { isDeepStrictEqual } from "node:util";
 
+import {
+  scheduleRecordWithoutApproval,
+} from "@/lib/validation/scheduleLibraryWrites";
+
 import { FieldValue } from "firebase-admin/firestore";
 
 import { COLLECTIONS } from "@/config/database";
@@ -84,7 +88,9 @@ export const scheduleProgressMutationAdapter:
       }
 
       const parsed =
-        dailyScheduleRecordSchema.safeParse(data);
+        dailyScheduleRecordSchema.safeParse(
+          scheduleRecordWithoutApproval(data),
+        );
 
       if (
         !parsed.success ||
