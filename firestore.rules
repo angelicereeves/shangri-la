@@ -5,6 +5,16 @@ service cloud.firestore {
 
     // RELATIONSHIP SERVER-CONTROLLED COLLECTIONS
 
+    match /users/{userId}/collaborativeActivity/{document=**} {
+      allow read, write: if false;
+    }
+
+
+    match /relationshipCollaborativeMutationReceipts/{document=**} {
+      allow read, write: if false;
+    }
+
+
     match /users/{userId}/relationshipEmailInvitationReceipts/{document=**} {
       allow read, write: if false;
     }

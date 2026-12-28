@@ -17,6 +17,9 @@ import {
   relationshipSharingGrantPath,
   userNotificationsPath,
   userNotificationPath,
+  collaborativeMutationReceiptPath,
+  collaborativeActivityCollectionPath,
+  collaborativeActivityPath,
 } from "./relationshipPaths";
 
 export function relationshipRecordsAdminRef(
@@ -125,6 +128,35 @@ export function emailInvitationReceiptAdminRef(
     emailInvitationReceiptPath(
       ownerUserId,
       receiptId,
+    ),
+  );
+}
+
+export function collaborativeMutationReceiptAdminRef(
+  receiptId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    collaborativeMutationReceiptPath(receiptId),
+  );
+}
+
+
+export function collaborativeActivityCollectionAdminRef(
+  ownerUserId: string,
+) {
+  return getFirebaseAdminFirestore().collection(
+    collaborativeActivityCollectionPath(ownerUserId),
+  );
+}
+
+export function collaborativeActivityAdminRef(
+  ownerUserId: string,
+  activityId: string,
+) {
+  return getFirebaseAdminFirestore().doc(
+    collaborativeActivityPath(
+      ownerUserId,
+      activityId,
     ),
   );
 }

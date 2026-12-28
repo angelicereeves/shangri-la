@@ -3,6 +3,10 @@ import {
 } from "@/lib/validation/relationship/connections";
 
 export const RELATIONSHIP_COLLECTIONS = {
+  COLLABORATIVE_ACTIVITY:
+    "collaborativeActivity",
+  COLLABORATIVE_MUTATION_RECEIPTS:
+    "relationshipCollaborativeMutationReceipts",
   RECORDS: "relationships",
   CONNECTIONS: "relationshipConnections",
   INVITATIONS: "relationshipInvitations",
@@ -133,4 +137,25 @@ export function emailInvitationReceiptPath(
     emailInvitationReceiptsPath(ownerUserId),
     identifier(receiptId),
   ].join("/");
+}
+
+
+export function collaborativeMutationReceiptPath(
+  receiptId: string,
+): string {
+  return `${RELATIONSHIP_COLLECTIONS.COLLABORATIVE_MUTATION_RECEIPTS}/${identifier(receiptId)}`;
+}
+
+
+export function collaborativeActivityCollectionPath(
+  ownerUserId: string,
+): string {
+  return `users/${identifier(ownerUserId)}/${RELATIONSHIP_COLLECTIONS.COLLABORATIVE_ACTIVITY}`;
+}
+
+export function collaborativeActivityPath(
+  ownerUserId: string,
+  activityId: string,
+): string {
+  return `${collaborativeActivityCollectionPath(ownerUserId)}/${identifier(activityId)}`;
 }

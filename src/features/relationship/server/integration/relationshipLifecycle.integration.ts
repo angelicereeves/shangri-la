@@ -1,3 +1,41 @@
+
+import {
+  RelationshipDomainError,
+} from "../../shared/relationshipError";
+
+
+import { z } from "zod";
+
+import {
+  executeCollaborativeMutation,
+} from "../collaboration/executeCollaborativeMutation";
+
+import {
+  createCollaborativeOperationRegistry,
+} from "../collaboration/collaborativeOperationRegistry";
+
+import type {
+  CollaborativeMutationAdapter,
+} from "../collaboration/collaborativeMutationAdapter";
+
+import {
+  createCollaborativeReceiptId,
+  createCollaborativeNotificationId,
+  createCollaborativeActivityId,
+} from "../collaboration/mutationIdentity";
+
+import {
+  parseStoredCollaborativeReceipt,
+} from "../collaboration/mutationReceiptPolicy";
+
+import {
+  parseStoredCollaborativeActivity,
+} from "../collaboration/collaborativeActivityPolicy";
+
+import {
+  parseStoredCollaborativeNotification,
+} from "../notifications/collaborativeOwnerNotification";
+
 import {
   beforeAll,
   describe,
@@ -2482,5 +2520,1041 @@ describe("shared resource relationship integrity", () => {
     );
 
     expect(page.items).toHaveLength(0);
+  });
+});
+
+const collaborativeProgressSchema =
+  z.object({
+    amount: z.number().int().min(0).max(1000),
+    expectedVersion: z.number().int().nonnegative(),
+  }).strict();
+
+async function createCollaborativeFixture() {
+  const fixture =
+    await createSharingFixture();
+
+  const grant =
+    await createOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        ...fixture.selection,
+        mode: "collaborative",
+        capabilities: ["progress.add"],
+      },
+      fixture.adapters,
+    );
+
+  const progressRef =
+    getFirebaseAdminFirestore()
+      .collection("users")
+      .doc(fixture.owner.uid)
+      .collection("relationshipTestProgress")
+      .doc(fixture.resource.resourceId);
+
+  await progressRef.set({
+    progress: 0,
+    version: 0,
+    ownerUserId: fixture.owner.uid,
+    lastModifiedBy: fixture.owner.uid,
+  });
+
+  const operation: CollaborativeMutationAdapter = {
+    definition: {
+      module: "goals",
+      resourceType: "goal",
+      operation: "progress.record",
+      requiredCapability: "progress.add",
+    },
+
+    validatePayload(payload) {
+      return collaborativeProgressSchema.parse(
+        payload,
+      );
+    },
+
+    async prepareMutation(
+      transaction,
+      context,
+      input,
+    ) {
+      const payload =
+        collaborativeProgressSchema.parse(input);
+
+      const snapshot =
+        await transaction.get(progressRef);
+
+      const current = snapshot.data();
+
+      if (
+        !current ||
+        current.ownerUserId !== context.ownerUserId ||
+        context.resource.resourceId !==
+          fixture.resource.resourceId
+      ) {
+        throw new Error(
+          "Invalid authoritative test resource.",
+        );
+      }
+
+      if (
+        current.version !==
+          payload.expectedVersion
+      ) {
+        throw new RelationshipDomainError(
+          "CONFLICT",
+          "Resource version has changed.",
+        );
+      }
+
+      if (payload.amount === 0) {
+        return {
+          outcome: {
+            changed: false,
+            change: null,
+          },
+
+          apply() {
+            throw new Error(
+              "Unchanged operations must not apply writes.",
+            );
+          },
+        };
+      }
+
+      const next = {
+        progress:
+          current.progress + payload.amount,
+
+        version:
+          current.version + 1,
+
+        ownerUserId:
+          current.ownerUserId,
+
+        lastModifiedBy:
+          context.actorUserId,
+      };
+
+      return {
+        outcome: {
+          changed: true,
+
+          change: {
+            actionLabel: "Added goal progress",
+            resourceTitle: "Integration test goal",
+            changedFields: ["progress"],
+          },
+        },
+
+        apply(transaction) {
+          transaction.set(
+            progressRef,
+            next,
+          );
+        },
+      };
+    },
+  };
+
+  const operations =
+    createCollaborativeOperationRegistry(
+      fixture.adapters.registry,
+      [operation],
+    );
+
+  const request = {
+    mutationId: randomUUID(),
+    grantId: grant.id,
+    expectedGrantRevision: grant.revision,
+    resource: fixture.resource,
+    operation: "progress.record",
+
+    payload: {
+      amount: 10,
+      expectedVersion: 0,
+    },
+  };
+
+  const dependencies = {
+    resources: fixture.adapters,
+    operations,
+  };
+
+  return {
+    ...fixture,
+    grant,
+    request,
+    dependencies,
+    progressRef,
+  };
+}
+
+type CollaborativeFixture =
+  Awaited<
+    ReturnType<typeof createCollaborativeFixture>
+  >;
+
+function collaborativeArtifactRefs(
+  fixture: CollaborativeFixture,
+  mutationId = fixture.request.mutationId,
+) {
+  const database =
+    getFirebaseAdminFirestore();
+
+  const actor =
+    fixture.recipient.uid;
+
+  const owner =
+    fixture.owner.uid;
+
+  const receiptId =
+    createCollaborativeReceiptId(
+      actor,
+      mutationId,
+    );
+
+  const notificationId =
+    createCollaborativeNotificationId(
+      owner,
+      actor,
+      mutationId,
+    );
+
+  const activityId =
+    createCollaborativeActivityId(
+      actor,
+      mutationId,
+    );
+
+  return {
+    receiptId,
+    notificationId,
+    activityId,
+
+    receipt:
+      database
+        .collection(
+          "relationshipCollaborativeMutationReceipts",
+        )
+        .doc(receiptId),
+
+    notification:
+      database
+        .collection("users")
+        .doc(owner)
+        .collection("notifications")
+        .doc(notificationId),
+
+    activity:
+      database
+        .collection("users")
+        .doc(owner)
+        .collection("collaborativeActivity")
+        .doc(activityId),
+  };
+}
+
+async function expectNoCollaborativeArtifacts(
+  fixture: CollaborativeFixture,
+  mutationId = fixture.request.mutationId,
+) {
+  const refs =
+    collaborativeArtifactRefs(
+      fixture,
+      mutationId,
+    );
+
+  const snapshots =
+    await Promise.all([
+      refs.receipt.get(),
+      refs.notification.get(),
+      refs.activity.get(),
+    ]);
+
+  for (const snapshot of snapshots) {
+    expect(snapshot.exists).toBe(false);
+  }
+}
+
+describe("transactional collaborative modifications", () => {
+  it("persists the resource, receipt, activity and owner notification", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(result.changed).toBe(true);
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    expect(result.notificationId)
+      .toBe(refs.notificationId);
+
+    const [
+      progress,
+      receiptSnapshot,
+      notificationSnapshot,
+      activitySnapshot,
+    ] = await Promise.all([
+      fixture.progressRef.get(),
+      refs.receipt.get(),
+      refs.notification.get(),
+      refs.activity.get(),
+    ]);
+
+    expect(progress.data()).toMatchObject({
+      progress: 10,
+      version: 1,
+      ownerUserId: fixture.owner.uid,
+      lastModifiedBy: fixture.recipient.uid,
+    });
+
+    const receipt =
+      parseStoredCollaborativeReceipt(
+        receiptSnapshot.data(),
+        refs.receiptId,
+      );
+
+    expect(receipt.result).toEqual(result);
+
+    const notification =
+      parseStoredCollaborativeNotification(
+        notificationSnapshot.data(),
+        fixture.owner.uid,
+        refs.notificationId,
+      );
+
+    expect(notification).toMatchObject({
+      recipientUserId: fixture.owner.uid,
+      actorUserId: fixture.recipient.uid,
+      mandatory: true,
+      readAt: null,
+    });
+
+    const activity =
+      parseStoredCollaborativeActivity(
+        activitySnapshot.data(),
+        fixture.owner.uid,
+        refs.activityId,
+      );
+
+    expect(activity).toMatchObject({
+      actorUserId: fixture.recipient.uid,
+      ownerUserId: fixture.owner.uid,
+      receiptId: refs.receiptId,
+      notificationId: refs.notificationId,
+      capability: "progress.add",
+      grantId: fixture.grant.id,
+      grantRevision: fixture.grant.revision,
+    });
+
+    expect(activity.occurredAt)
+      .toBe(notification.createdAt);
+
+    expect(activity.occurredAt)
+      .toBe(result.completedAt);
+  });
+
+  it("records unchanged submissions without notifications or activity", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+
+          payload: {
+            amount: 0,
+            expectedVersion: 0,
+          },
+        },
+        fixture.dependencies,
+      );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(true);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(false);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(false);
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 0,
+      version: 0,
+    });
+  });
+
+  it("does not notify the modifying collaborator instead of the owner", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const recipientNotification =
+      await getFirebaseAdminFirestore()
+        .collection("users")
+        .doc(fixture.recipient.uid)
+        .collection("notifications")
+        .doc(result.notificationId!)
+        .get();
+
+    expect(recipientNotification.exists)
+      .toBe(false);
+  });
+});
+
+describe("collaborative mutation idempotency and concurrency", () => {
+  it("replays identical requests without repeating progress", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const first =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    const second =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(second).toEqual(first);
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 10,
+      version: 1,
+    });
+
+    const notifications =
+      await getFirebaseAdminFirestore()
+        .collection("users")
+        .doc(fixture.owner.uid)
+        .collection("notifications")
+        .where(
+          "mutationId",
+          "==",
+          fixture.request.mutationId,
+        )
+        .get();
+
+    expect(notifications.size).toBe(1);
+  });
+
+  it("rejects conflicting reuse of a mutation identifier", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      fixture.request,
+      fixture.dependencies,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+
+          payload: {
+            amount: 50,
+            expectedVersion: 1,
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 10,
+      version: 1,
+    });
+  });
+
+  it("commits concurrent identical requests only once", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const results =
+      await Promise.all([
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+      ]);
+
+    expect(results[0]).toEqual(results[1]);
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 10,
+      version: 1,
+    });
+
+    const notifications =
+      await getFirebaseAdminFirestore()
+        .collection("users")
+        .doc(fixture.owner.uid)
+        .collection("notifications")
+        .where(
+          "mutationId",
+          "==",
+          fixture.request.mutationId,
+        )
+        .get();
+
+    expect(notifications.size).toBe(1);
+
+    const activity =
+      await getFirebaseAdminFirestore()
+        .collection("users")
+        .doc(fixture.owner.uid)
+        .collection("collaborativeActivity")
+        .where(
+          "mutationId",
+          "==",
+          fixture.request.mutationId,
+        )
+        .get();
+
+    expect(activity.size).toBe(1);
+  });
+
+  it("prevents concurrent stale resource modifications", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const secondRequest = {
+      ...fixture.request,
+      mutationId: randomUUID(),
+
+      payload: {
+        amount: 20,
+        expectedVersion: 0,
+      },
+    };
+
+    const results =
+      await Promise.allSettled([
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          fixture.request,
+          fixture.dependencies,
+        ),
+
+        executeCollaborativeMutation(
+          fixture.recipient.uid,
+          secondRequest,
+          fixture.dependencies,
+        ),
+      ]);
+
+    const successful =
+      results.filter(
+        (result) =>
+          result.status === "fulfilled",
+      );
+
+    const rejected =
+      results.filter(
+        (result) =>
+          result.status === "rejected",
+      );
+
+    expect(successful).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    expect(rejected[0]).toMatchObject({
+      reason: {
+        code: "CONFLICT",
+      },
+    });
+
+    const current =
+      (await fixture.progressRef.get()).data();
+
+    expect(current?.version).toBe(1);
+
+    expect([10, 20])
+      .toContain(current?.progress);
+
+    const failedMutationId =
+      results[0].status === "rejected"
+        ? fixture.request.mutationId
+        : secondRequest.mutationId;
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+      failedMutationId,
+    );
+  });
+});
+
+describe("collaborative mutation authorization", () => {
+  it("rejects unrelated accounts", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const outsider =
+      await createAccount();
+
+    await expect(
+      executeCollaborativeMutation(
+        outsider.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 0,
+      version: 0,
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects collaborators without the required capability", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const updated =
+      await updateOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          grantId: fixture.grant.id,
+          expectedRevision: fixture.grant.revision,
+          mode: "collaborative",
+          capabilities: ["details.edit"],
+        },
+        fixture.adapters,
+      );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          expectedGrantRevision: updated.revision,
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects read-only sharing grants", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const updated =
+      await updateOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          grantId: fixture.grant.id,
+          expectedRevision: fixture.grant.revision,
+          mode: "shared",
+          capabilities: [],
+        },
+        fixture.adapters,
+      );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          expectedGrantRevision: updated.revision,
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects stale sharing grant revisions", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await updateOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+        mode: "collaborative",
+        capabilities: [
+          "progress.add",
+          "details.edit",
+        ],
+      },
+      fixture.adapters,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects new modifications after sharing is revoked", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects new modifications after disconnection", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("preserves completed historical activity after disconnection", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const original =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(true);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(true);
+
+    const replay =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(replay).toEqual(original);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          ...fixture.request,
+          mutationId: randomUUID(),
+
+          payload: {
+            amount: 10,
+            expectedVersion: 1,
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 10,
+      version: 1,
+    });
+  });
+
+  it("rejects archived authoritative resources", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await seedSharingResource(
+      fixture.resource,
+      true,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+
+  it("rejects deleted authoritative resources", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    await testResourceRef(
+      fixture.resource,
+    ).delete();
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await expectNoCollaborativeArtifacts(
+      fixture,
+    );
+  });
+});
+
+describe("collaborative mutation atomic rollback", () => {
+  it("rolls back resource changes when notification creation fails", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    const existing = {
+      testCollision: true,
+    };
+
+    await refs.notification.create(
+      existing,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 0,
+      version: 0,
+      ownerUserId: fixture.owner.uid,
+    });
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(false);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(false);
+
+    expect(
+      (await refs.notification.get()).data(),
+    ).toEqual(existing);
+  });
+
+  it("rolls back resource changes when activity creation fails", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    const existing = {
+      testCollision: true,
+    };
+
+    await refs.activity.create(
+      existing,
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 0,
+      version: 0,
+    });
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(false);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(false);
+
+    expect(
+      (await refs.activity.get()).data(),
+    ).toEqual(existing);
+  });
+
+  it("allows a failed mutation to be retried after the conflict is removed", async () => {
+    const fixture =
+      await createCollaborativeFixture();
+
+    const refs =
+      collaborativeArtifactRefs(fixture);
+
+    await refs.notification.create({
+      testCollision: true,
+    });
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    await refs.notification.delete();
+
+    const result =
+      await executeCollaborativeMutation(
+        fixture.recipient.uid,
+        fixture.request,
+        fixture.dependencies,
+      );
+
+    expect(result.changed).toBe(true);
+
+    expect(
+      (await fixture.progressRef.get()).data(),
+    ).toMatchObject({
+      progress: 10,
+      version: 1,
+    });
+
+    expect((await refs.receipt.get()).exists)
+      .toBe(true);
+
+    expect((await refs.activity.get()).exists)
+      .toBe(true);
+
+    expect((await refs.notification.get()).exists)
+      .toBe(true);
   });
 });

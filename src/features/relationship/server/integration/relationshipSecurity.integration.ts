@@ -43,6 +43,10 @@ const protectedPaths = [
   "relationshipSharingGrants/grant-a",
 
   "users/security-owner/notifications/notification-a",
+
+  "relationshipCollaborativeMutationReceipts/receipt-a",
+
+  "users/security-owner/collaborativeActivity/activity-a",
 ];
 
 beforeAll(async () => {
