@@ -10654,3 +10654,254 @@ describe("production collaborative Goal measurement integrity", () => {
   }, 60_000);
 
 });
+
+/* =========================================================
+   Production Growth sharing integration
+========================================================= */
+
+const productionGrowthResourceTypes = [
+  "skill",
+  "learning-item",
+  "interest",
+  "development-area",
+  "career-direction",
+  "career-role",
+  "path",
+] as const;
+
+type ProductionGrowthResourceType =
+  (typeof productionGrowthResourceTypes)[number];
+
+async function createProductionGrowthFixture(
+  resourceType: ProductionGrowthResourceType,
+) {
+  const owner = await createAccount();
+  const recipient = await createAccount();
+
+  const connection = await createSharingConnection(
+    owner,
+    recipient,
+  );
+
+  const database = getFirebaseAdminFirestore();
+  const dependencies = createProductionRelationshipRegistries();
+
+  const title = `Relationship integration ${resourceType}`;
+  const timestamp = new Date().toISOString();
+
+  const mutationDependencies = {
+    database,
+    createTimestamp: () => timestamp,
+  };
+
+  const context = {
+    userId: owner.uid,
+  };
+
+  const operationId = randomUUID();
+
+  const payload = {
+    title,
+    description: "Public Growth description",
+  };
+
+  let entityId: string;
+
+  switch (resourceType) {
+    case "skill": {
+      const { executeGrowthSkillMutation } = await import(
+        "@/features/growth/server/skills/executeMutation"
+      );
+
+      const result = await executeGrowthSkillMutation(
+        {
+          ...context,
+          request: {
+            operationId,
+            operationType: "skill.createSkill",
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+      entityId = result.entityId;
+      break;
+    }
+
+    case "learning-item": {
+      const { executeGrowthLearningMutation } = await import(
+        "@/features/growth/server/learning/executeMutation"
+      );
+
+      const result = await executeGrowthLearningMutation(
+        {
+          ...context,
+          request: {
+            operationId,
+            operationType: "learning.createItem",
+            payload: {
+              ...payload,
+              type: "course",
+            },
+          },
+        },
+        mutationDependencies,
+      );
+
+      entityId = result.entityId;
+      break;
+    }
+
+    case "interest":
+    case "development-area": {
+      const { executeGrowthPersonalMutation } = await import(
+        "@/features/growth/server/personal/executeMutation"
+      );
+
+      const result = await executeGrowthPersonalMutation(
+        {
+          ...context,
+          request: {
+            operationId,
+            operationType:
+              resourceType === "interest"
+                ? "personal.createInterest"
+                : "personal.createDevelopmentArea",
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+      entityId = result.entityId;
+      break;
+    }
+
+    case "career-direction":
+    case "career-role": {
+      const { executeGrowthCareerMutation } = await import(
+        "@/features/growth/server/career/executeMutation"
+      );
+
+      const result = await executeGrowthCareerMutation(
+        {
+          ...context,
+          request: {
+            operationId,
+            operationType:
+              resourceType === "career-direction"
+                ? "career.createDirection"
+                : "career.createRole",
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+      entityId = result.entityId;
+      break;
+    }
+
+    case "path": {
+      const { executeGrowthPathMutation } = await import(
+        "@/features/growth/server/paths/executeMutation"
+      );
+
+      const result = await executeGrowthPathMutation(
+        {
+          ...context,
+          request: {
+            operationId,
+            operationType: "path.createPath",
+            payload,
+          },
+        },
+        mutationDependencies,
+      );
+
+      entityId = result.entityId;
+      break;
+    }
+  }
+
+  const resource = {
+    module: "growth" as const,
+    resourceType,
+    resourceId: entityId,
+    ownerUserId: owner.uid,
+  };
+
+  const selection = {
+    relationshipId: connection.relationshipId,
+    resource,
+    mode: "shared" as const,
+    capabilities: [],
+  };
+
+  const grant = await createOwnedSharingGrant(
+    owner.uid,
+    selection,
+    dependencies.resources,
+  );
+
+  const retrieve = () => getSharedResource(
+    recipient.uid,
+    { grantId: grant.id },
+    dependencies.resources,
+  );
+
+  return {
+    owner,
+    recipient,
+    connection,
+    database,
+    dependencies,
+    entityId,
+    title,
+    resource,
+    selection,
+    grant,
+    retrieve,
+  };
+}
+
+describe("production Growth sharing", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s sharing",
+    (resourceType) => {
+      it("shares a canonically persisted Growth resource", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const result = await fixture.retrieve();
+
+        expect(result.resource).toEqual(fixture.resource);
+
+        expect(result.summary.title).toBe(fixture.title);
+
+        expect(result.permissions.canView).toBe(true);
+        expect(result.permissions.canCollaborate).toBe(false);
+
+        expect(result.content).toBeDefined();
+      }, 30_000);
+
+      it("conceals the shared resource from unrelated accounts", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const outsider = await createAccount();
+
+        await expect(
+          getSharedResource(
+            outsider.uid,
+            { grantId: fixture.grant.id },
+            fixture.dependencies.resources,
+          ),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+      }, 30_000);
+    },
+  );
+});
