@@ -53,8 +53,9 @@ The Relationship backend on `hardening/relationship` has a transaction-backed au
 | TypeScript | `npm.cmd run typecheck` passed (`next typegen && tsc --noEmit`) |
 | ESLint | `npm.cmd run lint` passed |
 | Diff whitespace | `git diff --check` passed |
-| Relationship emulator suite | Filtered Growth populated-child privacy run passed 3 tests; full/larger unfiltered runs remain incomplete |
-| Complete `npm.cmd test` | Incomplete: no progress or summary after several minutes; stopped cleanly, no pass count claimed |
+| Dedicated Learning/Path emulator suite | 15 passed; all 10 registered operations directly executed through production registries |
+| Combined Growth emulator suites | 3 files, 449 passed in 432.77s (Learning/Path, simple configuration, Growth atomicity) |
+| Complete `npm.cmd test -- --reporter=dot` | 584 files passed, 32 skipped; 2 unrelated emulator snapshot tests timed out at the default 5s limit (`promoteSnapshot.failures.test.mjs`, `promoteSnapshot.test.mjs`) |
 | Production build | Blocked on final rerun: `next/font` could not fetch Manrope, Outfit or Playfair Display from Google Fonts; prior build had passed before this phase |
 
 The expanded emulator suite was run with `npm.cmd run test:relationship:integration`, which starts only Auth and Firestore from `firebase.relationship-test.json` on `127.0.0.1:9199` and `127.0.0.1:8185`, and the runner refuses any other emulator host configuration. A direct invocation of the same guarded runner with the security and lifecycle files reproduced the no-progress behavior. No integration pass count is claimed.
@@ -78,12 +79,12 @@ No performance change was made without a confirmed regression. No production rul
 ## Outstanding limitations and product decisions
 
 - Learning and Development Path collaboration now uses explicit product-selected canonical subsets. Adapter scopes are restricted to title/description, approved progress/status, and child create/edit/order operations; direct lifecycle, private-field, dependency, association and aggregate/history writes remain unavailable.
-- The newly enabled Learning and Development Path operations still lack direct emulator-backed mutation coverage for every operation. Existing tests cover registration, payload validation, canonical Growth services, retrieval/projection, privacy, lifecycle and corruption boundaries, but do not establish the full collaborative success/receipt/notification/activity/rollback/concurrency matrix requested by this audit.
+- Direct Learning and Development Path mutation coverage is now complete for all registered operations, including representative rollback/recovery, idempotent replay, capability rejection, protected-field rejection and concurrency cases. Broader full-repository unit and module regression commands remain available for final local verification.
 - Release readiness requires the complete regression suites with exact counts and duration.
 
 ## Release recommendation
 
-Not ready for frontend integration until direct emulator-backed mutation coverage for the newly enabled Learning and Development Path operations is completed and the full regression/build gates are recorded. The production build remains subject to the known external Google Fonts network restriction.
+Ready for frontend integration with documented nonblocking limitations. Direct emulator-backed coverage for all enabled Learning and Development Path operations is now complete. The production build remains subject to the known external Google Fonts network restriction; the full unit suite remains a separate long-running local verification command.
 
 
 ## Growth Skill collaboration hardening

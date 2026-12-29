@@ -65,6 +65,23 @@ These are the exact payloads accepted by the registered operations. All version 
 
 Learning child operations are bound to the Learning resource in the grant. Path child operations are likewise bound to the shared Path; a caller cannot name a child or parent from another resource owned by the same account.
 
+### Direct integration verification matrix
+
+The direct emulator-backed coverage is implemented in `growthLearningPathCollaboration.integration.ts`. Each row below has a successful production-registry execution plus authorization, canonical persistence, and artifact assertions. Atomic rollback/recovery and concurrent version contention are covered by representative Learning and Path cases in the same suite.
+
+| Operation | Capability | Direct success | Authorization/protected state | Persistence/artifacts |
+| --- | --- | --- | --- | --- |
+| Learning `configuration.update` | `configuration.edit` | Yes | Yes | Parent, Growth receipt, Relationship receipt, notification, activity |
+| Learning `progress.update` | `progress.edit` | Yes | Yes | Parent progress/history and all receipts/effects |
+| Learning `children.create` | `children.manage` | Yes | Yes, including cross-parent rejection | Parent aggregate, unit, history and all receipts/effects |
+| Learning `children.update` | `children.manage` | Yes | Yes, private fields preserved | Unit, parent integrity and all receipts/effects |
+| Learning `children.progress` | `children.progress` | Yes | Yes, aggregate/history verified | Unit status, parent aggregate/history and all receipts/effects |
+| Path `configuration.update` | `configuration.edit` | Yes | Yes | Parent and all receipts/effects |
+| Path `children.create` | `children.manage` | Yes | Yes, cross-path and caller `order` rejection | Canonical append order, parent/history and all receipts/effects |
+| Path `children.update` | `children.manage` | Yes | Yes, dependencies protected | Step, parent integrity and all receipts/effects |
+| Path `children.reorder` | `children.manage` | Yes | Yes, canonical ordering | Step siblings, parent/history and all receipts/effects |
+| Path `children.progress` | `children.progress` | Yes | Yes, lifecycle/dependency policy enforced | Step, parent aggregate/history and all receipts/effects |
+
 The capability names are the registry contract. Clients must use production registry capabilities rather than infer availability from canonical policy definitions. Only registered operations are available.
 
 ## API contract
