@@ -910,3 +910,262 @@ describe("Growth collaborative Skill configuration atomicity", () => {
     ).toBe("Updated shared Skill");
   });
 });
+
+/* =========================================================
+   Collaborative Skill no-op and idempotency verification
+========================================================= */
+
+describe("Growth collaborative Skill no-op and idempotency", () => {
+  it("preserves the canonical Skill when presentation values are unchanged", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: fixture.canonical.title,
+      description: fixture.canonical.description,
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result).toMatchObject({
+      mutationId: request.mutationId,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      changed: false,
+      notificationId: null,
+    });
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("persists both receipts for an unchanged mutation", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: fixture.canonical.title,
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    const growthReceipt =
+      await fixture.growthReceiptReference(
+        request.mutationId,
+      ).get();
+
+    expect(growthReceipt.exists).toBe(true);
+
+    expect(growthReceipt.data()).toMatchObject({
+      userId: fixture.owner.uid,
+      operationType: "skill.updateSkill",
+      completedAt: result.completedAt,
+      result: {
+        entityId: fixture.skillId,
+        version: fixture.canonical.version,
+        changed: false,
+      },
+    });
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      ),
+    ).toMatchObject({
+      mutationId: request.mutationId,
+      result,
+    });
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("replays a successful mutation without applying the update twice", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Idempotent Skill update",
+    });
+
+    const first = await fixture.execute(request);
+
+    const canonicalAfterFirst =
+      await fixture.readCanonical();
+
+    const receiptReference =
+      fixture.growthReceiptReference(
+        request.mutationId,
+      );
+
+    const receiptAfterFirst =
+      (await receiptReference.get()).data();
+
+    const relationshipReceiptAfterFirst =
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      );
+
+    const replay = await fixture.execute(request);
+
+    expect(replay).toEqual(first);
+
+    expect(replay.notificationId)
+      .toBe(first.notificationId);
+
+    expect(await fixture.readCanonical())
+      .toEqual(canonicalAfterFirst);
+
+    expect(canonicalAfterFirst.version)
+      .toBe(fixture.canonical.version + 1);
+
+    expect((await receiptReference.get()).data())
+      .toEqual(receiptAfterFirst);
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      ),
+    ).toEqual(relationshipReceiptAfterFirst);
+  });
+
+  it("replays an unchanged mutation without modifying canonical state", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: fixture.canonical.title,
+    });
+
+    const first = await fixture.execute(request);
+
+    const receiptReference =
+      fixture.growthReceiptReference(
+        request.mutationId,
+      );
+
+    const receiptBeforeReplay =
+      (await receiptReference.get()).data();
+
+    const replay = await fixture.execute(request);
+
+    expect(replay).toEqual(first);
+    expect(replay.changed).toBe(false);
+    expect(replay.notificationId).toBeNull();
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+
+    expect((await receiptReference.get()).data())
+      .toEqual(receiptBeforeReplay);
+  });
+
+  it("rejects reuse of a mutation ID with a different payload", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const original = fixture.createRequest({
+      title: "Original collaborative update",
+    });
+
+    const result = await fixture.execute(original);
+
+    const canonicalAfterOriginal =
+      await fixture.readCanonical();
+
+    const receiptReference =
+      fixture.growthReceiptReference(
+        original.mutationId,
+      );
+
+    const originalReceipt =
+      (await receiptReference.get()).data();
+
+    const conflicting = fixture.createRequest(
+      {
+        title: "Conflicting collaborative update",
+      },
+      original.payload.expectedVersion,
+      original.mutationId,
+    );
+
+    await expect(
+      fixture.execute(conflicting),
+    ).rejects.toThrow();
+
+    expect(await fixture.readCanonical())
+      .toEqual(canonicalAfterOriginal);
+
+    expect((await receiptReference.get()).data())
+      .toEqual(originalReceipt);
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        original.mutationId,
+      ),
+    ).toMatchObject({
+      result,
+    });
+  });
+
+  it("accepts distinct mutation IDs for successive canonical versions", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const firstRequest = fixture.createRequest({
+      title: "First collaborative update",
+    });
+
+    const first = await fixture.execute(firstRequest);
+
+    const intermediate =
+      await fixture.readCanonical();
+
+    const secondRequest = fixture.createRequest(
+      {
+        title: "Second collaborative update",
+      },
+      intermediate.version,
+    );
+
+    const second = await fixture.execute(secondRequest);
+
+    expect(first.changed).toBe(true);
+    expect(second.changed).toBe(true);
+
+    expect(first.mutationId)
+      .not.toBe(second.mutationId);
+
+    expect(first.notificationId)
+      .not.toBe(second.notificationId);
+
+    const final = await fixture.readCanonical();
+
+    expect(final).toEqual({
+      ...fixture.canonical,
+      title: "Second collaborative update",
+      normalizedTitle: "second collaborative update",
+      version: fixture.canonical.version + 2,
+      updatedAt: second.completedAt,
+    });
+
+    for (const request of [firstRequest, secondRequest]) {
+      expect(
+        (
+          await fixture.growthReceiptReference(
+            request.mutationId,
+          ).get()
+        ).exists,
+      ).toBe(true);
+
+      expect(
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        ),
+      ).toBeDefined();
+    }
+  });
+});
