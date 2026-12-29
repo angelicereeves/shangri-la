@@ -20036,3 +20036,344 @@ describe("production Growth canonical recovery and revocation", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth nested corruption revocation integrity
+========================================================= */
+
+async function verifyProductionGrowthNestedRevocation(
+  fixture: ProductionGrowthPrivacyFixture,
+  corrupt: () => Promise<unknown>,
+  repair: () => Promise<unknown>,
+  readNestedState: () => Promise<unknown>,
+) {
+  const baseline =
+    await captureProductionGrowthNestedListingBaseline(
+      fixture,
+    );
+
+  const {
+    revokeOwnedSharingGrant,
+    reshareOwnedGrant,
+  } = await import(
+    "../sharing/sharingGrantMutations"
+  );
+
+  await corrupt();
+
+  const corruptedBefore = await readNestedState();
+
+  await assertProductionGrowthNestedListingFailure(
+    fixture,
+    baseline,
+  );
+
+  // Recipients cannot revoke the owner's grant.
+  await expect(
+    revokeOwnedSharingGrant(
+      fixture.recipient.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    ),
+  ).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  expect(
+    await readProductionGrowthGrant(fixture),
+  ).toStrictEqual(fixture.grant);
+
+  // Revocation must succeed independently of
+  // nested canonical content integrity.
+  const revoked =
+    await revokeProductionGrowthGrant(fixture);
+
+  expect(revoked).toMatchObject({
+    id: fixture.grant.id,
+    status: "revoked",
+    revision: fixture.grant.revision + 1,
+    resource: fixture.resource,
+    createdAt: fixture.grant.createdAt,
+  });
+
+  expect(
+    await readProductionGrowthGrant(fixture),
+  ).toStrictEqual(revoked);
+
+  await assertProductionGrowthListingReadOnly(
+    [fixture],
+    async () => {
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      expect(
+        await baseline.list(),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      expect(
+        await baseline.discover(),
+      ).toStrictEqual(baseline.discovery);
+
+      expect(
+        await baseline.readSummary(),
+      ).toStrictEqual(baseline.summary);
+    },
+  );
+
+  expect(
+    await readNestedState(),
+  ).toStrictEqual(corruptedBefore);
+
+  // Administrative repair must not reactivate
+  // the revoked grant.
+  await repair();
+
+  const repairedBefore = await readNestedState();
+
+  await assertProductionGrowthListingReadOnly(
+    [fixture],
+    async () => {
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+
+      expect(
+        await baseline.list(),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+
+      expect(
+        await baseline.discover(),
+      ).toStrictEqual(baseline.discovery);
+
+      expect(
+        await readProductionGrowthGrant(fixture),
+      ).toStrictEqual(revoked);
+    },
+  );
+
+  // Stale revisions cannot restore authorization.
+  await expect(
+    reshareOwnedGrant(
+      fixture.owner.uid,
+      {
+        grantId: revoked.id,
+        expectedRevision: fixture.grant.revision,
+        mode: "shared",
+        capabilities: [],
+      },
+      fixture.dependencies.resources,
+    ),
+  ).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+
+  expect(
+    await readProductionGrowthGrant(fixture),
+  ).toStrictEqual(revoked);
+
+  // Explicit resharing is required.
+  const reshared = await reshareOwnedGrant(
+    fixture.owner.uid,
+    {
+      grantId: revoked.id,
+      expectedRevision: revoked.revision,
+      mode: "shared",
+      capabilities: [],
+    },
+    fixture.dependencies.resources,
+  );
+
+  expect(reshared).toMatchObject({
+    id: fixture.grant.id,
+    status: "active",
+    revision: revoked.revision + 1,
+    resource: fixture.resource,
+    createdAt: fixture.grant.createdAt,
+  });
+
+  expect(
+    await readProductionGrowthGrant(fixture),
+  ).toStrictEqual(reshared);
+
+  const recovered = await fixture.retrieve();
+
+  expect(recovered.resource).toStrictEqual(
+    baseline.shared.resource,
+  );
+
+  expect(recovered.content).toStrictEqual(
+    baseline.shared.content,
+  );
+
+  const listing = await baseline.list();
+
+  expect(listing.items).toHaveLength(1);
+  expect(listing.items[0].grantId).toBe(reshared.id);
+
+  expect(listing.items[0].summary).toStrictEqual(
+    baseline.summary,
+  );
+
+  expect(listing.nextCursor).toBeNull();
+
+  expect(
+    await readNestedState(),
+  ).toStrictEqual(repairedBefore);
+}
+
+describe("production Growth nested corruption revocation integrity", () => {
+  it("permits revocation during malformed Learning unit corruption", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const reference = setup.firstReference;
+    const canonical = (await reference.get()).data();
+
+    if (!canonical) {
+      throw new Error("Expected canonical Learning unit.");
+    }
+
+    await verifyProductionGrowthNestedRevocation(
+      setup.fixture,
+      () => reference.set({
+        ...canonical,
+        title: 12345,
+      }),
+      () => reference.set(canonical),
+      async () => {
+        const snapshot = await reference.get();
+
+        return {
+          data: snapshot.data(),
+          updateTime: snapshot.updateTime,
+        };
+      },
+    );
+  }, 30_000);
+
+  it("permits revocation during Learning aggregate corruption", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const { reference, canonical } =
+      await readProductionGrowthCanonical(
+        setup.fixture,
+      );
+
+    await verifyProductionGrowthNestedRevocation(
+      setup.fixture,
+      () => reference.set({
+        ...canonical,
+        totalUnits: 4,
+        completedUnits: 1,
+        progressBasisPoints: 2500,
+      }),
+      () => reference.set(canonical),
+      async () => {
+        const snapshot = await reference.get();
+
+        return {
+          data: snapshot.data(),
+          updateTime: snapshot.updateTime,
+        };
+      },
+    );
+  }, 30_000);
+
+  it("permits revocation during malformed Path step corruption", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await verifyProductionGrowthNestedRevocation(
+      setup.fixture,
+      () => setup.firstReference.set({
+        ...setup.firstCanonical,
+        title: 12345,
+      }),
+      () => setup.firstReference.set(
+        setup.firstCanonical,
+      ),
+      async () => {
+        const snapshot =
+          await setup.firstReference.get();
+
+        return {
+          data: snapshot.data(),
+          updateTime: snapshot.updateTime,
+        };
+      },
+    );
+  }, 30_000);
+
+  it("permits revocation during malformed Path historical event corruption", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const event = setup.events[1];
+    const canonical = event.data();
+
+    await verifyProductionGrowthNestedRevocation(
+      setup.fixture,
+      () => event.ref.set({
+        ...canonical,
+        operationId: 12345,
+      }),
+      () => event.ref.set(canonical),
+      async () => {
+        const snapshot = await event.ref.get();
+
+        return {
+          data: snapshot.data(),
+          updateTime: snapshot.updateTime,
+        };
+      },
+    );
+  }, 30_000);
+
+  it("permits revocation during Path historical reconciliation divergence", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await verifyProductionGrowthNestedRevocation(
+      setup.fixture,
+      async () => {
+        await setup.firstReference.set({
+          ...setup.firstCanonical,
+          order: Math.max(
+            setup.firstCanonical.order,
+            setup.secondCanonical.order,
+          ) + 10,
+        });
+
+        await assertProductionPathCanonicalAggregateValid(
+          setup,
+        );
+      },
+      () => setup.firstReference.set(
+        setup.firstCanonical,
+      ),
+      async () => {
+        const snapshot =
+          await setup.firstReference.get();
+
+        return {
+          data: snapshot.data(),
+          updateTime: snapshot.updateTime,
+        };
+      },
+    );
+  }, 30_000);
+});
