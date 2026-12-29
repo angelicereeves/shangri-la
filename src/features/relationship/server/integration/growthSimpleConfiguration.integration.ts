@@ -148,11 +148,42 @@ async function createCanonicalResource(
   const title = `Integration ${resourceType}`;
   const description = "Original public description";
 
-  const payload = {
+  const commonPayload = {
     title,
     description,
     favorite: true,
   };
+
+  const payload = (() => {
+    switch (resourceType) {
+      case "interest":
+        return {
+          ...commonPayload,
+          motivation: "Private interest motivation",
+          notes: "Private interest notes",
+        };
+
+      case "development-area":
+        return {
+          ...commonPayload,
+          motivation: "Private development motivation",
+          notes: "Private development notes",
+          desiredOutcome: "Protected development outcome",
+        };
+
+      case "career-direction":
+        return {
+          ...commonPayload,
+          motivation: "Private career motivation",
+          desiredOutcome: "Protected career outcome",
+        };
+
+      case "career-role":
+        return {
+          ...commonPayload,
+        };
+    }
+  })();
 
   const input = {
     userId: ownerUserId,
@@ -1128,6 +1159,810 @@ describe.each(resourceTypes)(
 
       expect(await fixture.readCanonical())
         .toEqual(latest);
+    });
+  },
+);
+
+/* =========================================================
+   Mutation security and side-effect integrity
+========================================================= */
+
+async function createSimpleConfigurationEffectsFixture(
+  resourceType: ResourceType,
+) {
+  const fixture =
+    await createSimpleConfigurationFixture(resourceType);
+
+  const {
+    userNotificationsAdminRef,
+    collaborativeActivityCollectionAdminRef,
+  } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  async function readEffects() {
+    const [
+      ownerNotifications,
+      collaboratorNotifications,
+      ownerActivity,
+      collaboratorActivity,
+    ] = await Promise.all([
+      userNotificationsAdminRef(fixture.owner.uid).get(),
+      userNotificationsAdminRef(fixture.collaborator.uid).get(),
+      collaborativeActivityCollectionAdminRef(
+        fixture.owner.uid,
+      ).get(),
+      collaborativeActivityCollectionAdminRef(
+        fixture.collaborator.uid,
+      ).get(),
+    ]);
+
+    function records(
+      snapshot: typeof ownerNotifications,
+    ) {
+      return snapshot.docs
+        .map((document) => ({
+          id: document.id,
+          data: document.data(),
+        }))
+        .sort((left, right) =>
+          left.id.localeCompare(right.id),
+        );
+    }
+
+    return {
+      ownerNotifications: records(ownerNotifications),
+      collaboratorNotifications: records(
+        collaboratorNotifications,
+      ),
+      ownerActivity: records(ownerActivity),
+      collaboratorActivity: records(collaboratorActivity),
+    };
+  }
+
+  const baseline = await readEffects();
+
+  return {
+    ...fixture,
+    readEffects,
+    baseline,
+  };
+}
+
+type SimpleEffectsFixture = Awaited<
+  ReturnType<typeof createSimpleConfigurationEffectsFixture>
+>;
+
+async function expectRejectedSimpleMutation(
+  fixture: SimpleEffectsFixture,
+  request: ReturnType<SimpleEffectsFixture["createRequest"]>,
+  actorUserId = fixture.collaborator.uid,
+) {
+  const canonicalBefore = await fixture.readCanonical();
+  const effectsBefore = await fixture.readEffects();
+
+  const growthReference =
+    fixture.growthReceiptReference(request.mutationId);
+
+  expect((await growthReference.get()).exists)
+    .toBe(false);
+
+  await expect(
+    fixture.execute(request, actorUserId),
+  ).rejects.toThrow();
+
+  expect(await fixture.readCanonical())
+    .toEqual(canonicalBefore);
+
+  expect(await fixture.readEffects())
+    .toEqual(effectsBefore);
+
+  expect((await growthReference.get()).exists)
+    .toBe(false);
+
+  expect(
+    await fixture.readRelationshipReceipt(
+      request.mutationId,
+    ),
+  ).toBeNull();
+}
+
+const invalidConfigurationUpdates = [
+  {
+    name: "empty update",
+    updates: {},
+  },
+  {
+    name: "empty title",
+    updates: { title: "" },
+  },
+  {
+    name: "whitespace-only title",
+    updates: { title: "   " },
+  },
+  {
+    name: "oversized title",
+    updates: { title: "x".repeat(201) },
+  },
+  {
+    name: "oversized description",
+    updates: { description: "x".repeat(5001) },
+  },
+  {
+    name: "null title",
+    updates: { title: null },
+  },
+  {
+    name: "numeric title",
+    updates: { title: 42 },
+  },
+  {
+    name: "object description",
+    updates: { description: { text: "Invalid" } },
+  },
+  {
+    name: "ownership change",
+    updates: {
+      title: "Unauthorized change",
+      userId: "different-owner",
+    },
+  },
+  {
+    name: "entity identifier change",
+    updates: {
+      title: "Unauthorized change",
+      id: "different-entity",
+    },
+  },
+  {
+    name: "favorite change",
+    updates: {
+      title: "Unauthorized change",
+      favorite: false,
+    },
+  },
+  {
+    name: "organization change",
+    updates: {
+      title: "Unauthorized change",
+      organization: null,
+    },
+  },
+  {
+    name: "tag change",
+    updates: {
+      title: "Unauthorized change",
+      tagIds: [],
+    },
+  },
+  {
+    name: "archive change",
+    updates: {
+      title: "Unauthorized change",
+      archivedAt: null,
+    },
+  },
+  {
+    name: "version change",
+    updates: {
+      title: "Unauthorized change",
+      version: 99,
+    },
+  },
+  {
+    name: "schema version change",
+    updates: {
+      title: "Unauthorized change",
+      schemaVersion: 99,
+    },
+  },
+  {
+    name: "normalized title override",
+    updates: {
+      title: "Unauthorized change",
+      normalizedTitle: "injected",
+    },
+  },
+  {
+    name: "creation timestamp change",
+    updates: {
+      title: "Unauthorized change",
+      createdAt: "2020-01-01T00:00:00.000Z",
+    },
+  },
+  {
+    name: "update timestamp change",
+    updates: {
+      title: "Unauthorized change",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+    },
+  },
+  {
+    name: "private motivation change",
+    updates: {
+      title: "Unauthorized change",
+      motivation: "Injected motivation",
+    },
+  },
+  {
+    name: "private notes change",
+    updates: {
+      title: "Unauthorized change",
+      notes: "Injected notes",
+    },
+  },
+  {
+    name: "desired outcome change",
+    updates: {
+      title: "Unauthorized change",
+      desiredOutcome: "Injected outcome",
+    },
+  },
+  {
+    name: "career status change",
+    updates: {
+      title: "Unauthorized change",
+      status: "completed",
+    },
+  },
+  {
+    name: "target date change",
+    updates: {
+      title: "Unauthorized change",
+      targetDate: "2027-01-01",
+    },
+  },
+  {
+    name: "skill association change",
+    updates: {
+      title: "Unauthorized change",
+      skillIds: [],
+    },
+  },
+  {
+    name: "path association change",
+    updates: {
+      title: "Unauthorized change",
+      pathIds: [],
+    },
+  },
+  {
+    name: "career direction association change",
+    updates: {
+      title: "Unauthorized change",
+      directionIds: [],
+    },
+  },
+  {
+    name: "skill requirements change",
+    updates: {
+      title: "Unauthorized change",
+      skillRequirements: [],
+    },
+  },
+  {
+    name: "responsibilities change",
+    updates: {
+      title: "Unauthorized change",
+      responsibilities: [],
+    },
+  },
+  {
+    name: "qualifications change",
+    updates: {
+      title: "Unauthorized change",
+      qualifications: [],
+    },
+  },
+];
+
+describe.each(resourceTypes)(
+  "Growth simple configuration security: %s",
+  (resourceType) => {
+    it.each(invalidConfigurationUpdates)(
+      "rejects $name without persistent side effects",
+      async ({ updates }) => {
+        const fixture =
+          await createSimpleConfigurationEffectsFixture(
+            resourceType,
+          );
+
+        const request = fixture.createRequest({
+          title: "Valid placeholder",
+        });
+
+        const invalidRequest = {
+          ...request,
+          payload: {
+            ...request.payload,
+            updates,
+          },
+        } as unknown as typeof request;
+
+        await expectRejectedSimpleMutation(
+          fixture,
+          invalidRequest,
+        );
+      },
+    );
+
+    it.each([
+      0,
+      -1,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 1,
+    ])(
+      "rejects invalid expected version %s",
+      async (expectedVersion) => {
+        const fixture =
+          await createSimpleConfigurationEffectsFixture(
+            resourceType,
+          );
+
+        await expectRejectedSimpleMutation(
+          fixture,
+          fixture.createRequest(
+            { title: "Invalid version update" },
+            expectedVersion,
+          ),
+        );
+      },
+    );
+
+    it("rejects a future canonical version", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        fixture.createRequest(
+          { title: "Future version update" },
+          fixture.canonical.version + 1,
+        ),
+      );
+    });
+
+    it("rejects a stale canonical version after a successful update", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const first = await fixture.execute(
+        fixture.createRequest({
+          title: "Committed canonical update",
+        }),
+      );
+
+      expect(first.changed).toBe(true);
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        fixture.createRequest({
+          title: "Stale canonical update",
+        }),
+      );
+    });
+
+    it("rejects a stale grant revision", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Invalid grant revision",
+      });
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        {
+          ...request,
+          expectedGrantRevision:
+            fixture.grant.revision + 1,
+        },
+      );
+    });
+
+    it("rejects unsupported collaborative operations", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Unsupported operation",
+      });
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        {
+          ...request,
+          operation: "progress.update",
+        },
+      );
+    });
+
+    it("rejects unknown resource identifiers", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Unknown resource update",
+      });
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        {
+          ...request,
+          resource: {
+            ...request.resource,
+            resourceId: randomUUID(),
+          },
+        },
+      );
+    });
+
+    it("rejects an unrelated actor", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const outsider = await createAccount();
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        fixture.createRequest({
+          title: "Outsider update",
+        }),
+        outsider.uid,
+      );
+    });
+
+    it("rejects owner use of the collaborative mutation endpoint", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      await expectRejectedSimpleMutation(
+        fixture,
+        fixture.createRequest({
+          title: "Owner collaborative update",
+        }),
+        fixture.owner.uid,
+      );
+    });
+
+    it("preserves populated protected canonical fields", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      switch (resourceType) {
+        case "interest":
+          expect(fixture.canonical).toMatchObject({
+            motivation: "Private interest motivation",
+            notes: "Private interest notes",
+            favorite: true,
+          });
+          break;
+
+        case "development-area":
+          expect(fixture.canonical).toMatchObject({
+            motivation: "Private development motivation",
+            notes: "Private development notes",
+            desiredOutcome: "Protected development outcome",
+            favorite: true,
+          });
+          break;
+
+        case "career-direction":
+          expect(fixture.canonical).toMatchObject({
+            motivation: "Private career motivation",
+            desiredOutcome: "Protected career outcome",
+            favorite: true,
+          });
+          break;
+
+        case "career-role":
+          expect(fixture.canonical).toMatchObject({
+            favorite: true,
+          });
+          break;
+      }
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title: "Protected field verification",
+          description: "Updated public description",
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "Protected field verification",
+        normalizedTitle: "protected field verification",
+        description: "Updated public description",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+  },
+);
+
+/* =========================================================
+   Notification and activity persistence
+========================================================= */
+
+describe.each(resourceTypes)(
+  "Growth simple configuration side effects: %s",
+  (resourceType) => {
+    it("creates exactly one owner notification and activity record", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Notification integrity update",
+        description: "Activity integrity update",
+      });
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(true);
+      expect(result.notificationId).toEqual(
+        expect.any(String),
+      );
+
+      const after = await fixture.readEffects();
+
+      const notifications =
+        after.ownerNotifications.filter(
+          (record) =>
+            !fixture.baseline.ownerNotifications.some(
+              (previous) => previous.id === record.id,
+            ),
+        );
+
+      const activity =
+        after.ownerActivity.filter(
+          (record) =>
+            !fixture.baseline.ownerActivity.some(
+              (previous) => previous.id === record.id,
+            ),
+        );
+
+      expect(notifications).toHaveLength(1);
+      expect(activity).toHaveLength(1);
+
+      expect(notifications[0].id)
+        .toBe(result.notificationId);
+
+      expect(notifications[0].data).toMatchObject({
+        id: result.notificationId,
+        type: "collaboration.resource.changed",
+        recipientUserId: fixture.owner.uid,
+        actorUserId: fixture.collaborator.uid,
+        mutationId: request.mutationId,
+        resource: fixture.resource,
+        operation: "configuration.update",
+        mandatory: true,
+        createdAt: result.completedAt,
+        readAt: null,
+        change: {
+          resourceTitle: "Notification integrity update",
+          changedFields: ["title", "description"],
+        },
+      });
+
+      expect(activity[0].data).toMatchObject({
+        mutationId: request.mutationId,
+        notificationId: result.notificationId,
+        actorUserId: fixture.collaborator.uid,
+        ownerUserId: fixture.owner.uid,
+        grantId: fixture.grant.id,
+        grantRevision: fixture.grant.revision,
+        resource: fixture.resource,
+        operation: "configuration.update",
+        capability: "configuration.edit",
+        occurredAt: result.completedAt,
+        change: {
+          resourceTitle: "Notification integrity update",
+          changedFields: ["title", "description"],
+        },
+      });
+
+      expect(after.collaboratorNotifications)
+        .toEqual(fixture.baseline.collaboratorNotifications);
+    });
+
+    it("reports only the title when the title changes", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title: "Title-only notification",
+        }),
+      );
+
+      const effects = await fixture.readEffects();
+
+      const notification =
+        effects.ownerNotifications.find(
+          (record) =>
+            record.id === result.notificationId,
+        );
+
+      expect(notification?.data).toMatchObject({
+        change: {
+          resourceTitle: "Title-only notification",
+          changedFields: ["title"],
+        },
+      });
+    });
+
+    it("reports only the description when the description changes", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          description: "Description-only notification",
+        }),
+      );
+
+      const effects = await fixture.readEffects();
+
+      const notification =
+        effects.ownerNotifications.find(
+          (record) =>
+            record.id === result.notificationId,
+        );
+
+      expect(notification?.data).toMatchObject({
+        change: {
+          resourceTitle: fixture.canonical.title,
+          changedFields: ["description"],
+        },
+      });
+    });
+
+    it("does not persist notifications or activity for no-op mutations", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      expect(
+        (
+          await fixture.growthReceiptReference(
+            request.mutationId,
+          ).get()
+        ).exists,
+      ).toBe(true);
+
+      expect(
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        ),
+      ).toMatchObject({ result });
+    });
+
+    it("does not duplicate notifications or activity on replay", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Replay side-effect verification",
+      });
+
+      const first = await fixture.execute(request);
+
+      expect(first.changed).toBe(true);
+
+      const after = await fixture.readEffects();
+
+      expect(await fixture.execute(request))
+        .toEqual(first);
+
+      expect(await fixture.readEffects())
+        .toEqual(after);
+    });
+
+    it("does not create side effects when replaying a no-op", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const first = await fixture.execute(request);
+
+      expect(first.changed).toBe(false);
+
+      expect(await fixture.execute(request))
+        .toEqual(first);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+    });
+
+    it("creates distinct notifications for distinct committed mutations", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const first = await fixture.execute(
+        fixture.createRequest({
+          title: "First notification",
+        }),
+      );
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      const second = await fixture.execute(
+        fixture.createRequest(
+          { title: "Second notification" },
+          intermediate.version,
+        ),
+      );
+
+      expect(first.changed).toBe(true);
+      expect(second.changed).toBe(true);
+
+      expect(first.notificationId)
+        .not.toBe(second.notificationId);
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 2,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 2,
+        );
+
+      expect(effects.collaboratorNotifications)
+        .toEqual(
+          fixture.baseline.collaboratorNotifications,
+        );
     });
   },
 );
