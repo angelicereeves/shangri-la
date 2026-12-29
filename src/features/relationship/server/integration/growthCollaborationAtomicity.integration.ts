@@ -3904,3 +3904,276 @@ describe("Growth Skill owner and collaborator concurrency", () => {
     ).toHaveLength(1);
   });
 });
+
+/* =========================================================
+   Collaborative Skill commit-time atomicity
+========================================================= */
+
+describe("Growth collaborative Skill commit-time atomicity", () => {
+  it.each([
+    "notification",
+    "activity",
+  ] as const)(
+    "rolls back the entire mutation when the %s document already exists",
+    async (collisionTarget) => {
+      const fixture =
+        await createGrowthSkillActivityFixture();
+
+      const request = fixture.createRequest({
+        title: "Commit collision Skill update",
+        description: "Must not persist during collision",
+      });
+
+      const initial =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const snapshot of [
+        initial.notification,
+        initial.activity,
+        initial.relationshipReceipt,
+        initial.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(false);
+      }
+
+      const collisionReference =
+        initial[collisionTarget].ref;
+
+      const sentinel = {
+        collisionMarker: randomUUID(),
+        preserved: true,
+      };
+
+      await collisionReference.create(sentinel);
+
+      const baselineEffects =
+        await fixture.readEffects();
+
+      const baselineCanonical =
+        await fixture.readCanonical();
+
+      await expect(
+        fixture.execute(request),
+      ).rejects.toThrow();
+
+      expect(await fixture.readCanonical())
+        .toEqual(baselineCanonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(baselineEffects);
+
+      const failed =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(failed[collisionTarget].exists)
+        .toBe(true);
+
+      expect(failed[collisionTarget].data())
+        .toEqual(sentinel);
+
+      const otherTarget =
+        collisionTarget === "notification"
+          ? "activity"
+          : "notification";
+
+      expect(failed[otherTarget].exists)
+        .toBe(false);
+
+      expect(failed.relationshipReceipt.exists)
+        .toBe(false);
+
+      expect(failed.growthReceipt.exists)
+        .toBe(false);
+
+      await collisionReference.delete();
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      const recovered =
+        await fixture.execute(request);
+
+      expect(recovered.changed).toBe(true);
+
+      expect(await fixture.readCanonical())
+        .toEqual({
+          ...fixture.canonical,
+          title: "Commit collision Skill update",
+          normalizedTitle:
+            "commit collision skill update",
+          description:
+            "Must not persist during collision",
+          version: fixture.canonical.version + 1,
+          updatedAt: recovered.completedAt,
+        });
+
+      const committed =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const snapshot of [
+        committed.notification,
+        committed.activity,
+        committed.relationshipReceipt,
+        committed.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(true);
+      }
+
+      expect(committed[collisionTarget].data())
+        .not.toEqual(sentinel);
+
+      const committedEffects =
+        await fixture.readEffects();
+
+      expect(
+        findNewGrowthEffectRecords(
+          fixture.baseline.ownerNotifications,
+          committedEffects.ownerNotifications,
+        ),
+      ).toHaveLength(1);
+
+      expect(
+        findNewGrowthEffectRecords(
+          fixture.baseline.ownerActivity,
+          committedEffects.ownerActivity,
+        ),
+      ).toHaveLength(1);
+
+      expect(await fixture.execute(request))
+        .toEqual(recovered);
+
+      expect(await fixture.readEffects())
+        .toEqual(committedEffects);
+    },
+  );
+
+  it.each([
+    "changed",
+    "unchanged",
+  ] as const)(
+    "preserves all state when an existing Growth receipt blocks a %s mutation",
+    async (mutationKind) => {
+      const fixture =
+        await createGrowthSkillActivityFixture();
+
+      const request = fixture.createRequest({
+        title:
+          mutationKind === "changed"
+            ? "Blocked Growth receipt update"
+            : fixture.canonical.title,
+      });
+
+      const initial =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(initial.growthReceipt.exists)
+        .toBe(false);
+
+      const sentinel = {
+        collisionMarker: randomUUID(),
+        preserved: true,
+      };
+
+      await initial.growthReceipt.ref.create(
+        sentinel,
+      );
+
+      await expect(
+        fixture.execute(request),
+      ).rejects.toThrow();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      const failed =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(failed.growthReceipt.data())
+        .toEqual(sentinel);
+
+      expect(failed.relationshipReceipt.exists)
+        .toBe(false);
+
+      expect(failed.notification.exists)
+        .toBe(false);
+
+      expect(failed.activity.exists)
+        .toBe(false);
+
+      await initial.growthReceipt.ref.delete();
+
+      const recovered =
+        await fixture.execute(request);
+
+      expect(recovered.changed)
+        .toBe(mutationKind === "changed");
+
+      const committed =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(committed.growthReceipt.exists)
+        .toBe(true);
+
+      expect(committed.relationshipReceipt.exists)
+        .toBe(true);
+
+      expect(committed.notification.exists)
+        .toBe(mutationKind === "changed");
+
+      expect(committed.activity.exists)
+        .toBe(mutationKind === "changed");
+
+      expect(committed.growthReceipt.data())
+        .toMatchObject({
+          result: {
+            entityId: fixture.skillId,
+            version:
+              fixture.canonical.version +
+              Number(mutationKind === "changed"),
+            changed: mutationKind === "changed",
+          },
+        });
+
+      const canonical =
+        await fixture.readCanonical();
+
+      expect(canonical.version)
+        .toBe(
+          fixture.canonical.version +
+          Number(mutationKind === "changed"),
+        );
+
+      if (mutationKind === "unchanged") {
+        expect(canonical)
+          .toEqual(fixture.canonical);
+
+        expect(await fixture.readEffects())
+          .toEqual(fixture.baseline);
+      }
+
+      expect(await fixture.execute(request))
+        .toEqual(recovered);
+    },
+  );
+});
