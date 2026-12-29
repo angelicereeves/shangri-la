@@ -1,3 +1,7 @@
+import {
+  createGoalFixture,
+} from "../../testing/projectionFixtures";
+
 
 import {
   RelationshipDomainError,
@@ -940,6 +944,19 @@ async function seedSharingResource(
   return summary;
 }
 
+function createSharingGoalProjection() {
+  const projection = createGoalFixture();
+
+  return {
+    ...projection,
+    goal: {
+      ...projection.goal,
+      title: "Integration test goal",
+      description: "Test resource description",
+    },
+  };
+}
+
 function createSharingTestAdapters() {
   const adapter: RelationshipResourceAdapter = {
     definition: {
@@ -1006,9 +1023,7 @@ function createSharingTestAdapters() {
         summary:
           snapshot.data() as RelationshipResourceSummary,
 
-        content: {
-          progress: 25,
-        },
+        content: createSharingGoalProjection(),
       };
     },
   };
@@ -1901,9 +1916,9 @@ describe("cross-account shared resource retrieval", () => {
       "Integration test goal",
     );
 
-    expect(result.content).toEqual({
-      progress: 25,
-    });
+    expect(result.content).toEqual(
+      createSharingGoalProjection(),
+    );
 
     expect(result.permissions.canView).toBe(true);
     expect(result.permissions.canCollaborate).toBe(false);
@@ -1990,9 +2005,9 @@ describe("cross-account shared resource retrieval", () => {
     expect(result).not.toHaveProperty("recipientUserId");
     expect(result).not.toHaveProperty("revokedByUserId");
 
-    expect(result.content).toEqual({
-      progress: 25,
-    });
+    expect(result.content).toEqual(
+      createSharingGoalProjection(),
+    );
   });
 
   it("conceals nonexistent grant identifiers", async () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createGoalFixture,
+} from "@/features/relationship/testing/projectionFixtures";
+
+
+import {
   sharedResourcePermissionsSchema,
   sharedResourceAccessSchema,
   sharedResourceListItemSchema,
@@ -65,10 +70,7 @@ function listItem() {
 function view() {
   return {
     ...listItem(),
-    content: {
-      title: "Learn geography",
-      progress: 50,
-    },
+    content: createGoalFixture(),
   };
 }
 
@@ -321,7 +323,7 @@ describe("shared resource summary consistency", () => {
     expect(
       sharedResourceViewSchema.safeParse({
         ...input,
-        content: {},
+        content: createGoalFixture(),
       }).success,
     ).toBe(false);
   });
@@ -397,13 +399,13 @@ describe("individual shared resource responses", () => {
     ).toBe(true);
   });
 
-  it("accepts empty generic content", () => {
+  it("rejects empty resource projections", () => {
     expect(
       sharedResourceViewSchema.safeParse({
         ...view(),
         content: {},
       }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("requires individual content", () => {

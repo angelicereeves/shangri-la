@@ -22,6 +22,10 @@ import {
 } from "./sharedContent";
 
 import {
+  validateSharedProjection,
+} from "./projections/registry";
+
+import {
   getSharedResourceSchema,
   listSharedResourcesSchema,
 } from "./sharedResources";
@@ -142,7 +146,21 @@ export const sharedResourceViewSchema = z
     content: sharedResourceContentSchema,
   })
   .strict()
-  .superRefine(validateSharedResourceSummary);
+  .superRefine(validateSharedResourceSummary)
+  .superRefine((value, context) => {
+    if (
+      !validateSharedProjection(
+        value.resource,
+        value.content,
+      )
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["content"],
+        message: "Invalid shared resource projection.",
+      });
+    }
+  });
 
 export const sharedResourcePageSchema = z
   .object({

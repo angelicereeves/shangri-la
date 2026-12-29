@@ -13,6 +13,10 @@ import {
 } from "@/lib/validation/relationship/sharedResources";
 
 import {
+  validateSharedProjection,
+} from "@/lib/validation/relationship/projections/registry";
+
+import {
   resolveRelationshipAccount,
 } from "../identity/accountResolution";
 
@@ -74,15 +78,28 @@ export async function getSharedResource(
         );
       }
 
+      const content =
+        validateSharedResourceContent(
+          result.content,
+        );
+
+      if (
+        !validateSharedProjection(
+          access.resource,
+          content,
+        )
+      ) {
+        throw new RelationshipDomainError(
+          "INTEGRITY_ERROR",
+        );
+      }
+
       return {
         ...access,
 
         summary: result.summary,
 
-        content:
-          validateSharedResourceContent(
-            result.content,
-          ),
+        content,
       };
     },
   );
