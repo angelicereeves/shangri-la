@@ -23,6 +23,7 @@ None confirmed in the reviewed implementation.
 - Growth canonical definitions advertise intended collaboration policy. Production registration enables only verified capabilities, currently Skill configuration editing. Frontend capability discovery must use production registry behavior.
 - The full integration run depends on Firebase CLI access to its local configuration and isolated emulator ports. The first sandbox attempt was blocked before test startup by local config permissions and was retried with elevated execution.
 - Growth collaboration is registered for Skill, Interest, Development Area, Career Direction and Career Role configuration editing. Learning and Development Path represent the remaining completeness gap and continue to fail closed.
+- Phase-1 review confirms the 340-test simple-configuration suite exercises populated protected fields, atomic receipts, notification/activity side effects, rejected mutation recovery and concurrent owner/collaborator mutation for all four newly enabled resource types. The broader Relationship lifecycle suite also contains Growth archive/restore, revocation and disconnected-listing coverage across the production Growth fixture matrix; a dedicated reconnect-after-revocation scenario remains covered by the existing generic lifecycle tests rather than duplicated here.
 
 - Confirmed defect corrected: shared/collaborative grant creation, modification and explicit reshare previously validated only the canonical parent summary. They now perform read-only full shareable-content validation before permission writes. Associated-only grants retain summary-only validation.
 - Confirmed hardening gap corrected: the integration runner previously forwarded arbitrary Vitest arguments. It now allows only Relationship integration file paths and `-t`/`--testNamePattern` filters, including inline forms for Windows quoting, and rejects configuration/root/worker overrides.
@@ -75,7 +76,7 @@ No performance change was made without a confirmed regression. No production rul
 
 ## Outstanding limitations and product decisions
 
-- Remaining Growth collaboration work covers Learning and Development Path. Each operation must preserve canonical validation, transaction boundaries, receipt identity, protected fields, version propagation and applicable child/aggregate/history guarantees.
+- Remaining Growth collaboration work covers Learning and Development Path. This is blocked by an unresolved operation-mapping decision, not by missing canonical services: Learning exposes item update/progress/status/mode and unit create/update/archive/restore operations; Path exposes parent update/status/archive/restore and step create/update/status/archive/restore/reorder/dependency operations. The Relationship policy names capabilities but does not select the allowed subset or whether lifecycle/dependency edits are collaborator-visible. Enabling a guessed subset would risk capability escalation and incorrect persistence scopes.
 - Release readiness requires diagnosis and completion of the hanging emulator test invocation, followed by a green complete suite with exact counts and duration.
 
 ## Release recommendation
