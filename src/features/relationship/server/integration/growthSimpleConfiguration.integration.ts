@@ -1966,3 +1966,789 @@ describe.each(resourceTypes)(
     });
   },
 );
+
+/* =========================================================
+   Deterministic mutation artifact references
+========================================================= */
+
+async function getSimpleMutationArtifactReferences(
+  fixture: SimpleEffectsFixture,
+  mutationId: string,
+) {
+  const {
+    createCollaborativeReceiptId,
+    createCollaborativeNotificationId,
+    createCollaborativeActivityId,
+  } = await import("../collaboration/mutationIdentity");
+
+  const {
+    userNotificationAdminRef,
+    collaborativeActivityAdminRef,
+    collaborativeMutationReceiptAdminRef,
+  } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const receiptId = createCollaborativeReceiptId(
+    fixture.collaborator.uid,
+    mutationId,
+  );
+
+  const notificationId = createCollaborativeNotificationId(
+    fixture.owner.uid,
+    fixture.collaborator.uid,
+    mutationId,
+  );
+
+  const activityId = createCollaborativeActivityId(
+    fixture.collaborator.uid,
+    mutationId,
+  );
+
+  return {
+    growthReceipt: fixture.growthReceiptReference(
+      mutationId,
+    ),
+
+    relationshipReceipt:
+      collaborativeMutationReceiptAdminRef(receiptId),
+
+    notification: userNotificationAdminRef(
+      fixture.owner.uid,
+      notificationId,
+    ),
+
+    activity: collaborativeActivityAdminRef(
+      fixture.owner.uid,
+      activityId,
+    ),
+  };
+}
+
+async function expectSimpleMutationArtifactsAbsent(
+  fixture: SimpleEffectsFixture,
+  mutationId: string,
+) {
+  const references =
+    await getSimpleMutationArtifactReferences(
+      fixture,
+      mutationId,
+    );
+
+  for (const reference of Object.values(references)) {
+    expect((await reference.get()).exists)
+      .toBe(false);
+  }
+}
+
+/* =========================================================
+   Atomic persistence collision and recovery verification
+========================================================= */
+
+const collisionTargets = [
+  "growthReceipt",
+  "notification",
+  "activity",
+] as const;
+
+describe.each(resourceTypes)(
+  "Growth simple configuration atomicity: %s",
+  (resourceType) => {
+    it.each(collisionTargets)(
+      "rolls back the complete mutation when %s already exists",
+      async (collisionTarget) => {
+        const fixture =
+          await createSimpleConfigurationEffectsFixture(
+            resourceType,
+          );
+
+        const request = fixture.createRequest({
+          title: "Atomic collision recovery",
+          description: "Atomic collision description",
+        });
+
+        const references =
+          await getSimpleMutationArtifactReferences(
+            fixture,
+            request.mutationId,
+          );
+
+        await expectSimpleMutationArtifactsAbsent(
+          fixture,
+          request.mutationId,
+        );
+
+        const collisionReference =
+          references[collisionTarget];
+
+        const sentinel = {
+          sentinel: true,
+          collisionTarget,
+          mutationId: request.mutationId,
+        };
+
+        await collisionReference.create(sentinel);
+
+        const effectsBefore =
+          await fixture.readEffects();
+
+        await expect(
+          fixture.execute(request),
+        ).rejects.toThrow();
+
+        expect(await fixture.readCanonical())
+          .toEqual(fixture.canonical);
+
+        expect(await fixture.readEffects())
+          .toEqual(effectsBefore);
+
+        expect(
+          (await collisionReference.get()).data(),
+        ).toEqual(sentinel);
+
+        for (const [key, reference] of Object.entries(
+          references,
+        )) {
+          if (key !== collisionTarget) {
+            expect((await reference.get()).exists)
+              .toBe(false);
+          }
+        }
+
+        await collisionReference.delete();
+
+        expect(await fixture.readEffects())
+          .toEqual(fixture.baseline);
+
+        const result = await fixture.execute(request);
+
+        expect(result.changed).toBe(true);
+
+        expect(await fixture.readCanonical()).toEqual({
+          ...fixture.canonical,
+          title: "Atomic collision recovery",
+          normalizedTitle: "atomic collision recovery",
+          description: "Atomic collision description",
+          version: fixture.canonical.version + 1,
+          updatedAt: result.completedAt,
+        });
+
+        for (const reference of Object.values(
+          references,
+        )) {
+          expect((await reference.get()).exists)
+            .toBe(true);
+        }
+
+        const committedEffects =
+          await fixture.readEffects();
+
+        expect(committedEffects.ownerNotifications)
+          .toHaveLength(
+            fixture.baseline.ownerNotifications.length + 1,
+          );
+
+        expect(committedEffects.ownerActivity)
+          .toHaveLength(
+            fixture.baseline.ownerActivity.length + 1,
+          );
+
+        expect(await fixture.execute(request))
+          .toEqual(result);
+
+        expect(await fixture.readEffects())
+          .toEqual(committedEffects);
+      },
+    );
+
+    it("rejects a no-op Growth receipt collision and recovers cleanly", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const references =
+        await getSimpleMutationArtifactReferences(
+          fixture,
+          request.mutationId,
+        );
+
+      const sentinel = {
+        sentinel: true,
+        mutationId: request.mutationId,
+      };
+
+      await references.growthReceipt.create(sentinel);
+
+      await expect(
+        fixture.execute(request),
+      ).rejects.toThrow();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      expect(
+        (await references.growthReceipt.get()).data(),
+      ).toEqual(sentinel);
+
+      expect(
+        (await references.relationshipReceipt.get()).exists,
+      ).toBe(false);
+
+      expect(
+        (await references.notification.get()).exists,
+      ).toBe(false);
+
+      expect(
+        (await references.activity.get()).exists,
+      ).toBe(false);
+
+      await references.growthReceipt.delete();
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      expect(
+        (await references.growthReceipt.get()).exists,
+      ).toBe(true);
+
+      expect(
+        (await references.relationshipReceipt.get()).exists,
+      ).toBe(true);
+
+      expect(
+        (await references.notification.get()).exists,
+      ).toBe(false);
+
+      expect(
+        (await references.activity.get()).exists,
+      ).toBe(false);
+    });
+  },
+);
+
+/* =========================================================
+   Concurrent collaborative mutation integrity
+========================================================= */
+
+describe.each(resourceTypes)(
+  "Growth simple configuration concurrency: %s",
+  (resourceType) => {
+    it("commits an identical concurrent mutation only once", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: "Concurrent identical update",
+      });
+
+      const results = await Promise.all([
+        fixture.execute(request),
+        fixture.execute(request),
+        fixture.execute(request),
+      ]);
+
+      expect(results[0].changed).toBe(true);
+
+      for (const result of results) {
+        expect(result).toEqual(results[0]);
+      }
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "Concurrent identical update",
+        normalizedTitle: "concurrent identical update",
+        version: fixture.canonical.version + 1,
+        updatedAt: results[0].completedAt,
+      });
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 1,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 1,
+        );
+
+      expect(effects.collaboratorNotifications)
+        .toEqual(
+          fixture.baseline.collaboratorNotifications,
+        );
+
+      const references =
+        await getSimpleMutationArtifactReferences(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const reference of Object.values(
+        references,
+      )) {
+        expect((await reference.get()).exists)
+          .toBe(true);
+      }
+    }, 30_000);
+
+    it("commits only one competing update against the same canonical version", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const requests = [
+        fixture.createRequest({
+          title: "Competing update one",
+        }),
+        fixture.createRequest({
+          title: "Competing update two",
+        }),
+        fixture.createRequest({
+          title: "Competing update three",
+        }),
+      ];
+
+      const results = await Promise.allSettled(
+        requests.map((request) =>
+          fixture.execute(request),
+        ),
+      );
+
+      const successful = results.filter(
+        (result) => result.status === "fulfilled",
+      );
+
+      const rejected = results.filter(
+        (result) => result.status === "rejected",
+      );
+
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(2);
+
+      const winner = successful[0].value;
+
+      expect(winner.changed).toBe(true);
+
+      const winningRequest = requests.find(
+        (request) =>
+          request.mutationId === winner.mutationId,
+      );
+
+      if (!winningRequest) {
+        throw new Error("Winning request not found.");
+      }
+
+      const title = winningRequest.payload.updates.title;
+
+      if (!title) {
+        throw new Error("Winning title not found.");
+      }
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title,
+        normalizedTitle: title.toLowerCase(),
+        version: fixture.canonical.version + 1,
+        updatedAt: winner.completedAt,
+      });
+
+      for (const request of requests) {
+        if (request.mutationId !== winner.mutationId) {
+          await expectSimpleMutationArtifactsAbsent(
+            fixture,
+            request.mutationId,
+          );
+        }
+      }
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 1,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 1,
+        );
+
+      expect(await fixture.execute(winningRequest))
+        .toEqual(winner);
+
+      expect(await fixture.readEffects())
+        .toEqual(effects);
+    }, 30_000);
+
+    it("preserves state under concurrent identical no-op requests", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const results = await Promise.all([
+        fixture.execute(request),
+        fixture.execute(request),
+        fixture.execute(request),
+      ]);
+
+      for (const result of results) {
+        expect(result).toEqual(results[0]);
+        expect(result.changed).toBe(false);
+        expect(result.notificationId).toBeNull();
+      }
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      const references =
+        await getSimpleMutationArtifactReferences(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(
+        (await references.growthReceipt.get()).exists,
+      ).toBe(true);
+
+      expect(
+        (await references.relationshipReceipt.get()).exists,
+      ).toBe(true);
+
+      expect(
+        (await references.notification.get()).exists,
+      ).toBe(false);
+
+      expect(
+        (await references.activity.get()).exists,
+      ).toBe(false);
+    }, 30_000);
+
+    it("supports distinct concurrent no-op mutations without canonical writes", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const requests = Array.from(
+        { length: 3 },
+        () =>
+          fixture.createRequest({
+            title: fixture.canonical.title,
+          }),
+      );
+
+      const results = await Promise.all(
+        requests.map((request) =>
+          fixture.execute(request),
+        ),
+      );
+
+      expect(
+        new Set(
+          results.map((result) => result.mutationId),
+        ).size,
+      ).toBe(3);
+
+      for (const result of results) {
+        expect(result.changed).toBe(false);
+        expect(result.notificationId).toBeNull();
+
+        const references =
+          await getSimpleMutationArtifactReferences(
+            fixture,
+            result.mutationId,
+          );
+
+        expect(
+          (await references.growthReceipt.get()).exists,
+        ).toBe(true);
+
+        expect(
+          (await references.relationshipReceipt.get()).exists,
+        ).toBe(true);
+
+        expect(
+          (await references.notification.get()).exists,
+        ).toBe(false);
+
+        expect(
+          (await references.activity.get()).exists,
+        ).toBe(false);
+      }
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+    }, 30_000);
+
+    it("rejects conflicting concurrent requests sharing one mutation identifier", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const firstRequest = fixture.createRequest({
+        title: "Identifier conflict one",
+      });
+
+      const secondRequest = fixture.createRequest(
+        {
+          title: "Identifier conflict two",
+        },
+        fixture.canonical.version,
+        firstRequest.mutationId,
+      );
+
+      const requests = [
+        firstRequest,
+        secondRequest,
+      ];
+
+      const results = await Promise.allSettled(
+        requests.map((request) =>
+          fixture.execute(request),
+        ),
+      );
+
+      expect(
+        results.filter(
+          (result) => result.status === "fulfilled",
+        ),
+      ).toHaveLength(1);
+
+      expect(
+        results.filter(
+          (result) => result.status === "rejected",
+        ),
+      ).toHaveLength(1);
+
+      const winnerIndex = results.findIndex(
+        (result) => result.status === "fulfilled",
+      );
+
+      const winner = results[winnerIndex];
+
+      if (winner.status !== "fulfilled") {
+        throw new Error("Winning mutation not found.");
+      }
+
+      const winningRequest = requests[winnerIndex];
+      const losingRequest = requests[1 - winnerIndex];
+
+      const title = winningRequest.payload.updates.title;
+
+      if (!title) {
+        throw new Error("Winning title not found.");
+      }
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title,
+        normalizedTitle: title.toLowerCase(),
+        version: fixture.canonical.version + 1,
+        updatedAt: winner.value.completedAt,
+      });
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 1,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 1,
+        );
+
+      expect(await fixture.execute(winningRequest))
+        .toEqual(winner.value);
+
+      await expect(
+        fixture.execute(losingRequest),
+      ).rejects.toThrow();
+
+      expect(await fixture.readEffects())
+        .toEqual(effects);
+    }, 30_000);
+
+    it("maintains canonical integrity when changed and no-op mutations compete", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const changedRequest = fixture.createRequest({
+        title: "Concurrent changed title",
+      });
+
+      const noOpRequest = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const [changed, noOp] =
+        await Promise.allSettled([
+          fixture.execute(changedRequest),
+          fixture.execute(noOpRequest),
+        ]);
+
+      expect(changed.status).toBe("fulfilled");
+
+      if (changed.status !== "fulfilled") {
+        throw new Error("Changed mutation failed.");
+      }
+
+      expect(changed.value.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "Concurrent changed title",
+        normalizedTitle: "concurrent changed title",
+        version: fixture.canonical.version + 1,
+        updatedAt: changed.value.completedAt,
+      });
+
+      if (noOp.status === "fulfilled") {
+        expect(noOp.value.changed).toBe(false);
+        expect(noOp.value.notificationId).toBeNull();
+
+        expect(await fixture.execute(noOpRequest))
+          .toEqual(noOp.value);
+      } else {
+        await expectSimpleMutationArtifactsAbsent(
+          fixture,
+          noOpRequest.mutationId,
+        );
+      }
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 1,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 1,
+        );
+    }, 30_000);
+
+    it("allows a rejected competing mutation to retry with the current version", async () => {
+      const fixture =
+        await createSimpleConfigurationEffectsFixture(
+          resourceType,
+        );
+
+      const requests = [
+        fixture.createRequest({
+          title: "First competing title",
+        }),
+        fixture.createRequest({
+          title: "Second competing title",
+        }),
+      ];
+
+      const results = await Promise.allSettled(
+        requests.map((request) =>
+          fixture.execute(request),
+        ),
+      );
+
+      expect(
+        results.filter(
+          (result) => result.status === "fulfilled",
+        ),
+      ).toHaveLength(1);
+
+      expect(
+        results.filter(
+          (result) => result.status === "rejected",
+        ),
+      ).toHaveLength(1);
+
+      const losingIndex = results.findIndex(
+        (result) => result.status === "rejected",
+      );
+
+      const losingRequest = requests[losingIndex];
+
+      await expectSimpleMutationArtifactsAbsent(
+        fixture,
+        losingRequest.mutationId,
+      );
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      const retryRequest = fixture.createRequest(
+        losingRequest.payload.updates,
+        intermediate.version,
+        losingRequest.mutationId,
+      );
+
+      const retry = await fixture.execute(retryRequest);
+
+      expect(retry.changed).toBe(true);
+
+      const title = retryRequest.payload.updates.title;
+
+      if (!title) {
+        throw new Error("Retry title not found.");
+      }
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title,
+        normalizedTitle: title.toLowerCase(),
+        version: fixture.canonical.version + 2,
+        updatedAt: retry.completedAt,
+      });
+
+      const effects = await fixture.readEffects();
+
+      expect(effects.ownerNotifications)
+        .toHaveLength(
+          fixture.baseline.ownerNotifications.length + 2,
+        );
+
+      expect(effects.ownerActivity)
+        .toHaveLength(
+          fixture.baseline.ownerActivity.length + 2,
+        );
+
+      expect(await fixture.execute(retryRequest))
+        .toEqual(retry);
+    }, 30_000);
+  },
+);
