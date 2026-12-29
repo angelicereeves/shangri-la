@@ -30,6 +30,22 @@ import {
   RelationshipDomainError,
 } from "../../shared/relationshipError";
 
+export async function assertShareableGrantContent(
+  transaction: Transaction,
+  resource: RelationshipResourceReference,
+  mode: ResourceSharingMode,
+  adapters: ResourceAdapterRegistry,
+): Promise<void> {
+  if (mode === "associated") {
+    return;
+  }
+
+  await adapters.readSharedContent(
+    transaction,
+    resource,
+  );
+}
+
 export async function loadSharingGrantContext(
   transaction: Transaction,
   actorUserId: string,
@@ -139,6 +155,22 @@ export async function loadSharingGrantContext(
   if (summary.archived) {
     throw new RelationshipDomainError(
       "CONFLICT",
+    );
+  }
+
+  /*
+   * Associated grants expose only the canonical summary. Shared and
+   * collaborative grants expose projected content, so creation, update and
+   * reshare must validate the complete shareable resource before changing
+   * permissions. readSharedContent is deliberately read-only and performs
+   * the module-specific nested integrity checks.
+   */
+  if (mode !== "associated") {
+    await assertShareableGrantContent(
+      transaction,
+      resource,
+      mode,
+      adapters,
     );
   }
 
