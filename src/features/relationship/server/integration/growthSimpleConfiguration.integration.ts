@@ -452,3 +452,288 @@ describe.each(resourceTypes)(
     });
   },
 );
+
+/* =========================================================
+   Successful collaborative configuration mutations
+========================================================= */
+
+describe.each(resourceTypes)(
+  "Growth simple configuration mutations: %s",
+  (resourceType) => {
+    it("updates the canonical title and preserves all other fields", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const title = "Updated collaborative title";
+
+      const request = fixture.createRequest({
+        title,
+      });
+
+      const result = await fixture.execute(request);
+
+      expect(result).toMatchObject({
+        mutationId: request.mutationId,
+        resource: fixture.resource,
+        operation: "configuration.update",
+        changed: true,
+        notificationId: expect.any(String),
+      });
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title,
+        normalizedTitle: "updated collaborative title",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+
+    it("updates the description without modifying the title", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const description =
+        "Updated collaborative description";
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          description,
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        description,
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+
+    it("updates the title and description in one canonical version", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const title = "Combined configuration update";
+      const description = "Combined description update";
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title,
+          description,
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title,
+        normalizedTitle: "combined configuration update",
+        description,
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+
+    it("normalizes surrounding whitespace before canonical persistence", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title: "  Normalized collaborative title  ",
+          description: "  Normalized description  ",
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "Normalized collaborative title",
+        normalizedTitle: "normalized collaborative title",
+        description: "Normalized description",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+
+    it("removes the optional description when explicitly cleared", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          description: null,
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      const expected = {
+        ...fixture.canonical,
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      };
+
+      delete expected.description;
+
+      const canonical = await fixture.readCanonical();
+
+      expect(canonical).toEqual(expected);
+
+      expect(
+        Object.hasOwn(canonical, "description"),
+      ).toBe(false);
+
+      const snapshot = await fixture.reference.get();
+
+      expect(
+        Object.hasOwn(snapshot.data() ?? {}, "description"),
+      ).toBe(false);
+    });
+
+    it("preserves an explicitly empty description", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          description: "",
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        description: "",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+
+      const snapshot = await fixture.reference.get();
+
+      expect(snapshot.data()?.description).toBe("");
+    });
+
+    it("supports sequential updates using the current canonical version", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const first = await fixture.execute(
+        fixture.createRequest({
+          title: "First collaborative update",
+        }),
+      );
+
+      expect(first.changed).toBe(true);
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      expect(intermediate.version)
+        .toBe(fixture.canonical.version + 1);
+
+      const second = await fixture.execute(
+        fixture.createRequest(
+          {
+            description: "Second collaborative update",
+          },
+          intermediate.version,
+        ),
+      );
+
+      expect(second.changed).toBe(true);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "First collaborative update",
+        normalizedTitle: "first collaborative update",
+        description: "Second collaborative update",
+        version: fixture.canonical.version + 2,
+        updatedAt: second.completedAt,
+      });
+    });
+
+    it("returns updated canonical content through authorized retrieval", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const title = "Updated shared resource";
+      const description = "Updated shared description";
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title,
+          description,
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      const shared = await getSharedResource(
+        fixture.collaborator.uid,
+        { grantId: fixture.grant.id },
+        fixture.resources,
+      );
+
+      expect(shared).toMatchObject({
+        resource: fixture.resource,
+        summary: {
+          title,
+        },
+        content: {
+          title,
+          description,
+          version: fixture.canonical.version + 1,
+        },
+        permissions: {
+          canView: true,
+          canCollaborate: true,
+          capabilities: ["configuration.edit"],
+        },
+      });
+    });
+
+    it("preserves exclusive canonical ownership after collaboration", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title: "Collaborative ownership verification",
+        }),
+      );
+
+      expect(result.changed).toBe(true);
+
+      const canonical = await fixture.readCanonical();
+
+      expect(canonical.userId).toBe(fixture.owner.uid);
+      expect(canonical.id).toBe(fixture.entityId);
+
+      const collaboratorReference = growthAdminDocument(
+        fixture.database,
+        fixture.collaborator.uid,
+        fixture.definition.collection,
+        fixture.entityId,
+      );
+
+      expect(
+        (await collaboratorReference.get()).exists,
+      ).toBe(false);
+
+      expect(await fixture.readCanonical()).toEqual({
+        ...fixture.canonical,
+        title: "Collaborative ownership verification",
+        normalizedTitle: "collaborative ownership verification",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+    });
+  },
+);
