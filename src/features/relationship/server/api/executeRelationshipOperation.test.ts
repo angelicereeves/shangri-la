@@ -53,6 +53,9 @@ const mocks = vi.hoisted(() => ({
   listSharingGrants: vi.fn(),
   bulkCreateSharingGrants: vi.fn(),
 
+  getSharedResource: vi.fn(),
+  listSharedResources: vi.fn(),
+
   createRegistries: vi.fn(),
   resources: {},
 }));
@@ -142,6 +145,14 @@ vi.mock("../sharing/bulkSharingMutations", () => ({
 vi.mock("../resources/productionRegistry", () => ({
   createProductionRelationshipRegistries:
     mocks.createRegistries,
+}));
+
+vi.mock("../access/sharedResourceQueries", () => ({
+  getSharedResource: mocks.getSharedResource,
+}));
+
+vi.mock("../access/sharedResourceListing", () => ({
+  listSharedResources: mocks.listSharedResources,
 }));
 
 import {
@@ -282,6 +293,14 @@ const cases = {
     handler: mocks.bulkCreateSharingGrants,
     args: [actor, input, mocks.resources],
   },
+  "sharedResource.get": {
+    handler: mocks.getSharedResource,
+    args: [actor, input, mocks.resources],
+  },
+  "sharedResource.list": {
+    handler: mocks.listSharedResources,
+    args: [actor, input, mocks.resources],
+  },
 } satisfies Record<
   RelationshipApiOperation,
   {
@@ -349,6 +368,8 @@ describe("Relationship operation dispatcher", () => {
         "sharing.update",
         "sharing.reshare",
         "sharing.bulkCreate",
+        "sharedResource.get",
+        "sharedResource.list",
       ].includes(operation);
 
       if (requiresRegistry) {

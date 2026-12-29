@@ -44,6 +44,11 @@ import {
   bulkSharingSelectionSchema,
 } from "./sharing";
 
+import {
+  getSharedResourceSchema,
+  listSharedResourcesSchema,
+} from "./sharedResources";
+
 const relationshipIdSchema = z.object({
   relationshipId: relationshipIdentifierSchema,
 }).strict();
@@ -111,6 +116,9 @@ export const relationshipApiRequestSchema =
     operation("sharing.get", getSharingGrantSchema),
     operation("sharing.list", listOwnedSharingGrantsSchema),
     operation("sharing.bulkCreate", bulkSharingSelectionSchema),
+
+    operation("sharedResource.get", getSharedResourceSchema),
+    operation("sharedResource.list", listSharedResourcesSchema),
   ]);
 
 export type RelationshipApiRequestInput =

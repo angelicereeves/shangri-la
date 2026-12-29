@@ -84,6 +84,14 @@ import {
   createProductionRelationshipRegistries,
 } from "../resources/productionRegistry";
 
+import {
+  getSharedResource,
+} from "../access/sharedResourceQueries";
+
+import {
+  listSharedResources,
+} from "../access/sharedResourceListing";
+
 export async function executeRelationshipOperation(
   actorUserId: string,
   input: unknown,
@@ -230,6 +238,20 @@ export async function executeRelationshipOperation(
 
     case "sharing.bulkCreate":
       return createBulkSharingGrants(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
+
+    case "sharedResource.get":
+      return getSharedResource(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
+
+    case "sharedResource.list":
+      return listSharedResources(
         actorUserId,
         request.input,
         createProductionRelationshipRegistries().resources,
