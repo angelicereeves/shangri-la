@@ -465,3 +465,140 @@ describe("Growth collaboration connected resource fixture", () => {
       .toBe(1);
   });
 });
+
+/* =========================================================
+   Collaborative Growth sharing fixture
+========================================================= */
+
+async function createCollaborativeGrowthSkillFixture() {
+  const fixture =
+    await createConnectedGrowthSkillFixture();
+
+  const {
+    growthSkillAdapter,
+  } = await import(
+    "../resources/adapters/growthAdapters"
+  );
+
+  const {
+    createResourceAdapterRegistry,
+  } = await import(
+    "../resources/adapterRegistry"
+  );
+
+  const {
+    createOwnedSharingGrant,
+  } = await import(
+    "../sharing/sharingGrantMutations"
+  );
+
+  const resources =
+    createResourceAdapterRegistry([
+      growthSkillAdapter,
+    ]);
+
+  const grant = await createOwnedSharingGrant(
+    fixture.owner.uid,
+    fixture.selection,
+    resources,
+  );
+
+  expect(grant.mode).toBe("collaborative");
+
+  expect(grant.capabilities).toEqual([
+    "configuration.edit",
+  ]);
+
+  expect(grant.resource).toEqual(
+    fixture.resource,
+  );
+
+  return {
+    ...fixture,
+    resources,
+    grant,
+  };
+}
+
+/* =========================================================
+   Collaborative sharing authorization
+========================================================= */
+
+describe("Growth collaboration sharing authorization", () => {
+  it("creates a collaborative grant for the canonical Skill", async () => {
+    const fixture =
+      await createCollaborativeGrowthSkillFixture();
+
+    expect(fixture.grant).toMatchObject({
+      mode: "collaborative",
+      capabilities: ["configuration.edit"],
+      resource: fixture.resource,
+    });
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("provides the authorized collaborator with shared Skill content", async () => {
+    const fixture =
+      await createCollaborativeGrowthSkillFixture();
+
+    const {
+      getSharedResource,
+    } = await import(
+      "../access/sharedResourceQueries"
+    );
+
+    const result = await getSharedResource(
+      fixture.collaborator.uid,
+      {
+        grantId: fixture.grant.id,
+      },
+      fixture.resources,
+    );
+
+    expect(result.resource).toEqual(
+      fixture.resource,
+    );
+
+    expect(result.summary.title).toBe(
+      fixture.canonical.title,
+    );
+
+    expect(result.permissions).toMatchObject({
+      canView: true,
+      canCollaborate: true,
+      capabilities: ["configuration.edit"],
+    });
+
+    expect(result.content).toBeDefined();
+  });
+
+  it("conceals collaborative Skill content from unrelated accounts", async () => {
+    const fixture =
+      await createCollaborativeGrowthSkillFixture();
+
+    const outsider = await createAccount();
+
+    const {
+      getSharedResource,
+    } = await import(
+      "../access/sharedResourceQueries"
+    );
+
+    await expect(
+      getSharedResource(
+        outsider.uid,
+        {
+          grantId: fixture.grant.id,
+        },
+        fixture.resources,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+});
