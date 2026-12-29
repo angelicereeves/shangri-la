@@ -11051,7 +11051,7 @@ describe("production Growth discovery and permissions", () => {
         expect(outsiderPage.items).toEqual([]);
       }, 30_000);
 
-      it.skipIf(resourceType === "skill")("rejects unsupported collaborative Growth grant creation", async () => {
+      it("rejects unsupported collaborative Growth capabilities at grant creation", async () => {
         const fixture =
           await createProductionGrowthFixture(
             resourceType,
@@ -11064,7 +11064,7 @@ describe("production Growth discovery and permissions", () => {
             {
               ...fixture.selection,
               mode: "collaborative",
-              capabilities: ["configuration.edit"],
+              capabilities: ["lifecycle.edit"],
             },
             fixture.dependencies.resources,
           ),
@@ -11095,7 +11095,7 @@ describe("production Growth discovery and permissions", () => {
         expect(page.items).toEqual([]);
       }, 30_000);
 
-      it.skipIf(resourceType === "skill")("rejects collaborative upgrades without changing the shared grant", async () => {
+      it("rejects unsupported collaborative capabilities without changing the shared grant", async () => {
         const fixture =
           await createProductionGrowthFixture(resourceType);
 
@@ -11121,7 +11121,7 @@ describe("production Growth discovery and permissions", () => {
               grantId: fixture.grant.id,
               expectedRevision: fixture.grant.revision,
               mode: "collaborative",
-              capabilities: ["configuration.edit"],
+              capabilities: ["lifecycle.edit"],
             },
             fixture.dependencies.resources,
           ),
