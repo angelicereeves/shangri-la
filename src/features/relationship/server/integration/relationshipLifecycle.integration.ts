@@ -16356,3 +16356,159 @@ describe("production Growth mixed pagination invalidation", () => {
     }, 30_000);
   }
 });
+
+/* =========================================================
+   Production Growth canonical parent integrity
+========================================================= */
+
+describe("production Growth canonical parent integrity", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s canonical integrity",
+    (resourceType) => {
+      it("rejects shared retrieval when the canonical parent is missing", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const { reference } =
+          await readProductionGrowthCanonical(fixture);
+
+        const { relationshipSharingGrantAdminRef } =
+          await import(
+            "@/lib/firebase/relationshipAdminReferences"
+          );
+
+        const grantReference =
+          relationshipSharingGrantAdminRef(fixture.grant.id);
+
+        const grantBefore = await grantReference.get();
+
+        const valid = await fixture.retrieve();
+
+        expect(valid.resource).toEqual(fixture.resource);
+
+        await reference.delete();
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect(
+          (await reference.get()).exists,
+        ).toBe(false);
+
+        const grantAfter = await grantReference.get();
+
+        expect(grantAfter.data()).toStrictEqual(
+          grantBefore.data(),
+        );
+
+        expect(grantAfter.updateTime).toEqual(
+          grantBefore.updateTime,
+        );
+      }, 30_000);
+
+      const corruptionCases = [
+        {
+          label: "mismatched canonical ownership",
+          patch: () => ({
+            userId: randomUUID(),
+          }),
+        },
+        {
+          label: "mismatched canonical document identity",
+          patch: () => ({
+            id: randomUUID(),
+          }),
+        },
+        {
+          label: "malformed canonical title",
+          patch: () => ({
+            title: 12345,
+          }),
+        },
+        {
+          label: "invalid canonical version",
+          patch: () => ({
+            version: -1,
+          }),
+        },
+      ];
+
+      for (const corruption of corruptionCases) {
+        it(`rejects ${corruption.label} without modifying stored state`, async () => {
+          const fixture =
+            await createProductionGrowthFixture(resourceType);
+
+          const { reference, canonical } =
+            await readProductionGrowthCanonical(fixture);
+
+          const { relationshipSharingGrantAdminRef } =
+            await import(
+              "@/lib/firebase/relationshipAdminReferences"
+            );
+
+          const grantReference =
+            relationshipSharingGrantAdminRef(
+              fixture.grant.id,
+            );
+
+          const valid = await fixture.retrieve();
+
+          expect(valid.resource).toEqual(
+            fixture.resource,
+          );
+
+          expect(valid.content).toStrictEqual(
+            expectedProductionGrowthProjection(
+              resourceType,
+              canonical,
+            ),
+          );
+
+          const grantBefore = await grantReference.get();
+
+          const corrupted = {
+            ...canonical,
+            ...corruption.patch(),
+          };
+
+          await reference.set(corrupted);
+
+          const corruptedBefore = await reference.get();
+
+          expect(corruptedBefore.data()).toStrictEqual(
+            corrupted,
+          );
+
+          await expect(
+            fixture.retrieve(),
+          ).rejects.toMatchObject({
+            code: "INTEGRITY_ERROR",
+          });
+
+          const corruptedAfter = await reference.get();
+
+          expect(corruptedAfter.data()).toStrictEqual(
+            corruptedBefore.data(),
+          );
+
+          expect(corruptedAfter.updateTime).toEqual(
+            corruptedBefore.updateTime,
+          );
+
+          const grantAfter = await grantReference.get();
+
+          expect(grantAfter.data()).toStrictEqual(
+            grantBefore.data(),
+          );
+
+          expect(grantAfter.updateTime).toEqual(
+            grantBefore.updateTime,
+          );
+        }, 30_000);
+      }
+    },
+  );
+});
