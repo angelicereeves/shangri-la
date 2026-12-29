@@ -19195,3 +19195,399 @@ describe("production Growth pagination corruption boundaries", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth nested corruption listing integrity
+========================================================= */
+
+async function captureProductionGrowthNestedListingBaseline(
+  fixture: ProductionGrowthPrivacyFixture,
+) {
+  const discover = () =>
+    fixture.dependencies.resources.discoverOwnedResources(
+      "growth",
+      fixture.resource.resourceType,
+      {
+        ownerUserId: fixture.owner.uid,
+        limit: 10,
+      },
+    );
+
+  const list = () =>
+    listProductionGrowthPage(
+      fixture,
+      { limit: 10 },
+    );
+
+  const readSummary = () =>
+    fixture.database.runTransaction(
+      (transaction) =>
+        fixture.dependencies.resources.readOwnedSummary(
+          transaction,
+          fixture.resource,
+        ),
+    );
+
+  const discovery = await discover();
+  const listing = await list();
+  const summary = await readSummary();
+  const shared = await fixture.retrieve();
+
+  expect(discovery.items).toHaveLength(1);
+  expect(discovery.nextCursor).toBeNull();
+
+  expect(listing.items).toHaveLength(1);
+  expect(listing.nextCursor).toBeNull();
+
+  expect(discovery.items[0].reference).toStrictEqual(
+    fixture.resource,
+  );
+
+  expect(listing.items[0].grantId).toBe(
+    fixture.grant.id,
+  );
+
+  expect(summary).toStrictEqual(
+    discovery.items[0],
+  );
+
+  return {
+    discover,
+    list,
+    readSummary,
+    discovery,
+    listing,
+    summary,
+    shared,
+  };
+}
+
+type ProductionGrowthNestedListingBaseline =
+  Awaited<
+    ReturnType<
+      typeof captureProductionGrowthNestedListingBaseline
+    >
+  >;
+
+async function assertProductionGrowthNestedListingFailure(
+  fixture: ProductionGrowthPrivacyFixture,
+  baseline: ProductionGrowthNestedListingBaseline,
+) {
+  await assertProductionGrowthListingReadOnly(
+    [fixture],
+    async () => {
+      // Owner discovery validates the parent summary,
+      // not the complete nested resource.
+      expect(
+        await baseline.discover(),
+      ).toStrictEqual(baseline.discovery);
+
+      expect(
+        await baseline.readSummary(),
+      ).toStrictEqual(baseline.summary);
+
+      // Recipient listing must validate full content.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(
+          baseline.list(),
+        ).rejects.toMatchObject({
+          code: "INTEGRITY_ERROR",
+        });
+      }
+
+      await expect(
+        listProductionGrowthPage(
+          fixture,
+          {
+            limit: 1,
+            connectionId:
+              fixture.connection.connectionId,
+          },
+        ),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      await expect(
+        fixture.retrieve(),
+      ).rejects.toMatchObject({
+        code: "INTEGRITY_ERROR",
+      });
+
+      // Shared access never confers canonical ownership.
+      expect(
+        await fixture.dependencies.resources.discoverOwnedResources(
+          "growth",
+          fixture.resource.resourceType,
+          {
+            ownerUserId: fixture.recipient.uid,
+            limit: 10,
+          },
+        ),
+      ).toStrictEqual({
+        items: [],
+        nextCursor: null,
+      });
+    },
+  );
+}
+
+async function assertProductionGrowthNestedListingRecovery(
+  fixture: ProductionGrowthPrivacyFixture,
+  baseline: ProductionGrowthNestedListingBaseline,
+) {
+  await assertProductionGrowthListingReadOnly(
+    [fixture],
+    async () => {
+      expect(
+        await baseline.discover(),
+      ).toStrictEqual(baseline.discovery);
+
+      expect(
+        await baseline.readSummary(),
+      ).toStrictEqual(baseline.summary);
+
+      expect(
+        await baseline.list(),
+      ).toStrictEqual(baseline.listing);
+
+      expect(
+        await fixture.retrieve(),
+      ).toStrictEqual(baseline.shared);
+    },
+  );
+}
+
+describe("production Growth nested corruption listing integrity", () => {
+  it("preserves Learning discovery but rejects recipient listing with a malformed unit", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const baseline =
+      await captureProductionGrowthNestedListingBaseline(
+        setup.fixture,
+      );
+
+    const reference = setup.firstReference;
+    const canonical = (await reference.get()).data();
+
+    if (!canonical) {
+      throw new Error(
+        "Expected canonical Learning unit.",
+      );
+    }
+
+    await reference.set({
+      ...canonical,
+      title: 12345,
+    });
+
+    const corrupted = await reference.get();
+
+    await assertProductionGrowthNestedListingFailure(
+      setup.fixture,
+      baseline,
+    );
+
+    const after = await reference.get();
+
+    expect(after.data()).toStrictEqual(
+      corrupted.data(),
+    );
+
+    expect(after.updateTime).toEqual(
+      corrupted.updateTime,
+    );
+
+    await reference.set(canonical);
+
+    await assertProductionGrowthNestedListingRecovery(
+      setup.fixture,
+      baseline,
+    );
+  }, 30_000);
+
+  it("preserves Learning discovery but rejects recipient listing with an inconsistent aggregate", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const baseline =
+      await captureProductionGrowthNestedListingBaseline(
+        setup.fixture,
+      );
+
+    const { reference, canonical } =
+      await readProductionGrowthCanonical(
+        setup.fixture,
+      );
+
+    const { growthLearningItemSchema } =
+      await import(
+        "@/lib/validation/growth/learning"
+      );
+
+    const corrupted = {
+      ...canonical,
+      totalUnits: 4,
+      completedUnits: 1,
+      progressBasisPoints: 2500,
+    };
+
+    // The parent remains schema-valid, but its
+    // aggregate no longer matches its canonical units.
+    expect(
+      growthLearningItemSchema.safeParse(corrupted)
+        .success,
+    ).toBe(true);
+
+    await reference.set(corrupted);
+
+    await assertProductionGrowthNestedListingFailure(
+      setup.fixture,
+      baseline,
+    );
+
+    await reference.set(canonical);
+
+    await assertProductionGrowthNestedListingRecovery(
+      setup.fixture,
+      baseline,
+    );
+  }, 30_000);
+
+  it("preserves Path discovery but rejects recipient listing with a malformed step", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const baseline =
+      await captureProductionGrowthNestedListingBaseline(
+        setup.fixture,
+      );
+
+    await setup.firstReference.set({
+      ...setup.firstCanonical,
+      title: 12345,
+    });
+
+    const corrupted =
+      await setup.firstReference.get();
+
+    await assertProductionGrowthNestedListingFailure(
+      setup.fixture,
+      baseline,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    const after =
+      await setup.firstReference.get();
+
+    expect(after.data()).toStrictEqual(
+      corrupted.data(),
+    );
+
+    expect(after.updateTime).toEqual(
+      corrupted.updateTime,
+    );
+
+    await setup.firstReference.set(
+      setup.firstCanonical,
+    );
+
+    await assertProductionGrowthNestedListingRecovery(
+      setup.fixture,
+      baseline,
+    );
+  }, 30_000);
+
+  it("preserves Path discovery but rejects recipient listing with a malformed historical event", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const baseline =
+      await captureProductionGrowthNestedListingBaseline(
+        setup.fixture,
+      );
+
+    const event = setup.events[1];
+    const canonical = event.data();
+
+    await event.ref.set({
+      ...canonical,
+      operationId: 12345,
+    });
+
+    const corrupted = await event.ref.get();
+
+    await assertProductionGrowthNestedListingFailure(
+      setup.fixture,
+      baseline,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    const after = await event.ref.get();
+
+    expect(after.data()).toStrictEqual(
+      corrupted.data(),
+    );
+
+    expect(after.updateTime).toEqual(
+      corrupted.updateTime,
+    );
+
+    await event.ref.set(canonical);
+
+    await assertProductionGrowthNestedListingRecovery(
+      setup.fixture,
+      baseline,
+    );
+  }, 30_000);
+
+  it("preserves Path discovery but rejects recipient listing with historically divergent canonical steps", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const baseline =
+      await captureProductionGrowthNestedListingBaseline(
+        setup.fixture,
+      );
+
+    await setup.firstReference.set({
+      ...setup.firstCanonical,
+      order:
+        Math.max(
+          setup.firstCanonical.order,
+          setup.secondCanonical.order,
+        ) + 10,
+    });
+
+    // The canonical aggregate remains valid.
+    // Historical reconciliation must detect divergence.
+    await assertProductionPathCanonicalAggregateValid(
+      setup,
+    );
+
+    await assertProductionGrowthNestedListingFailure(
+      setup.fixture,
+      baseline,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    await setup.firstReference.set(
+      setup.firstCanonical,
+    );
+
+    await assertProductionGrowthNestedListingRecovery(
+      setup.fixture,
+      baseline,
+    );
+  }, 30_000);
+});
