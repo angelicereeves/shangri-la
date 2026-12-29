@@ -737,3 +737,397 @@ describe.each(resourceTypes)(
     });
   },
 );
+
+/* =========================================================
+   No-op, idempotency and receipt integrity
+========================================================= */
+
+describe.each(resourceTypes)(
+  "Growth simple configuration idempotency: %s",
+  (resourceType) => {
+    it("preserves canonical state for an identical title", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+    });
+
+    it("preserves canonical state for an identical description", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          description: fixture.canonical.description!,
+        }),
+      );
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+    });
+
+    it("treats normalization-only changes as a no-op", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const result = await fixture.execute(
+        fixture.createRequest({
+          title: `  ${fixture.canonical.title}  `,
+          description: `  ${fixture.canonical.description}  `,
+        }),
+      );
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+    });
+
+    it("treats repeated description removal as a no-op", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const first = await fixture.execute(
+        fixture.createRequest({
+          description: null,
+        }),
+      );
+
+      expect(first.changed).toBe(true);
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      const second = await fixture.execute(
+        fixture.createRequest(
+          { description: null },
+          intermediate.version,
+        ),
+      );
+
+      expect(second.changed).toBe(false);
+      expect(second.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(intermediate);
+    });
+
+    it("treats repeated empty descriptions as a no-op", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const first = await fixture.execute(
+        fixture.createRequest({
+          description: "",
+        }),
+      );
+
+      expect(first.changed).toBe(true);
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      const second = await fixture.execute(
+        fixture.createRequest(
+          { description: "" },
+          intermediate.version,
+        ),
+      );
+
+      expect(second.changed).toBe(false);
+      expect(second.notificationId).toBeNull();
+
+      expect(await fixture.readCanonical())
+        .toEqual(intermediate);
+    });
+
+    it("replays a changed mutation without another canonical write", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const request = fixture.createRequest({
+        title: "Idempotent configuration update",
+      });
+
+      const first = await fixture.execute(request);
+
+      expect(first.changed).toBe(true);
+
+      const canonical =
+        await fixture.readCanonical();
+
+      const second = await fixture.execute(request);
+
+      expect(second).toEqual(first);
+
+      expect(await fixture.readCanonical())
+        .toEqual(canonical);
+
+      expect(canonical.version)
+        .toBe(fixture.canonical.version + 1);
+    });
+
+    it("replays a no-op mutation without changing canonical state", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const first = await fixture.execute(request);
+      const second = await fixture.execute(request);
+
+      expect(first.changed).toBe(false);
+      expect(first.notificationId).toBeNull();
+      expect(second).toEqual(first);
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+    });
+
+    it("rejects mutation identifier reuse with different content", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const request = fixture.createRequest({
+        title: "Original committed update",
+      });
+
+      const first = await fixture.execute(request);
+
+      expect(first.changed).toBe(true);
+
+      const canonical =
+        await fixture.readCanonical();
+
+      const growthReceiptBefore =
+        await fixture.growthReceiptReference(
+          request.mutationId,
+        ).get();
+
+      const relationshipReceiptBefore =
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        );
+
+      expect(growthReceiptBefore.exists).toBe(true);
+      expect(relationshipReceiptBefore).toBeTruthy();
+
+      const conflictingRequest = {
+        ...request,
+        payload: {
+          ...request.payload,
+          updates: {
+            title: "Conflicting mutation content",
+          },
+        },
+      };
+
+      await expect(
+        fixture.execute(conflictingRequest),
+      ).rejects.toThrow();
+
+      expect(await fixture.readCanonical())
+        .toEqual(canonical);
+
+      expect(
+        (
+          await fixture.growthReceiptReference(
+            request.mutationId,
+          ).get()
+        ).data(),
+      ).toEqual(growthReceiptBefore.data());
+
+      expect(
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        ),
+      ).toEqual(relationshipReceiptBefore);
+
+      expect(await fixture.execute(request))
+        .toEqual(first);
+    });
+
+    it("persists matching Growth and Relationship receipts for changed mutations", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const title = "Receipt verification update";
+
+      const request = fixture.createRequest({
+        title,
+      });
+
+      const growthReference =
+        fixture.growthReceiptReference(
+          request.mutationId,
+        );
+
+      expect((await growthReference.get()).exists)
+        .toBe(false);
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(true);
+
+      const growthReceipt =
+        await growthReference.get();
+
+      const relationshipReceipt =
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        );
+
+      expect(growthReceipt.exists).toBe(true);
+
+      expect(growthReceipt.data()).toMatchObject({
+        id: growthReference.id,
+        userId: fixture.owner.uid,
+        operationType: fixture.definition.updateOperation,
+        completedAt: result.completedAt,
+        result: {
+          entityId: fixture.entityId,
+          version: fixture.canonical.version + 1,
+          changed: true,
+        },
+      });
+
+      expect(relationshipReceipt).toMatchObject({
+        result,
+      });
+
+      const originalReceipt = growthReceipt.data();
+
+      expect(await fixture.execute(request))
+        .toEqual(result);
+
+      expect((await growthReference.get()).data())
+        .toEqual(originalReceipt);
+
+      expect(
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        ),
+      ).toEqual(relationshipReceipt);
+    });
+
+    it("persists matching receipts for no-op mutations", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      const growthReference =
+        fixture.growthReceiptReference(
+          request.mutationId,
+        );
+
+      expect((await growthReference.get()).exists)
+        .toBe(false);
+
+      const result = await fixture.execute(request);
+
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+
+      const growthReceipt =
+        await growthReference.get();
+
+      expect(growthReceipt.exists).toBe(true);
+
+      expect(growthReceipt.data()).toMatchObject({
+        id: growthReference.id,
+        userId: fixture.owner.uid,
+        operationType: fixture.definition.updateOperation,
+        completedAt: result.completedAt,
+        result: {
+          entityId: fixture.entityId,
+          version: fixture.canonical.version,
+          changed: false,
+        },
+      });
+
+      const relationshipReceipt =
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        );
+
+      expect(relationshipReceipt).toMatchObject({
+        result,
+      });
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.execute(request))
+        .toEqual(result);
+
+      expect((await growthReference.get()).data())
+        .toEqual(growthReceipt.data());
+
+      expect(
+        await fixture.readRelationshipReceipt(
+          request.mutationId,
+        ),
+      ).toEqual(relationshipReceipt);
+    });
+
+    it("replays an earlier mutation after a subsequent canonical update", async () => {
+      const fixture =
+        await createSimpleConfigurationFixture(resourceType);
+
+      const firstRequest = fixture.createRequest({
+        title: "Earlier committed title",
+      });
+
+      const first = await fixture.execute(firstRequest);
+
+      expect(first.changed).toBe(true);
+
+      const intermediate =
+        await fixture.readCanonical();
+
+      const second = await fixture.execute(
+        fixture.createRequest(
+          {
+            title: "Latest committed title",
+          },
+          intermediate.version,
+        ),
+      );
+
+      expect(second.changed).toBe(true);
+
+      const latest = await fixture.readCanonical();
+
+      expect(latest.title)
+        .toBe("Latest committed title");
+
+      expect(latest.version)
+        .toBe(fixture.canonical.version + 2);
+
+      expect(await fixture.execute(firstRequest))
+        .toEqual(first);
+
+      expect(await fixture.readCanonical())
+        .toEqual(latest);
+    });
+  },
+);
