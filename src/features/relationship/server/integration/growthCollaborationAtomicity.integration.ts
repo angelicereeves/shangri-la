@@ -2804,3 +2804,522 @@ describe("Growth collaborative Skill forced transaction rollback", () => {
     ).toEqual(first);
   });
 });
+
+/* =========================================================
+   Collaborative Skill concurrency integrity
+========================================================= */
+
+describe("Growth collaborative Skill concurrency integrity", () => {
+  it("applies simultaneous identical requests exactly once", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Concurrent identical Skill update",
+    });
+
+    const results = await Promise.all([
+      fixture.execute(request),
+      fixture.execute(request),
+      fixture.execute(request),
+    ]);
+
+    const first = results[0];
+
+    expect(first.changed).toBe(true);
+
+    for (const result of results) {
+      expect(result).toEqual(first);
+    }
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: "Concurrent identical Skill update",
+        normalizedTitle:
+          "concurrent identical skill update",
+        version: fixture.canonical.version + 1,
+        updatedAt: first.completedAt,
+      });
+
+    const effects = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(1);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const snapshot of [
+      artifacts.notification,
+      artifacts.activity,
+      artifacts.relationshipReceipt,
+      artifacts.growthReceipt,
+    ]) {
+      expect(snapshot.exists).toBe(true);
+    }
+
+    expect(artifacts.relationshipReceipt.data())
+      .toMatchObject({ result: first });
+
+    expect(artifacts.growthReceipt.data())
+      .toMatchObject({
+        result: {
+          entityId: fixture.skillId,
+          version: fixture.canonical.version + 1,
+          changed: true,
+        },
+      });
+  });
+
+  it("replays simultaneous identical no-op requests without creating effects", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: fixture.canonical.title,
+    });
+
+    const results = await Promise.all([
+      fixture.execute(request),
+      fixture.execute(request),
+      fixture.execute(request),
+    ]);
+
+    for (const result of results) {
+      expect(result).toEqual(results[0]);
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+    }
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    expect(artifacts.notification.exists)
+      .toBe(false);
+
+    expect(artifacts.activity.exists)
+      .toBe(false);
+
+    expect(artifacts.relationshipReceipt.exists)
+      .toBe(true);
+
+    expect(artifacts.growthReceipt.exists)
+      .toBe(true);
+  });
+
+  it("allows only one competing mutation against the same canonical version", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const requests = [
+      fixture.createRequest({
+        title: "Concurrent candidate one",
+      }),
+      fixture.createRequest({
+        title: "Concurrent candidate two",
+      }),
+      fixture.createRequest({
+        title: "Concurrent candidate three",
+      }),
+    ];
+
+    const results = await Promise.allSettled(
+      requests.map((request) =>
+        fixture.execute(request),
+      ),
+    );
+
+    expect(
+      results.filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(
+        (result) => result.status === "rejected",
+      ),
+    ).toHaveLength(2);
+
+    const winnerIndex = results.findIndex(
+      (result) => result.status === "fulfilled",
+    );
+
+    const winner = results[winnerIndex];
+
+    if (winner.status !== "fulfilled") {
+      throw new Error(
+        "Expected a successful concurrent mutation.",
+      );
+    }
+
+    const winningRequest = requests[winnerIndex];
+
+    const winningTitle =
+      winningRequest.payload.updates.title!;
+
+    expect(winner.value.changed).toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: winningTitle,
+        normalizedTitle:
+          winningTitle.toLowerCase(),
+        version: fixture.canonical.version + 1,
+        updatedAt: winner.value.completedAt,
+      });
+
+    for (const [index, request] of requests.entries()) {
+      const artifacts =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      const shouldExist = index === winnerIndex;
+
+      for (const snapshot of [
+        artifacts.notification,
+        artifacts.activity,
+        artifacts.relationshipReceipt,
+        artifacts.growthReceipt,
+      ]) {
+        expect(snapshot.exists)
+          .toBe(shouldExist);
+      }
+    }
+
+    const effects = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("prevents simultaneous conflicting payloads from sharing a mutation ID", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const mutationId = randomUUID();
+
+    const requests = [
+      fixture.createRequest(
+        { title: "Conflicting candidate one" },
+        fixture.canonical.version,
+        mutationId,
+      ),
+      fixture.createRequest(
+        { title: "Conflicting candidate two" },
+        fixture.canonical.version,
+        mutationId,
+      ),
+    ];
+
+    const results = await Promise.allSettled(
+      requests.map((request) =>
+        fixture.execute(request),
+      ),
+    );
+
+    expect(
+      results.filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(
+        (result) => result.status === "rejected",
+      ),
+    ).toHaveLength(1);
+
+    const winnerIndex = results.findIndex(
+      (result) => result.status === "fulfilled",
+    );
+
+    const winner = results[winnerIndex];
+
+    if (winner.status !== "fulfilled") {
+      throw new Error(
+        "Expected a successful mutation.",
+      );
+    }
+
+    const winningRequest = requests[winnerIndex];
+
+    const losingRequest =
+      requests[winnerIndex === 0 ? 1 : 0];
+
+    const canonical =
+      await fixture.readCanonical();
+
+    expect(canonical.title)
+      .toBe(winningRequest.payload.updates.title);
+
+    expect(canonical.version)
+      .toBe(fixture.canonical.version + 1);
+
+    expect(
+      await fixture.execute(winningRequest),
+    ).toEqual(winner.value);
+
+    await expect(
+      fixture.execute(losingRequest),
+    ).rejects.toThrow();
+
+    expect(await fixture.readCanonical())
+      .toEqual(canonical);
+
+    const effects = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(1);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        mutationId,
+      );
+
+    expect(artifacts.relationshipReceipt.data())
+      .toMatchObject({
+        result: winner.value,
+      });
+
+    expect(artifacts.growthReceipt.data())
+      .toMatchObject({
+        result: {
+          entityId: fixture.skillId,
+          version: canonical.version,
+          changed: true,
+        },
+      });
+  });
+
+  it("prevents lost updates when title and description changes compete", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const requests = [
+      fixture.createRequest({
+        title: "Concurrent title change",
+      }),
+      fixture.createRequest({
+        description: "Concurrent description change",
+      }),
+    ];
+
+    const results = await Promise.allSettled(
+      requests.map((request) =>
+        fixture.execute(request),
+      ),
+    );
+
+    expect(
+      results.filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      results.filter(
+        (result) => result.status === "rejected",
+      ),
+    ).toHaveLength(1);
+
+    const winnerIndex = results.findIndex(
+      (result) => result.status === "fulfilled",
+    );
+
+    const intermediate =
+      await fixture.readCanonical();
+
+    expect(intermediate.version)
+      .toBe(fixture.canonical.version + 1);
+
+    if (winnerIndex === 0) {
+      expect(intermediate.title)
+        .toBe("Concurrent title change");
+
+      expect(intermediate.description)
+        .toBe(fixture.canonical.description);
+    } else {
+      expect(intermediate.title)
+        .toBe(fixture.canonical.title);
+
+      expect(intermediate.description)
+        .toBe("Concurrent description change");
+    }
+
+    const losingRequest =
+      requests[winnerIndex === 0 ? 1 : 0];
+
+    const rejectedArtifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        losingRequest.mutationId,
+      );
+
+    for (const snapshot of [
+      rejectedArtifacts.notification,
+      rejectedArtifacts.activity,
+      rejectedArtifacts.relationshipReceipt,
+      rejectedArtifacts.growthReceipt,
+    ]) {
+      expect(snapshot.exists).toBe(false);
+    }
+
+    const retry = fixture.createRequest(
+      losingRequest.payload.updates,
+      intermediate.version,
+      losingRequest.mutationId,
+    );
+
+    const recovered =
+      await fixture.execute(retry);
+
+    expect(recovered.changed).toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: "Concurrent title change",
+        normalizedTitle: "concurrent title change",
+        description: "Concurrent description change",
+        version: fixture.canonical.version + 2,
+        updatedAt: recovered.completedAt,
+      });
+
+    const effects = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(2);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("preserves canonical state during simultaneous independent no-op mutations", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const requests = [
+      fixture.createRequest({
+        title: fixture.canonical.title,
+      }),
+      fixture.createRequest({
+        description: fixture.canonical.description,
+      }),
+      fixture.createRequest({
+        title: fixture.canonical.title,
+        description: fixture.canonical.description,
+      }),
+    ];
+
+    const results = await Promise.all(
+      requests.map((request) =>
+        fixture.execute(request),
+      ),
+    );
+
+    expect(
+      new Set(
+        results.map((result) => result.mutationId),
+      ).size,
+    ).toBe(3);
+
+    for (const result of results) {
+      expect(result.changed).toBe(false);
+      expect(result.notificationId).toBeNull();
+    }
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    for (const request of requests) {
+      const artifacts =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      expect(artifacts.notification.exists)
+        .toBe(false);
+
+      expect(artifacts.activity.exists)
+        .toBe(false);
+
+      expect(artifacts.relationshipReceipt.exists)
+        .toBe(true);
+
+      expect(artifacts.growthReceipt.exists)
+        .toBe(true);
+
+      expect(artifacts.growthReceipt.data())
+        .toMatchObject({
+          result: {
+            entityId: fixture.skillId,
+            version: fixture.canonical.version,
+            changed: false,
+          },
+        });
+    }
+  });
+});
