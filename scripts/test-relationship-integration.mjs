@@ -1,11 +1,26 @@
 import { spawnSync } from "node:child_process";
 
+import {
+  validateRelationshipIntegrationArgs,
+} from "./relationship-integration-args.mjs";
+
 const expectedProject = "demo-shangri-la-relationship";
 
 const expectedHosts = {
   FIRESTORE_EMULATOR_HOST: "127.0.0.1:8185",
   FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9199",
 };
+
+let forwardedArgs;
+
+try {
+  forwardedArgs = validateRelationshipIntegrationArgs(
+    process.argv.slice(2),
+  );
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 
 for (const [key, expected] of Object.entries(expectedHosts)) {
   const actual = process.env[key];
@@ -25,7 +40,7 @@ const result = spawnSync(
     "run",
     "--config",
     "vitest.relationship-integration.config.ts",
-    ...process.argv.slice(2),
+    ...forwardedArgs,
   ],
   {
     stdio: "inherit",

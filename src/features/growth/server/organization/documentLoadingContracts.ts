@@ -17,7 +17,7 @@ export interface GrowthDocumentLoadingContext {
 
   readonly database: Firestore;
 
-  readonly transaction: Transaction;
+  readonly transaction: Pick<Transaction, "get">;
 }
 
 /* =========================================================

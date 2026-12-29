@@ -612,3 +612,435 @@ describe("collaborative historical attribution failures", () => {
       .not.toHaveBeenCalled();
   });
 });
+
+/* =========================================================
+   Module-specific receipt persistence
+========================================================= */
+
+describe("collaborative module-specific receipt persistence", () => {
+  const growthResource: RelationshipResourceReference = {
+    module: "growth",
+    resourceType: "skill",
+    resourceId: "skill-a",
+    ownerUserId: owner,
+  };
+
+  const growthRequest = {
+    ...request,
+    resource: growthResource,
+    operation: "configuration.edit",
+    payload: {
+      expectedVersion: 1,
+      updates: {
+        title: "Updated skill",
+      },
+    },
+  };
+
+  const growthChange = {
+    actionLabel: "Updated presentation",
+    resourceTitle: "Updated skill",
+    changedFields: ["title"],
+  };
+
+  function configureGrowth(changed = true) {
+    const persistGrowthReceipt = vi.fn();
+
+    mocks.resolveOperation.mockReturnValue({
+      definition: {
+        module: "growth",
+        resourceType: "skill",
+        operation: "configuration.edit",
+        requiredCapability: "configuration.edit",
+      },
+    });
+
+    mocks.authorize.mockResolvedValue({
+      ...access,
+      resource: growthResource,
+      permissions: {
+        ...access.permissions,
+        capabilities: ["configuration.edit"],
+      },
+    });
+
+    mocks.readSummary.mockResolvedValue({
+      ...summary,
+      reference: growthResource,
+      title: "Original skill",
+    });
+
+    mocks.prepare.mockResolvedValue({
+      outcome: {
+        changed,
+        change: changed ? growthChange : null,
+      },
+      apply: mocks.apply,
+      persistReceipt: persistGrowthReceipt,
+    });
+
+    return persistGrowthReceipt;
+  }
+
+  it("persists both receipts for changed Growth operations", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    const result =
+      await executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      );
+
+    expect(result.changed).toBe(true);
+    expect(result.resource).toEqual(growthResource);
+
+    expect(mocks.apply)
+      .toHaveBeenCalledTimes(1);
+
+    expect(mocks.persistActivity)
+      .toHaveBeenCalledTimes(1);
+
+    expect(mocks.persistNotification)
+      .toHaveBeenCalledTimes(1);
+
+    expect(persistGrowthReceipt)
+      .toHaveBeenCalledWith(transaction);
+
+    expect(persistGrowthReceipt)
+      .toHaveBeenCalledTimes(1);
+
+    expect(mocks.persistReceipt)
+      .toHaveBeenCalledTimes(1);
+  });
+
+  it("persists both receipts for successful no-op operations", async () => {
+    const persistGrowthReceipt =
+      configureGrowth(false);
+
+    const result =
+      await executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      );
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(mocks.apply)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistActivity)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistNotification)
+      .not.toHaveBeenCalled();
+
+    expect(persistGrowthReceipt)
+      .toHaveBeenCalledWith(transaction);
+
+    expect(persistGrowthReceipt)
+      .toHaveBeenCalledTimes(1);
+
+    expect(mocks.persistReceipt)
+      .toHaveBeenCalledTimes(1);
+  });
+
+  it("persists the Growth receipt after resource changes and before the Relationship receipt", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    await executeCollaborativeMutation(
+      actor,
+      growthRequest,
+      dependencies,
+    );
+
+    const preparationOrder =
+      mocks.prepare.mock.invocationCallOrder[0];
+
+    const applyOrder =
+      mocks.apply.mock.invocationCallOrder[0];
+
+    const activityOrder =
+      mocks.persistActivity.mock.invocationCallOrder[0];
+
+    const notificationOrder =
+      mocks.persistNotification.mock.invocationCallOrder[0];
+
+    const growthReceiptOrder =
+      persistGrowthReceipt.mock.invocationCallOrder[0];
+
+    const relationshipReceiptOrder =
+      mocks.persistReceipt.mock.invocationCallOrder[0];
+
+    expect(preparationOrder)
+      .toBeLessThan(applyOrder);
+
+    expect(applyOrder)
+      .toBeLessThan(activityOrder);
+
+    expect(activityOrder)
+      .toBeLessThan(notificationOrder);
+
+    expect(notificationOrder)
+      .toBeLessThan(growthReceiptOrder);
+
+    expect(growthReceiptOrder)
+      .toBeLessThan(relationshipReceiptOrder);
+  });
+
+  it.each([true, false])(
+    "propagates receipt persistence failure for changed=%s",
+    async (changed) => {
+      const persistGrowthReceipt =
+        configureGrowth(changed);
+
+      persistGrowthReceipt.mockImplementation(
+        () => {
+          throw new Error(
+            "Growth receipt persistence failed.",
+          );
+        },
+      );
+
+      await expect(
+        executeCollaborativeMutation(
+          actor,
+          growthRequest,
+          dependencies,
+        ),
+      ).rejects.toThrow(
+        "Growth receipt persistence failed.",
+      );
+
+      expect(mocks.persistReceipt)
+        .not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not persist receipts when authorization fails", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    mocks.authorize.mockRejectedValue(
+      new RelationshipDomainError(
+        "PERMISSION_DENIED",
+      ),
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    expect(persistGrowthReceipt)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistReceipt)
+      .not.toHaveBeenCalled();
+  });
+
+  it("does not persist receipts when preparation fails", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    mocks.prepare.mockRejectedValue(
+      new RelationshipDomainError(
+        "INTEGRITY_ERROR",
+      ),
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "INTEGRITY_ERROR",
+    });
+
+    expect(persistGrowthReceipt)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistReceipt)
+      .not.toHaveBeenCalled();
+  });
+
+  it("does not persist receipts when resource application fails", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    mocks.apply.mockImplementation(() => {
+      throw new Error("Resource write failed.");
+    });
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      ),
+    ).rejects.toThrow(
+      "Resource write failed.",
+    );
+
+    expect(persistGrowthReceipt)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistReceipt)
+      .not.toHaveBeenCalled();
+  });
+
+  it("does not persist receipts when activity persistence fails", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    mocks.persistActivity.mockImplementation(
+      () => {
+        throw new Error("Activity write failed.");
+      },
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      ),
+    ).rejects.toThrow(
+      "Activity write failed.",
+    );
+
+    expect(persistGrowthReceipt)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistReceipt)
+      .not.toHaveBeenCalled();
+  });
+
+  it("does not persist receipts when notification persistence fails", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    mocks.persistNotification.mockImplementation(
+      () => {
+        throw new Error(
+          "Notification write failed.",
+        );
+      },
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        growthRequest,
+        dependencies,
+      ),
+    ).rejects.toThrow(
+      "Notification write failed.",
+    );
+
+    expect(persistGrowthReceipt)
+      .not.toHaveBeenCalled();
+
+    expect(mocks.persistReceipt)
+      .not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "does not repeat Growth receipt persistence on replay, changed=%s",
+    async (changed) => {
+      const persistGrowthReceipt =
+        configureGrowth(changed);
+
+      const original =
+        await executeCollaborativeMutation(
+          actor,
+          growthRequest,
+          dependencies,
+        );
+
+      const storedReceipt =
+        mocks.persistReceipt.mock.calls[0][1];
+
+      mocks.readReceipt.mockResolvedValue(
+        storedReceipt,
+      );
+
+      const replay =
+        await executeCollaborativeMutation(
+          actor,
+          growthRequest,
+          dependencies,
+        );
+
+      expect(replay).toEqual(original);
+
+      expect(mocks.prepare)
+        .toHaveBeenCalledTimes(1);
+
+      expect(persistGrowthReceipt)
+        .toHaveBeenCalledTimes(1);
+
+      expect(mocks.persistReceipt)
+        .toHaveBeenCalledTimes(1);
+
+      expect(mocks.apply)
+        .toHaveBeenCalledTimes(changed ? 1 : 0);
+
+      expect(mocks.persistNotification)
+        .toHaveBeenCalledTimes(changed ? 1 : 0);
+    },
+  );
+
+  it("rejects conflicting Growth replay without repeating persistence", async () => {
+    const persistGrowthReceipt =
+      configureGrowth();
+
+    await executeCollaborativeMutation(
+      actor,
+      growthRequest,
+      dependencies,
+    );
+
+    mocks.readReceipt.mockResolvedValue(
+      mocks.persistReceipt.mock.calls[0][1],
+    );
+
+    await expect(
+      executeCollaborativeMutation(
+        actor,
+        {
+          ...growthRequest,
+          payload: {
+            ...growthRequest.payload,
+            updates: {
+              title: "Different title",
+            },
+          },
+        },
+        dependencies,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+
+    expect(mocks.prepare)
+      .toHaveBeenCalledTimes(1);
+
+    expect(persistGrowthReceipt)
+      .toHaveBeenCalledTimes(1);
+
+    expect(mocks.persistReceipt)
+      .toHaveBeenCalledTimes(1);
+  });
+});

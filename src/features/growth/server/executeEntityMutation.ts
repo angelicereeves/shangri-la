@@ -4,6 +4,7 @@ import type { z } from "zod";
 
 import type {
   Firestore,
+  Transaction,
 } from "firebase-admin/firestore";
 
 import { assertGrowthMutationTarget } from "@/features/growth/shared/mutationTarget";
@@ -96,7 +97,7 @@ export interface GrowthEntityMutationExecution<
   ) => Identifiers;
 
   readonly execute: (
-    context: GrowthPersistenceContext,
+    context: GrowthPersistenceContext<Transaction>,
     request: Request,
     identifiers: Identifiers,
   ) => Promise<Result>;
@@ -287,7 +288,7 @@ export async function executeGrowthEntityMutation<
 
       assertCanonicalGrowthTimestamp(timestamp);
 
-      const context: GrowthPersistenceContext = {
+      const context: GrowthPersistenceContext<Transaction> = {
         database,
         transaction,
         userId,

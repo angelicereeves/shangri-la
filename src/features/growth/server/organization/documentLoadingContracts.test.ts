@@ -41,10 +41,22 @@ describe("Growth document loading context", () => {
     >().toEqualTypeOf<Firestore>();
   });
 
-  it("requires a native transaction", () => {
+  it("requires only authoritative transaction reads", () => {
     expectTypeOf<
       GrowthDocumentLoadingContext["transaction"]
-    >().toEqualTypeOf<Transaction>();
+    >().toEqualTypeOf<Pick<Transaction, "get">>();
+  });
+
+  it("accepts native transactions for document loading", () => {
+    expectTypeOf<Transaction>().toExtend<
+      GrowthDocumentLoadingContext["transaction"]
+    >();
+  });
+
+  it("rejects transaction implementations without get", () => {
+    expectTypeOf<Pick<Transaction, "set">>().not.toExtend<
+      GrowthDocumentLoadingContext["transaction"]
+    >();
   });
 
   it("accepts creation execution contexts", () => {

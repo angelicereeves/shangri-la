@@ -103,10 +103,51 @@ export async function prepareCollaborativeMutation(
     );
   }
 
+  const receiptPersistence =
+    prepared.persistReceipt;
+
+  if (
+    context.resource.module === "growth"
+      ? typeof receiptPersistence !== "function"
+      : receiptPersistence !== undefined
+  ) {
+    throw new RelationshipDomainError(
+      "INTEGRITY_ERROR",
+      "Invalid collaborative receipt persistence.",
+    );
+  }
+
+  let receiptPersisted = false;
+
   return Object.freeze({
     outcome: outcome.data,
 
     apply:
       prepared.apply.bind(prepared),
+
+    ...(receiptPersistence === undefined
+      ? {}
+      : {
+          persistReceipt(
+            targetTransaction: Transaction,
+          ): void {
+            if (
+              receiptPersisted ||
+              targetTransaction !== transaction
+            ) {
+              throw new RelationshipDomainError(
+                "INTEGRITY_ERROR",
+                "Invalid collaborative receipt persistence.",
+              );
+            }
+
+            receiptPersisted = true;
+
+            receiptPersistence.call(
+              prepared,
+              targetTransaction,
+            );
+          },
+        }),
   });
 }

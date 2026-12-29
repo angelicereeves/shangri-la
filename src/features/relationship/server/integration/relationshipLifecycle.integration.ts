@@ -10680,7 +10680,7 @@ interface ProductionGrowthFixtureContext {
 
 async function createProductionGrowthFixture(
   resourceType: ProductionGrowthResourceType,
-  mode: "shared" | "associated" = "shared",
+  mode: "shared" | "associated" | "collaborative" = "shared",
   existingContext?: ProductionGrowthFixtureContext,
 ) {
   const owner =
@@ -10846,7 +10846,10 @@ async function createProductionGrowthFixture(
     relationshipId: connection.relationshipId,
     resource,
     mode,
-    capabilities: [],
+    capabilities:
+      mode === "collaborative"
+        ? ["configuration.edit"]
+        : [],
   };
 
   const grant = await createOwnedSharingGrant(
@@ -11048,7 +11051,7 @@ describe("production Growth discovery and permissions", () => {
         expect(outsiderPage.items).toEqual([]);
       }, 30_000);
 
-      it("rejects unsupported collaborative Growth grant creation", async () => {
+      it("rejects unsupported collaborative Growth capabilities at grant creation", async () => {
         const fixture =
           await createProductionGrowthFixture(
             resourceType,
@@ -11061,7 +11064,7 @@ describe("production Growth discovery and permissions", () => {
             {
               ...fixture.selection,
               mode: "collaborative",
-              capabilities: ["configuration.edit"],
+              capabilities: ["lifecycle.edit"],
             },
             fixture.dependencies.resources,
           ),
@@ -11092,7 +11095,7 @@ describe("production Growth discovery and permissions", () => {
         expect(page.items).toEqual([]);
       }, 30_000);
 
-      it("rejects collaborative upgrades without changing the shared grant", async () => {
+      it("rejects unsupported collaborative capabilities without changing the shared grant", async () => {
         const fixture =
           await createProductionGrowthFixture(resourceType);
 
@@ -11118,7 +11121,7 @@ describe("production Growth discovery and permissions", () => {
               grantId: fixture.grant.id,
               expectedRevision: fixture.grant.revision,
               mode: "collaborative",
-              capabilities: ["configuration.edit"],
+              capabilities: ["lifecycle.edit"],
             },
             fixture.dependencies.resources,
           ),
@@ -20375,5 +20378,320 @@ describe("production Growth nested corruption revocation integrity", () => {
         };
       },
     );
+  }, 30_000);
+});
+
+/* =========================================================
+   Production Growth Skill collaboration
+========================================================= */
+
+describe("production Growth Skill collaboration", () => {
+  it("creates an explicitly authorized collaborative Skill grant", async () => {
+    const fixture = await createProductionGrowthFixture(
+      "skill",
+      "collaborative",
+    );
+
+    expect(fixture.grant).toMatchObject({
+      resource: fixture.resource,
+      mode: "collaborative",
+      capabilities: ["configuration.edit"],
+    });
+
+    const result = await fixture.retrieve();
+
+    expect(result.permissions).toMatchObject({
+      canView: true,
+      canCollaborate: true,
+      capabilities: ["configuration.edit"],
+    });
+
+    expect(result.summary.title).toBe(fixture.title);
+    expect(result.content).toBeDefined();
+  }, 30_000);
+
+  it("allows an owner to upgrade a shared Skill grant", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const { updateOwnedSharingGrant } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    const before =
+      await readProductionGrowthCanonical(fixture);
+
+    const updated = await updateOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+        mode: "collaborative",
+        capabilities: ["configuration.edit"],
+      },
+      fixture.dependencies.resources,
+    );
+
+    expect(updated).toMatchObject({
+      id: fixture.grant.id,
+      revision: fixture.grant.revision + 1,
+      mode: "collaborative",
+      capabilities: ["configuration.edit"],
+    });
+
+    const result = await fixture.retrieve();
+
+    expect(result.permissions).toMatchObject({
+      canView: true,
+      canCollaborate: true,
+      capabilities: ["configuration.edit"],
+    });
+
+    const after =
+      await readProductionGrowthCanonical(fixture);
+
+    expect(after.canonical).toEqual(before.canonical);
+  }, 30_000);
+
+  it("does not allow recipients to upgrade their own Skill permissions", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const { updateOwnedSharingGrant } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    await expect(
+      updateOwnedSharingGrant(
+        fixture.recipient.uid,
+        {
+          grantId: fixture.grant.id,
+          expectedRevision: fixture.grant.revision,
+          mode: "collaborative",
+          capabilities: ["configuration.edit"],
+        },
+        fixture.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const result = await fixture.retrieve();
+
+    expect(result.permissions).toMatchObject({
+      canView: true,
+      canCollaborate: false,
+    });
+  }, 30_000);
+
+  it("rejects unsupported capabilities on collaborative Skills", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const { updateOwnedSharingGrant } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    await expect(
+      updateOwnedSharingGrant(
+        fixture.owner.uid,
+        {
+          grantId: fixture.grant.id,
+          expectedRevision: fixture.grant.revision,
+          mode: "collaborative",
+          capabilities: [
+            "configuration.edit",
+            "progress.edit",
+          ],
+        },
+        fixture.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+
+    const result = await fixture.retrieve();
+
+    expect(result.permissions.canCollaborate).toBe(false);
+  }, 30_000);
+
+  it("conceals collaborative Skills from unrelated accounts", async () => {
+    const fixture = await createProductionGrowthFixture(
+      "skill",
+      "collaborative",
+    );
+
+    const outsider = await createAccount();
+
+    await expect(
+      getSharedResource(
+        outsider.uid,
+        { grantId: fixture.grant.id },
+        fixture.dependencies.resources,
+      ),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  }, 30_000);
+
+  it("executes canonical Skill configuration through production registries", async () => {
+    const fixture = await createProductionGrowthFixture(
+      "skill",
+      "collaborative",
+    );
+
+    const { executeCollaborativeMutation } = await import(
+      "../collaboration/executeCollaborativeMutation"
+    );
+
+    const { normalizeGrowthText } = await import(
+      "@/features/growth/shared/normalization"
+    );
+
+    const before =
+      await readProductionGrowthCanonical(fixture);
+
+    const title = "Production collaborative Skill";
+    const description = "Updated through Relationship";
+
+    const request = {
+      mutationId: randomUUID(),
+      grantId: fixture.grant.id,
+      expectedGrantRevision: fixture.grant.revision,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      payload: {
+        expectedVersion: before.canonical.version,
+        updates: {
+          title,
+          description,
+        },
+      },
+    };
+
+    const result = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      request,
+      fixture.dependencies,
+    );
+
+    expect(result).toMatchObject({
+      mutationId: request.mutationId,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      changed: true,
+    });
+
+    expect(result.notificationId).toBeTruthy();
+
+    const after =
+      await readProductionGrowthCanonical(fixture);
+
+    expect(after.canonical).toEqual({
+      ...before.canonical,
+      title,
+      normalizedTitle: normalizeGrowthText(title),
+      description,
+      version: before.canonical.version + 1,
+      updatedAt: result.completedAt,
+    });
+
+    const shared = await fixture.retrieve();
+
+    expect(shared.summary.title).toBe(title);
+
+    expect(shared.content).toMatchObject({
+      title,
+      description,
+      version: before.canonical.version + 1,
+    });
+
+    const replay = await executeCollaborativeMutation(
+      fixture.recipient.uid,
+      request,
+      fixture.dependencies,
+    );
+
+    expect(replay).toEqual(result);
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toEqual(after.canonical);
+  }, 30_000);
+
+  it("rejects Skill mutations through read-only production grants", async () => {
+    const fixture =
+      await createProductionGrowthFixture("skill");
+
+    const { executeCollaborativeMutation } = await import(
+      "../collaboration/executeCollaborativeMutation"
+    );
+
+    const before =
+      await readProductionGrowthCanonical(fixture);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          mutationId: randomUUID(),
+          grantId: fixture.grant.id,
+          expectedGrantRevision: fixture.grant.revision,
+          resource: fixture.resource,
+          operation: "configuration.update",
+          payload: {
+            expectedVersion: before.canonical.version,
+            updates: {
+              title: "Unauthorized update",
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toEqual(before.canonical);
+  }, 30_000);
+
+  it("rejects protected fields through production Skill collaboration", async () => {
+    const fixture = await createProductionGrowthFixture(
+      "skill",
+      "collaborative",
+    );
+
+    const { executeCollaborativeMutation } = await import(
+      "../collaboration/executeCollaborativeMutation"
+    );
+
+    const before =
+      await readProductionGrowthCanonical(fixture);
+
+    await expect(
+      executeCollaborativeMutation(
+        fixture.recipient.uid,
+        {
+          mutationId: randomUUID(),
+          grantId: fixture.grant.id,
+          expectedGrantRevision: fixture.grant.revision,
+          resource: fixture.resource,
+          operation: "configuration.update",
+          payload: {
+            expectedVersion: before.canonical.version,
+            updates: {
+              title: "Valid presentation update",
+              currentProficiency: 5,
+              favorite: true,
+            },
+          },
+        },
+        fixture.dependencies,
+      ),
+    ).rejects.toThrow();
+
+    expect(
+      (await readProductionGrowthCanonical(fixture)).canonical,
+    ).toEqual(before.canonical);
   }, 30_000);
 });
