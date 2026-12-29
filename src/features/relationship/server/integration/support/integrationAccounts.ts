@@ -117,3 +117,100 @@ export function requireInvitationId(
 
   return value;
 }
+
+export async function createConnectedAccounts(
+  owner: TestAccount,
+  recipient: TestAccount,
+) {
+  assertRelationshipIntegrationEnvironment();
+
+  const {
+    acceptReceivedInvitation,
+  } = await import("../../connections/acceptConnection");
+
+  const {
+    relationshipInvitationAdminRef,
+    relationshipConnectionAdminRef,
+    relationshipRecordAdminRef,
+  } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const submission = await submitInvitation(
+    owner,
+    recipient,
+  );
+
+  const invitationId = requireInvitationId(
+    submission.invitationId,
+  );
+
+  const accepted = await acceptReceivedInvitation(
+    recipient.uid,
+    { invitationId },
+  );
+
+  const invitationSnapshot =
+    await relationshipInvitationAdminRef(
+      invitationId,
+    ).get();
+
+  const invitation = invitationSnapshot.data();
+
+  if (
+    !invitation ||
+    invitation.status !== "accepted" ||
+    invitation.senderUserId !== owner.uid ||
+    invitation.recipientUserId !== recipient.uid ||
+    invitation.connectionId !== accepted.connectionId ||
+    typeof invitation.senderRelationshipId !== "string" ||
+    invitation.recipientRelationshipId !==
+      accepted.relationshipId
+  ) {
+    throw new Error(
+      "Invalid accepted integration invitation.",
+    );
+  }
+
+  const ownerRelationshipId =
+    invitation.senderRelationshipId;
+
+  const [
+    connectionSnapshot,
+    ownerRecordSnapshot,
+    recipientRecordSnapshot,
+  ] = await Promise.all([
+    relationshipConnectionAdminRef(
+      accepted.connectionId,
+    ).get(),
+
+    relationshipRecordAdminRef(
+      owner.uid,
+      ownerRelationshipId,
+    ).get(),
+
+    relationshipRecordAdminRef(
+      recipient.uid,
+      accepted.relationshipId,
+    ).get(),
+  ]);
+
+  if (
+    connectionSnapshot.data()?.status !== "connected" ||
+    ownerRecordSnapshot.data()?.connectionId !==
+      accepted.connectionId ||
+    recipientRecordSnapshot.data()?.connectionId !==
+      accepted.connectionId
+  ) {
+    throw new Error(
+      "Invalid mutual integration connection.",
+    );
+  }
+
+  return {
+    invitationId,
+    connectionId: accepted.connectionId,
+    relationshipId: ownerRelationshipId,
+    recipientRelationshipId: accepted.relationshipId,
+  };
+}
