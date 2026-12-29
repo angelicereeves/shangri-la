@@ -49,6 +49,10 @@ import {
   listSharedResourcesSchema,
 } from "./sharedResources";
 
+import {
+  collaborativeMutationRequestSchema,
+} from "./collaboration";
+
 const relationshipIdSchema = z.object({
   relationshipId: relationshipIdentifierSchema,
 }).strict();
@@ -119,6 +123,8 @@ export const relationshipApiRequestSchema =
 
     operation("sharedResource.get", getSharedResourceSchema),
     operation("sharedResource.list", listSharedResourcesSchema),
+
+    operation("collaboration.execute", collaborativeMutationRequestSchema),
   ]);
 
 export type RelationshipApiRequestInput =

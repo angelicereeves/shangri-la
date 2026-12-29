@@ -56,8 +56,11 @@ const mocks = vi.hoisted(() => ({
   getSharedResource: vi.fn(),
   listSharedResources: vi.fn(),
 
+  executeCollaborativeMutation: vi.fn(),
+
   createRegistries: vi.fn(),
   resources: {},
+  operations: {},
 }));
 
 vi.mock("@/lib/validation/relationship/api", () => ({
@@ -154,6 +157,14 @@ vi.mock("../access/sharedResourceQueries", () => ({
 vi.mock("../access/sharedResourceListing", () => ({
   listSharedResources: mocks.listSharedResources,
 }));
+
+vi.mock(
+  "../collaboration/executeCollaborativeMutation",
+  () => ({
+    executeCollaborativeMutation:
+      mocks.executeCollaborativeMutation,
+  }),
+);
 
 import {
   executeRelationshipOperation,
@@ -301,6 +312,17 @@ const cases = {
     handler: mocks.listSharedResources,
     args: [actor, input, mocks.resources],
   },
+  "collaboration.execute": {
+    handler: mocks.executeCollaborativeMutation,
+    args: [
+      actor,
+      input,
+      {
+        resources: mocks.resources,
+        operations: mocks.operations,
+      },
+    ],
+  },
 } satisfies Record<
   RelationshipApiOperation,
   {
@@ -315,6 +337,7 @@ describe("Relationship operation dispatcher", () => {
 
     mocks.createRegistries.mockReturnValue({
       resources: mocks.resources,
+      operations: mocks.operations,
     });
 
     mocks.resolveAccount.mockResolvedValue({
@@ -370,6 +393,7 @@ describe("Relationship operation dispatcher", () => {
         "sharing.bulkCreate",
         "sharedResource.get",
         "sharedResource.list",
+        "collaboration.execute",
       ].includes(operation);
 
       if (requiresRegistry) {

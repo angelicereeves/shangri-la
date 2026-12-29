@@ -92,6 +92,10 @@ import {
   listSharedResources,
 } from "../access/sharedResourceListing";
 
+import {
+  executeCollaborativeMutation,
+} from "../collaboration/executeCollaborativeMutation";
+
 export async function executeRelationshipOperation(
   actorUserId: string,
   input: unknown,
@@ -255,6 +259,13 @@ export async function executeRelationshipOperation(
         actorUserId,
         request.input,
         createProductionRelationshipRegistries().resources,
+      );
+
+    case "collaboration.execute":
+      return executeCollaborativeMutation(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries(),
       );
 
     default: {
