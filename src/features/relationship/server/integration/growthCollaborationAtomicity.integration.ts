@@ -2361,3 +2361,446 @@ describe("Growth collaborative Skill effect content integrity", () => {
     }
   });
 });
+
+/* =========================================================
+   Collaborative Skill forced transaction rollback
+========================================================= */
+
+type GrowthSkillRollbackStage =
+  | "before-apply"
+  | "after-apply"
+  | "before-growth-receipt"
+  | "after-growth-receipt";
+
+async function createGrowthSkillRollbackFixture(
+  failureStage: GrowthSkillRollbackStage,
+) {
+  const fixture =
+    await createGrowthSkillActivityFixture();
+
+  const {
+    growthSkillConfigurationAdapter,
+  } = await import(
+    "../collaboration/growth/growthSkillConfigurationAdapter"
+  );
+
+  const {
+    createCollaborativeOperationRegistry,
+  } = await import(
+    "../collaboration/collaborativeOperationRegistry"
+  );
+
+  const {
+    executeCollaborativeMutation,
+  } = await import(
+    "../collaboration/executeCollaborativeMutation"
+  );
+
+  type MutationAdapter = typeof growthSkillConfigurationAdapter;
+
+  const failureMessage =
+    `Forced Growth rollback: ${failureStage}`;
+
+  let failureCount = 0;
+
+  function fail(): never {
+    failureCount += 1;
+    throw new Error(failureMessage);
+  }
+
+  const failingAdapter: MutationAdapter = {
+    definition:
+      growthSkillConfigurationAdapter.definition,
+
+    validatePayload(payload) {
+      return growthSkillConfigurationAdapter
+        .validatePayload(payload);
+    },
+
+    async prepareMutation(
+      transaction,
+      context,
+      payload,
+    ) {
+      const prepared =
+        await growthSkillConfigurationAdapter
+          .prepareMutation(
+            transaction,
+            context,
+            payload,
+          );
+
+      return {
+        outcome: prepared.outcome,
+
+        apply(targetTransaction) {
+          if (failureStage === "before-apply") {
+            fail();
+          }
+
+          prepared.apply(targetTransaction);
+
+          if (failureStage === "after-apply") {
+            fail();
+          }
+        },
+
+        persistReceipt(targetTransaction) {
+          if (
+            failureStage === "before-growth-receipt"
+          ) {
+            fail();
+          }
+
+          if (!prepared.persistReceipt) {
+            throw new Error(
+              "Expected canonical Growth receipt persistence.",
+            );
+          }
+
+          prepared.persistReceipt(
+            targetTransaction,
+          );
+
+          if (
+            failureStage === "after-growth-receipt"
+          ) {
+            fail();
+          }
+        },
+      };
+    },
+  };
+
+  const failingOperations =
+    createCollaborativeOperationRegistry(
+      fixture.resources.registry,
+      [failingAdapter],
+    );
+
+  function executeWithFailure(
+    request: ReturnType<typeof fixture.createRequest>,
+  ) {
+    return executeCollaborativeMutation(
+      fixture.collaborator.uid,
+      request,
+      {
+        resources: fixture.resources,
+        operations: failingOperations,
+      },
+    );
+  }
+
+  return {
+    ...fixture,
+    executeWithFailure,
+    failureMessage,
+    getFailureCount: () => failureCount,
+  };
+}
+
+describe("Growth collaborative Skill forced transaction rollback", () => {
+  it.each([
+    "before-apply",
+    "after-apply",
+    "before-growth-receipt",
+    "after-growth-receipt",
+  ] as const)(
+    "rolls back every mutation artifact when failure occurs at %s",
+    async (failureStage) => {
+      const fixture =
+        await createGrowthSkillRollbackFixture(
+          failureStage,
+        );
+
+      const request = fixture.createRequest({
+        title: "This update must roll back",
+        description: "This description must roll back",
+      });
+
+      const before =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const snapshot of [
+        before.notification,
+        before.activity,
+        before.relationshipReceipt,
+        before.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(false);
+      }
+
+      await expect(
+        fixture.executeWithFailure(request),
+      ).rejects.toThrow(
+        fixture.failureMessage,
+      );
+
+      expect(fixture.getFailureCount())
+        .toBeGreaterThan(0);
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      const after =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const snapshot of [
+        after.notification,
+        after.activity,
+        after.relationshipReceipt,
+        after.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(false);
+      }
+
+      const collaboratorReference =
+        growthAdminDocument(
+          fixture.database,
+          fixture.collaborator.uid,
+          COLLECTIONS.GROWTH_SKILLS,
+          fixture.skillId,
+        );
+
+      expect(
+        (await collaboratorReference.get()).exists,
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    "before-growth-receipt",
+    "after-growth-receipt",
+  ] as const)(
+    "rolls back unchanged mutation receipts when failure occurs at %s",
+    async (failureStage) => {
+      const fixture =
+        await createGrowthSkillRollbackFixture(
+          failureStage,
+        );
+
+      const request = fixture.createRequest({
+        title: fixture.canonical.title,
+      });
+
+      await expect(
+        fixture.executeWithFailure(request),
+      ).rejects.toThrow(
+        fixture.failureMessage,
+      );
+
+      expect(fixture.getFailureCount())
+        .toBeGreaterThan(0);
+
+      expect(await fixture.readCanonical())
+        .toEqual(fixture.canonical);
+
+      expect(await fixture.readEffects())
+        .toEqual(fixture.baseline);
+
+      const artifacts =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      for (const snapshot of [
+        artifacts.notification,
+        artifacts.activity,
+        artifacts.relationshipReceipt,
+        artifacts.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(false);
+      }
+    },
+  );
+
+  it("allows the same mutation ID to succeed after a complete rollback", async () => {
+    const fixture =
+      await createGrowthSkillRollbackFixture(
+        "after-growth-receipt",
+      );
+
+    const request = fixture.createRequest({
+      title: "Recovered atomic Skill update",
+    });
+
+    await expect(
+      fixture.executeWithFailure(request),
+    ).rejects.toThrow(
+      fixture.failureMessage,
+    );
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    const rolledBack =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const snapshot of [
+      rolledBack.notification,
+      rolledBack.activity,
+      rolledBack.relationshipReceipt,
+      rolledBack.growthReceipt,
+    ]) {
+      expect(snapshot.exists).toBe(false);
+    }
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: "Recovered atomic Skill update",
+        normalizedTitle:
+          "recovered atomic skill update",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+
+    const recovered =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const snapshot of [
+      recovered.notification,
+      recovered.activity,
+      recovered.relationshipReceipt,
+      recovered.growthReceipt,
+    ]) {
+      expect(snapshot.exists).toBe(true);
+    }
+
+    expect(result.notificationId)
+      .toBe(recovered.notificationId);
+
+    const effects = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(1);
+
+    const replay = await fixture.execute(request);
+
+    expect(replay).toEqual(result);
+
+    expect(await fixture.readEffects())
+      .toEqual(effects);
+  });
+
+  it("preserves previously committed mutations when a later transaction fails", async () => {
+    const fixture =
+      await createGrowthSkillRollbackFixture(
+        "after-growth-receipt",
+      );
+
+    const firstRequest = fixture.createRequest({
+      title: "Previously committed Skill",
+    });
+
+    const first =
+      await fixture.execute(firstRequest);
+
+    expect(first.changed).toBe(true);
+
+    const committedCanonical =
+      await fixture.readCanonical();
+
+    const committedEffects =
+      await fixture.readEffects();
+
+    const committedArtifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        firstRequest.mutationId,
+      );
+
+    const secondRequest = fixture.createRequest(
+      {
+        title: "Failed subsequent update",
+      },
+      committedCanonical.version,
+    );
+
+    await expect(
+      fixture.executeWithFailure(secondRequest),
+    ).rejects.toThrow(
+      fixture.failureMessage,
+    );
+
+    expect(await fixture.readCanonical())
+      .toEqual(committedCanonical);
+
+    expect(await fixture.readEffects())
+      .toEqual(committedEffects);
+
+    const preservedArtifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        firstRequest.mutationId,
+      );
+
+    for (const key of [
+      "notification",
+      "activity",
+      "relationshipReceipt",
+      "growthReceipt",
+    ] as const) {
+      expect(preservedArtifacts[key].exists)
+        .toBe(true);
+
+      expect(preservedArtifacts[key].data())
+        .toEqual(
+          committedArtifacts[key].data(),
+        );
+    }
+
+    const failedArtifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        secondRequest.mutationId,
+      );
+
+    for (const snapshot of [
+      failedArtifacts.notification,
+      failedArtifacts.activity,
+      failedArtifacts.relationshipReceipt,
+      failedArtifacts.growthReceipt,
+    ]) {
+      expect(snapshot.exists).toBe(false);
+    }
+
+    expect(
+      await fixture.execute(firstRequest),
+    ).toEqual(first);
+  });
+});
