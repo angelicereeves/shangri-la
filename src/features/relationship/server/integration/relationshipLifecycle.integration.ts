@@ -17298,3 +17298,495 @@ describe("production Growth Path canonical step integrity", () => {
     );
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth Development Path historical integrity
+========================================================= */
+
+async function assertProductionPathCanonicalAggregateValid(
+  setup: ProductionPathCorruptionFixture,
+) {
+  const {
+    growthPathSchema,
+    growthPathStepSchema,
+  } = await import(
+    "@/lib/validation/growth/paths"
+  );
+
+  const {
+    assertGrowthPathAggregateIntegrity,
+  } = await import(
+    "@/features/growth/server/paths/pathAggregateIntegrity"
+  );
+
+  const path = growthPathSchema.parse(
+    (await setup.parent.reference.get()).data(),
+  );
+
+  const steps = await Promise.all(
+    [
+      setup.firstReference,
+      setup.secondReference,
+    ].map(async (reference) => ({
+      reference,
+      entity: growthPathStepSchema.parse(
+        (await reference.get()).data(),
+      ),
+    })),
+  );
+
+  expect(() =>
+    assertGrowthPathAggregateIntegrity(
+      {
+        path: {
+          entity: path,
+          reference: setup.parent.reference,
+        },
+        steps,
+      },
+      {
+        userId: setup.fixture.owner.uid,
+        pathId: setup.fixture.entityId,
+      },
+    ),
+  ).not.toThrow();
+
+  return {
+    path,
+    steps: steps.map(({ entity }) => entity),
+  };
+}
+
+describe("production Growth Path historical integrity", () => {
+  const corruptions = [
+    {
+      label: "incorrect historical event ownership",
+      patch: () => ({
+        userId: randomUUID(),
+      }),
+      schemaValid: true,
+    },
+    {
+      label: "incorrect historical document identity",
+      patch: () => ({
+        id: randomUUID(),
+      }),
+      schemaValid: true,
+    },
+    {
+      label: "incorrect historical parent association",
+      patch: () => ({
+        entityId: randomUUID(),
+      }),
+      schemaValid: true,
+    },
+    {
+      label: "malformed historical operation identifier",
+      patch: () => ({
+        operationId: 12345,
+      }),
+      schemaValid: false,
+    },
+    {
+      label: "invalid historical event sequence",
+      patch: () => ({
+        sequence: -1,
+      }),
+      schemaValid: false,
+    },
+    {
+      label: "discontinuous historical event sequence",
+      patch: () => ({
+        sequence: 10,
+      }),
+      schemaValid: true,
+    },
+    {
+      label: "unexpected private historical field",
+      patch: () => ({
+        unexpectedPrivateField: randomUUID(),
+      }),
+      schemaValid: false,
+    },
+    {
+      label: "unsupported historical event type",
+      patch: () => ({
+        type: "unsupported-event",
+      }),
+      schemaValid: false,
+    },
+  ];
+
+  for (const corruption of corruptions) {
+    it(`rejects ${corruption.label}`, async () => {
+      const setup =
+        await createProductionPathCorruptionFixture();
+
+      const { growthPathEventSchema } = await import(
+        "@/lib/validation/growth/pathEvents"
+      );
+
+      const event = setup.events[1];
+
+      const corrupted = {
+        ...event.data(),
+        ...corruption.patch(),
+      };
+
+      expect(
+        growthPathEventSchema.safeParse(corrupted).success,
+      ).toBe(corruption.schemaValid);
+
+      await event.ref.set(corrupted);
+
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+      await assertProductionPathCorruptionIsolation(
+        setup,
+      );
+    }, 30_000);
+  }
+
+  it("rejects duplicate historical event sequences", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const corrupted = {
+      ...setup.events[2].data(),
+      sequence: setup.events[1].data().sequence,
+    };
+
+    expect(
+      growthPathEventSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.events[2].ref.set(corrupted);
+
+    await assertProductionPathCanonicalAggregateValid(
+      setup,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects duplicate historical operation identifiers", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const corrupted = {
+      ...setup.events[2].data(),
+      operationId:
+        setup.events[1].data().operationId,
+    };
+
+    expect(
+      growthPathEventSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.events[2].ref.set(corrupted);
+
+    await assertProductionPathCanonicalAggregateValid(
+      setup,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  for (const missing of [
+    { index: 0, label: "creation" },
+    { index: 1, label: "intermediate" },
+    { index: 2, label: "latest" },
+  ]) {
+    it(`rejects missing ${missing.label} historical events`, async () => {
+      const setup =
+        await createProductionPathCorruptionFixture();
+
+      const reference =
+        setup.events[missing.index].ref;
+
+      await reference.delete();
+
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+      await assertProductionPathCorruptionIsolation(
+        setup,
+      );
+
+      expect(
+        (await reference.get()).exists,
+      ).toBe(false);
+    }, 30_000);
+  }
+
+  it("rejects unexpected schema-valid historical events", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const id = randomUUID();
+
+    const reference =
+      setup.historyCollection.doc(id);
+
+    const extra = {
+      ...setup.events[2].data(),
+      id,
+      operationId: randomUUID(),
+      sequence: 4,
+    };
+
+    expect(
+      growthPathEventSchema.safeParse(extra).success,
+    ).toBe(true);
+
+    await reference.set(extra);
+
+    const before = await reference.get();
+
+    await assertProductionPathCanonicalAggregateValid(
+      setup,
+    );
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    const after = await reference.get();
+
+    expect(after.data()).toStrictEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+  }, 30_000);
+
+  it("rejects aggregate-valid but historically divergent step ordering", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await setup.firstReference.set({
+      ...setup.firstCanonical,
+      order: Math.max(
+        setup.firstCanonical.order,
+        setup.secondCanonical.order,
+      ) + 10,
+    });
+
+    const { path, steps } =
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const {
+      assertGrowthPathHistoryContinuity,
+      assertGrowthPathHistoryReconciliation,
+    } = await import(
+      "@/features/growth/shared/pathHistoryReconciliation"
+    );
+
+    const events = setup.events.map((event) =>
+      growthPathEventSchema.parse(event.data()),
+    );
+
+    expect(() =>
+      assertGrowthPathHistoryContinuity(path, events),
+    ).not.toThrow();
+
+    expect(() =>
+      assertGrowthPathHistoryReconciliation(
+        path,
+        steps,
+        events,
+      ),
+    ).toThrow();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects aggregate-valid but historically divergent step dependencies", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await setup.secondReference.set({
+      ...setup.secondCanonical,
+      dependencyIds: [setup.firstReference.id],
+    });
+
+    const { path, steps } =
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const {
+      assertGrowthPathHistoryContinuity,
+      assertGrowthPathHistoryReconciliation,
+    } = await import(
+      "@/features/growth/shared/pathHistoryReconciliation"
+    );
+
+    const events = setup.events.map((event) =>
+      growthPathEventSchema.parse(event.data()),
+    );
+
+    expect(() =>
+      assertGrowthPathHistoryContinuity(path, events),
+    ).not.toThrow();
+
+    expect(() =>
+      assertGrowthPathHistoryReconciliation(
+        path,
+        steps,
+        events,
+      ),
+    ).toThrow();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects schema-valid historical replay with duplicate step creation", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const {
+      assertGrowthPathHistoryContinuity,
+      assertGrowthPathHistoryReconciliation,
+    } = await import(
+      "@/features/growth/shared/pathHistoryReconciliation"
+    );
+
+    const corrupted = {
+      ...setup.events[2].data(),
+      stepId: setup.firstReference.id,
+    };
+
+    const parsed =
+      growthPathEventSchema.parse(corrupted);
+
+    await setup.events[2].ref.set(corrupted);
+
+    const { path, steps } =
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+    const events = [
+      growthPathEventSchema.parse(
+        setup.events[0].data(),
+      ),
+      growthPathEventSchema.parse(
+        setup.events[1].data(),
+      ),
+      parsed,
+    ];
+
+    expect(() =>
+      assertGrowthPathHistoryContinuity(path, events),
+    ).not.toThrow();
+
+    expect(() =>
+      assertGrowthPathHistoryReconciliation(
+        path,
+        steps,
+        events,
+      ),
+    ).toThrow();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects schema-valid historical replay with invalid creation ordering", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathEventSchema } = await import(
+      "@/lib/validation/growth/pathEvents"
+    );
+
+    const {
+      assertGrowthPathHistoryContinuity,
+      assertGrowthPathHistoryReconciliation,
+    } = await import(
+      "@/features/growth/shared/pathHistoryReconciliation"
+    );
+
+    const original = setup.events[2].data();
+
+    const corrupted = {
+      ...original,
+      resultingStep: {
+        ...original.resultingStep,
+        order: original.resultingStep.order + 10,
+      },
+    };
+
+    const parsed =
+      growthPathEventSchema.parse(corrupted);
+
+    await setup.events[2].ref.set(corrupted);
+
+    const { path, steps } =
+      await assertProductionPathCanonicalAggregateValid(
+        setup,
+      );
+
+    const events = [
+      growthPathEventSchema.parse(
+        setup.events[0].data(),
+      ),
+      growthPathEventSchema.parse(
+        setup.events[1].data(),
+      ),
+      parsed,
+    ];
+
+    expect(() =>
+      assertGrowthPathHistoryContinuity(path, events),
+    ).not.toThrow();
+
+    expect(() =>
+      assertGrowthPathHistoryReconciliation(
+        path,
+        steps,
+        events,
+      ),
+    ).toThrow();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+});
