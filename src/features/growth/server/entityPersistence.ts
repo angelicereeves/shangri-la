@@ -47,10 +47,22 @@ import { isDeepStrictEqual } from "node:util";
  * Prepared operations may provide an implementation that defers
  * writes until the authoritative transaction is ready to commit.
  */
-export type GrowthPersistenceTransaction = Pick<
-  Transaction,
-  "get" | "create" | "set" | "delete"
->;
+export interface GrowthPersistenceTransaction {
+  readonly get: Transaction["get"];
+
+  create(
+    ...args: Parameters<Transaction["create"]>
+  ): void;
+
+  set(
+    reference: DocumentReference,
+    data: FirebaseFirestore.DocumentData,
+  ): void;
+
+  delete(
+    ...args: Parameters<Transaction["delete"]>
+  ): void;
+}
 
 export interface GrowthPersistenceContext<
   TransactionType extends GrowthPersistenceTransaction =
