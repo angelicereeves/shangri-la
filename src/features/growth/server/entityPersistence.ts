@@ -40,11 +40,26 @@ import {
 
 import { isDeepStrictEqual } from "node:util";
 
-export interface GrowthPersistenceContext {
+/**
+ * Transaction capabilities required by canonical Growth persistence.
+ *
+ * Native Firebase Admin transactions satisfy this contract.
+ * Prepared operations may provide an implementation that defers
+ * writes until the authoritative transaction is ready to commit.
+ */
+export type GrowthPersistenceTransaction = Pick<
+  Transaction,
+  "get" | "create" | "set" | "delete"
+>;
+
+export interface GrowthPersistenceContext<
+  TransactionType extends GrowthPersistenceTransaction =
+    GrowthPersistenceTransaction,
+> {
   readonly userId: string;
   readonly timestamp: string;
   readonly database: Firestore;
-  readonly transaction: Transaction;
+  readonly transaction: TransactionType;
 }
 
 export interface GrowthLoadedEntity<Entity> {
