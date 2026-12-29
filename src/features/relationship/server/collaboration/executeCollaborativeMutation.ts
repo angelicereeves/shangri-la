@@ -299,6 +299,15 @@ export async function executeCollaborativeMutation(
         );
       }
 
+      /*
+       * Module-specific operation receipts are required
+       * for successful no-op outcomes as well as changes.
+       *
+       * Receipt persistence must perform writes only.
+       * Any failure aborts the enclosing transaction.
+       */
+      prepared.persistReceipt?.(transaction);
+
       persistCollaborativeMutationReceipt(
         transaction,
         receipt,

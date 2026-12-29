@@ -36,6 +36,15 @@ export interface PreparedCollaborativeMutation {
    * writes only.
    */
   apply(transaction: Transaction): void;
+
+  /**
+   * Optional module-specific operation receipt.
+   *
+   * Preparation must complete all required reads.
+   * Receipt persistence performs writes only and runs
+   * for both changed and unchanged successful outcomes.
+   */
+  persistReceipt?(transaction: Transaction): void;
 }
 
 export interface CollaborativeMutationAdapter {
