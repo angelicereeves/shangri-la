@@ -25,6 +25,7 @@ const result = spawnSync(
     "run",
     "--config",
     "vitest.relationship-integration.config.ts",
+    ...process.argv.slice(2),
   ],
   {
     stdio: "inherit",
