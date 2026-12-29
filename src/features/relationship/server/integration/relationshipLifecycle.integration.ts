@@ -16512,3 +16512,385 @@ describe("production Growth canonical parent integrity", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth Learning canonical child integrity
+========================================================= */
+
+async function createProductionLearningCorruptionFixture() {
+  const fixture =
+    await createProductionGrowthFixture("learning-item");
+
+  const { executeGrowthLearningMutation } = await import(
+    "@/features/growth/server/learning/executeMutation"
+  );
+
+  const { growthAdminDocument } = await import(
+    "@/lib/firebase/growthAdminReferences"
+  );
+
+  const { relationshipSharingGrantAdminRef } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const mutate = (
+    operationType: string,
+    payload: object,
+  ) =>
+    executeGrowthLearningMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType,
+          payload,
+        },
+      },
+      {
+        database: fixture.database,
+        createTimestamp: () => new Date().toISOString(),
+      },
+    );
+
+  const first = await mutate("learning.createUnit", {
+    learningItemId: fixture.entityId,
+    title: "First canonical unit",
+    order: 0,
+  });
+
+  const second = await mutate("learning.createUnit", {
+    learningItemId: fixture.entityId,
+    title: "Second canonical unit",
+    order: 1,
+  });
+
+  const initial =
+    await readProductionGrowthCanonical(fixture);
+
+  await mutate("learning.setProgressMode", {
+    entityId: fixture.entityId,
+    expectedVersion: initial.canonical.version,
+    progressMode: "units",
+  });
+
+  await mutate("learning.updateUnit", {
+    entityId: first.entityId,
+    expectedVersion: first.version,
+    changes: {
+      status: "completed",
+    },
+  });
+
+  const parent =
+    await readProductionGrowthCanonical(fixture);
+
+  const firstReference = growthAdminDocument(
+    fixture.database,
+    fixture.owner.uid,
+    COLLECTIONS.GROWTH_LEARNING_UNITS,
+    first.entityId,
+  );
+
+  const secondReference = growthAdminDocument(
+    fixture.database,
+    fixture.owner.uid,
+    COLLECTIONS.GROWTH_LEARNING_UNITS,
+    second.entityId,
+  );
+
+  const firstCanonical =
+    (await firstReference.get()).data();
+
+  const secondCanonical =
+    (await secondReference.get()).data();
+
+  if (!firstCanonical || !secondCanonical) {
+    throw new Error(
+      "Expected canonical Learning unit documents.",
+    );
+  }
+
+  const grantReference =
+    relationshipSharingGrantAdminRef(fixture.grant.id);
+
+  const valid = await fixture.retrieve();
+
+  expect(valid.content).toMatchObject({
+    progress: {
+      progressMode: "units",
+      totalUnits: 2,
+      completedUnits: 1,
+      progressBasisPoints: 5000,
+    },
+    units: {
+      items: [
+        {
+          id: first.entityId,
+          status: "completed",
+        },
+        {
+          id: second.entityId,
+          status: "not-started",
+        },
+      ],
+    },
+  });
+
+  const unaffected =
+    await createProductionGrowthFixture("learning-item");
+
+  const unaffectedBefore = await unaffected.retrieve();
+
+  return {
+    fixture,
+    parent,
+    firstReference,
+    secondReference,
+    firstCanonical,
+    secondCanonical,
+    grantReference,
+    unaffected,
+    unaffectedBefore,
+  };
+}
+
+type ProductionLearningCorruptionFixture = Awaited<
+  ReturnType<typeof createProductionLearningCorruptionFixture>
+>;
+
+async function assertProductionLearningCorruptionIsolation(
+  setup: ProductionLearningCorruptionFixture,
+) {
+  const references = [
+    setup.parent.reference,
+    setup.firstReference,
+    setup.secondReference,
+    setup.grantReference,
+  ];
+
+  const before = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  await expect(
+    setup.fixture.retrieve(),
+  ).rejects.toMatchObject({
+    code: "INTEGRITY_ERROR",
+  });
+
+  const after = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  for (let index = 0; index < before.length; index++) {
+    expect(after[index].exists).toBe(
+      before[index].exists,
+    );
+
+    expect(after[index].data()).toStrictEqual(
+      before[index].data(),
+    );
+
+    expect(after[index].updateTime).toEqual(
+      before[index].updateTime,
+    );
+  }
+
+  const unaffectedAfter =
+    await setup.unaffected.retrieve();
+
+  expect(unaffectedAfter.resource).toStrictEqual(
+    setup.unaffectedBefore.resource,
+  );
+
+  expect(unaffectedAfter.content).toStrictEqual(
+    setup.unaffectedBefore.content,
+  );
+}
+
+describe("production Growth Learning canonical child integrity", () => {
+  const childCorruptions = [
+    {
+      label: "incorrect child ownership",
+      patch: () => ({
+        userId: randomUUID(),
+      }),
+    },
+    {
+      label: "incorrect child document identity",
+      patch: () => ({
+        id: randomUUID(),
+      }),
+    },
+    {
+      label: "incorrect parent association",
+      patch: () => ({
+        learningItemId: randomUUID(),
+      }),
+    },
+    {
+      label: "malformed child title",
+      patch: () => ({
+        title: 12345,
+      }),
+    },
+    {
+      label: "invalid child version",
+      patch: () => ({
+        version: -1,
+      }),
+    },
+    {
+      label: "unexpected canonical field",
+      patch: () => ({
+        unexpectedPrivateField: randomUUID(),
+      }),
+    },
+    {
+      label: "invalid completion timestamp",
+      patch: () => ({
+        completedAt: "invalid-timestamp",
+      }),
+    },
+  ];
+
+  for (const corruption of childCorruptions) {
+    it(`rejects ${corruption.label} without modifying stored state`, async () => {
+      const setup =
+        await createProductionLearningCorruptionFixture();
+
+      await setup.firstReference.set({
+        ...setup.firstCanonical,
+        ...corruption.patch(),
+      });
+
+      await assertProductionLearningCorruptionIsolation(
+        setup,
+      );
+    }, 30_000);
+  }
+
+  it("rejects a missing canonical unit implied by stored totals", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    await setup.firstReference.delete();
+
+    await assertProductionLearningCorruptionIsolation(
+      setup,
+    );
+
+    expect(
+      (await setup.firstReference.get()).exists,
+    ).toBe(false);
+  }, 30_000);
+
+  it("rejects an unexpected canonical unit absent from stored totals", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const extraId = randomUUID();
+
+    const extraReference =
+      setup.secondReference.parent.doc(extraId);
+
+    await extraReference.set({
+      ...setup.secondCanonical,
+      id: extraId,
+      title: "Unexpected canonical unit",
+      order: 2,
+    });
+
+    const extraBefore = await extraReference.get();
+
+    await assertProductionLearningCorruptionIsolation(
+      setup,
+    );
+
+    const extraAfter = await extraReference.get();
+
+    expect(extraAfter.data()).toStrictEqual(
+      extraBefore.data(),
+    );
+
+    expect(extraAfter.updateTime).toEqual(
+      extraBefore.updateTime,
+    );
+  }, 30_000);
+
+  it("rejects schema-valid but inconsistent total unit counts", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const { growthLearningItemSchema } = await import(
+      "@/lib/validation/growth/learning"
+    );
+
+    const corrupted = {
+      ...setup.parent.canonical,
+      totalUnits: 4,
+      completedUnits: 1,
+      progressBasisPoints: 2500,
+    };
+
+    expect(
+      growthLearningItemSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.parent.reference.set(corrupted);
+
+    await assertProductionLearningCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects inconsistent completed unit counts in manual progress mode", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const { growthLearningItemSchema } = await import(
+      "@/lib/validation/growth/learning"
+    );
+
+    const corrupted = {
+      ...setup.parent.canonical,
+      progressMode: "manual",
+      completedUnits: 0,
+    };
+
+    expect(
+      growthLearningItemSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.parent.reference.set(corrupted);
+
+    await assertProductionLearningCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects internally consistent but inaccurate unit-derived progress", async () => {
+    const setup =
+      await createProductionLearningCorruptionFixture();
+
+    const { growthLearningItemSchema } = await import(
+      "@/lib/validation/growth/learning"
+    );
+
+    const corrupted = {
+      ...setup.parent.canonical,
+      completedUnits: 0,
+      progressBasisPoints: 0,
+    };
+
+    expect(
+      growthLearningItemSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.parent.reference.set(corrupted);
+
+    await assertProductionLearningCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+});
