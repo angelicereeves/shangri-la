@@ -19591,3 +19591,448 @@ describe("production Growth nested corruption listing integrity", () => {
     );
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth canonical recovery and revocation
+========================================================= */
+
+describe("production Growth canonical recovery and revocation", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s recovery integrity",
+    (resourceType) => {
+      it("restores authorized access after explicit recovery of a missing canonical parent", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const baseline =
+          await captureProductionGrowthNestedListingBaseline(
+            fixture,
+          );
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        await reference.delete();
+
+        await assertProductionGrowthListingReadOnly(
+          [fixture],
+          async () => {
+            await expect(
+              fixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            expect(
+              await baseline.discover(),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            expect(
+              await baseline.list(),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            expect(
+              await baseline.readSummary(),
+            ).toBeNull();
+
+            expect(
+              await readProductionGrowthGrant(fixture),
+            ).toStrictEqual(fixture.grant);
+
+            expect(
+              (await reference.get()).exists,
+            ).toBe(false);
+          },
+        );
+
+        // Explicit administrative recovery.
+        await reference.set(canonical);
+
+        await assertProductionGrowthNestedListingRecovery(
+          fixture,
+          baseline,
+        );
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(fixture.grant);
+      }, 30_000);
+
+      describe.each([
+        {
+          label: "corrupted",
+          missing: false,
+          expectedError: "INTEGRITY_ERROR",
+        },
+        {
+          label: "missing",
+          missing: true,
+          expectedError: "NOT_FOUND",
+        },
+      ])("$label canonical parent", (scenario) => {
+        it("permits owner revocation and requires explicit resharing after repair", async () => {
+          const fixture =
+            await createProductionGrowthFixture(resourceType);
+
+          const baseline =
+            await captureProductionGrowthNestedListingBaseline(
+              fixture,
+            );
+
+          const { reference, canonical } =
+            await readProductionGrowthCanonical(fixture);
+
+          const {
+            revokeOwnedSharingGrant,
+            reshareOwnedGrant,
+          } = await import(
+            "../sharing/sharingGrantMutations"
+          );
+
+          if (scenario.missing) {
+            await reference.delete();
+          } else {
+            await reference.set({
+              ...canonical,
+              title: 12345,
+            });
+          }
+
+          const damagedBefore =
+            await reference.get();
+
+          await expect(
+            fixture.retrieve(),
+          ).rejects.toMatchObject({
+            code: scenario.expectedError,
+          });
+
+          // The recipient cannot revoke the owner's grant.
+          await expect(
+            revokeOwnedSharingGrant(
+              fixture.recipient.uid,
+              {
+                grantId: fixture.grant.id,
+                expectedRevision:
+                  fixture.grant.revision,
+              },
+            ),
+          ).rejects.toMatchObject({
+            code: "NOT_FOUND",
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(fixture.grant);
+
+          // Canonical corruption must not prevent
+          // the owner from withdrawing access.
+          const revoked =
+            await revokeProductionGrowthGrant(fixture);
+
+          expect(revoked).toMatchObject({
+            id: fixture.grant.id,
+            status: "revoked",
+            revision: fixture.grant.revision + 1,
+            resource: fixture.resource,
+            createdAt: fixture.grant.createdAt,
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(revoked);
+
+          await expect(
+            fixture.retrieve(),
+          ).rejects.toMatchObject({
+            code: "NOT_FOUND",
+          });
+
+          expect(
+            await baseline.list(),
+          ).toStrictEqual({
+            items: [],
+            nextCursor: null,
+          });
+
+          // Resharing is not permitted while the
+          // canonical parent remains invalid.
+          await expect(
+            reshareOwnedGrant(
+              fixture.owner.uid,
+              {
+                grantId: revoked.id,
+                expectedRevision: revoked.revision,
+                mode: "shared",
+                capabilities: [],
+              },
+              fixture.dependencies.resources,
+            ),
+          ).rejects.toMatchObject({
+            code: scenario.expectedError,
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(revoked);
+
+          const damagedAfter =
+            await reference.get();
+
+          expect(damagedAfter.exists).toBe(
+            damagedBefore.exists,
+          );
+
+          expect(damagedAfter.data()).toStrictEqual(
+            damagedBefore.data(),
+          );
+
+          expect(damagedAfter.updateTime).toEqual(
+            damagedBefore.updateTime,
+          );
+
+          // Administrative repair must never
+          // implicitly restore revoked permissions.
+          await reference.set(canonical);
+
+          await assertProductionGrowthListingReadOnly(
+            [fixture],
+            async () => {
+              expect(
+                await baseline.discover(),
+              ).toStrictEqual(baseline.discovery);
+
+              expect(
+                await baseline.readSummary(),
+              ).toStrictEqual(baseline.summary);
+
+              await expect(
+                fixture.retrieve(),
+              ).rejects.toMatchObject({
+                code: "NOT_FOUND",
+              });
+
+              expect(
+                await baseline.list(),
+              ).toStrictEqual({
+                items: [],
+                nextCursor: null,
+              });
+
+              expect(
+                await readProductionGrowthGrant(fixture),
+              ).toStrictEqual(revoked);
+            },
+          );
+
+          const repairedBefore =
+            await reference.get();
+
+          // A stale revision cannot reactivate access.
+          await expect(
+            reshareOwnedGrant(
+              fixture.owner.uid,
+              {
+                grantId: revoked.id,
+                expectedRevision:
+                  fixture.grant.revision,
+                mode: "shared",
+                capabilities: [],
+              },
+              fixture.dependencies.resources,
+            ),
+          ).rejects.toMatchObject({
+            code: "CONFLICT",
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(revoked);
+
+          // Only explicit, authorized resharing
+          // with the current revision restores access.
+          const reshared = await reshareOwnedGrant(
+            fixture.owner.uid,
+            {
+              grantId: revoked.id,
+              expectedRevision: revoked.revision,
+              mode: "shared",
+              capabilities: [],
+            },
+            fixture.dependencies.resources,
+          );
+
+          expect(reshared).toMatchObject({
+            id: fixture.grant.id,
+            status: "active",
+            revision: revoked.revision + 1,
+            resource: fixture.resource,
+            createdAt: fixture.grant.createdAt,
+            connectionId:
+              fixture.connection.connectionId,
+          });
+
+          expect(
+            await readProductionGrowthGrant(fixture),
+          ).toStrictEqual(reshared);
+
+          const recovered =
+            await fixture.retrieve();
+
+          expect(recovered.resource).toStrictEqual(
+            baseline.shared.resource,
+          );
+
+          expect(recovered.content).toStrictEqual(
+            baseline.shared.content,
+          );
+
+          const recoveredListing =
+            await baseline.list();
+
+          expect(recoveredListing.items).toHaveLength(1);
+
+          expect(
+            recoveredListing.items[0].grantId,
+          ).toBe(reshared.id);
+
+          expect(
+            recoveredListing.items[0].summary,
+          ).toStrictEqual(baseline.summary);
+
+          expect(
+            recoveredListing.nextCursor,
+          ).toBeNull();
+
+          const repairedAfter =
+            await reference.get();
+
+          expect(repairedAfter.data()).toStrictEqual(
+            repairedBefore.data(),
+          );
+
+          expect(repairedAfter.updateTime).toEqual(
+            repairedBefore.updateTime,
+          );
+        }, 30_000);
+      });
+
+      it("preserves disconnection after repair of a corrupted canonical parent", async () => {
+        const fixture =
+          await createProductionGrowthFixture(resourceType);
+
+        const baseline =
+          await captureProductionGrowthNestedListingBaseline(
+            fixture,
+          );
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(fixture);
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        const corruptedBefore =
+          await reference.get();
+
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "INTEGRITY_ERROR",
+        });
+
+        await disconnectProductionGrowthConnection(
+          fixture,
+          fixture.owner.uid,
+        );
+
+        const disconnected =
+          await readTestConnection(
+            fixture.connection.connectionId,
+          );
+
+        expect(disconnected.status).toBe(
+          "disconnected",
+        );
+
+        // Disconnection must invalidate access before
+        // attempting to retrieve corrupted content.
+        await expect(
+          fixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        expect(
+          await baseline.list(),
+        ).toStrictEqual({
+          items: [],
+          nextCursor: null,
+        });
+
+        expect(
+          await readProductionGrowthGrant(fixture),
+        ).toStrictEqual(fixture.grant);
+
+        const corruptedAfter =
+          await reference.get();
+
+        expect(corruptedAfter.data()).toStrictEqual(
+          corruptedBefore.data(),
+        );
+
+        expect(corruptedAfter.updateTime).toEqual(
+          corruptedBefore.updateTime,
+        );
+
+        await reference.set(canonical);
+
+        await assertProductionGrowthListingReadOnly(
+          [fixture],
+          async () => {
+            // Owner access recovers independently
+            // of the disconnected recipient.
+            expect(
+              await baseline.discover(),
+            ).toStrictEqual(baseline.discovery);
+
+            expect(
+              await baseline.readSummary(),
+            ).toStrictEqual(baseline.summary);
+
+            await expect(
+              fixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            expect(
+              await baseline.list(),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            expect(
+              await readProductionGrowthGrant(fixture),
+            ).toStrictEqual(fixture.grant);
+
+            expect(
+              await readTestConnection(
+                fixture.connection.connectionId,
+              ),
+            ).toStrictEqual(disconnected);
+          },
+        );
+      }, 30_000);
+    },
+  );
+});
