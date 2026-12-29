@@ -18149,3 +18149,510 @@ describe("production Growth owner discovery corruption integrity", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth recipient listing corruption integrity
+========================================================= */
+
+async function assertProductionGrowthListingReadOnly(
+  fixtures: ProductionGrowthPrivacyFixture[],
+  operation: () => Promise<void>,
+) {
+  const { relationshipSharingGrantAdminRef } =
+    await import(
+      "@/lib/firebase/relationshipAdminReferences"
+    );
+
+  const { growthAdminDocument } = await import(
+    "@/lib/firebase/growthAdminReferences"
+  );
+
+  const references = fixtures.flatMap((fixture) => [
+    growthAdminDocument(
+      fixture.database,
+      fixture.owner.uid,
+      productionGrowthCollections[
+        fixture.resource.resourceType
+      ],
+      fixture.entityId,
+    ),
+    relationshipSharingGrantAdminRef(
+      fixture.grant.id,
+    ),
+  ]);
+
+  const before = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  await operation();
+
+  const after = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  for (let index = 0; index < before.length; index++) {
+    expect(after[index].exists).toBe(
+      before[index].exists,
+    );
+
+    expect(after[index].data()).toStrictEqual(
+      before[index].data(),
+    );
+
+    expect(after[index].updateTime).toEqual(
+      before[index].updateTime,
+    );
+  }
+}
+
+describe("production Growth recipient listing corruption integrity", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s recipient listing corruption",
+    (resourceType) => {
+      const corruptionCases = [
+        {
+          label: "mismatched canonical ownership",
+          patch: () => ({
+            userId: randomUUID(),
+          }),
+        },
+        {
+          label: "mismatched canonical document identity",
+          patch: () => ({
+            id: randomUUID(),
+          }),
+        },
+        {
+          label: "malformed canonical title",
+          patch: () => ({
+            title: 12345,
+          }),
+        },
+        {
+          label: "invalid canonical version",
+          patch: () => ({
+            version: -1,
+          }),
+        },
+      ];
+
+      for (const corruption of corruptionCases) {
+        it(`rejects ${corruption.label} without returning partial or unauthorized results`, async () => {
+          const [
+            corruptedFixture,
+            validFixture,
+          ] =
+            await createProductionGrowthPaginationFixtures(
+              resourceType,
+              2,
+            );
+
+          const unrelated =
+            await createProductionGrowthFixture(
+              resourceType,
+            );
+
+          const initialPage =
+            await listProductionGrowthPage(
+              corruptedFixture,
+              { limit: 10 },
+            );
+
+          expect(initialPage.items).toHaveLength(2);
+          expect(initialPage.nextCursor).toBeNull();
+
+          const validBefore =
+            await validFixture.retrieve();
+
+          const unrelatedBefore =
+            await listProductionGrowthPage(
+              unrelated,
+              { limit: 10 },
+            );
+
+          const { reference, canonical } =
+            await readProductionGrowthCanonical(
+              corruptedFixture,
+            );
+
+          await reference.set({
+            ...canonical,
+            ...corruption.patch(),
+          });
+
+          await assertProductionGrowthListingReadOnly(
+            [
+              corruptedFixture,
+              validFixture,
+              unrelated,
+            ],
+            async () => {
+              for (let attempt = 0; attempt < 2; attempt++) {
+                await expect(
+                  listProductionGrowthPage(
+                    corruptedFixture,
+                    { limit: 10 },
+                  ),
+                ).rejects.toMatchObject({
+                  code: "INTEGRITY_ERROR",
+                });
+              }
+
+              await expect(
+                listProductionGrowthPage(
+                  corruptedFixture,
+                  {
+                    limit: 10,
+                    connectionId:
+                      corruptedFixture.connection
+                        .connectionId,
+                  },
+                ),
+              ).rejects.toMatchObject({
+                code: "INTEGRITY_ERROR",
+              });
+
+              // The owner does not receive outbound grants.
+              expect(
+                await listProductionGrowthPage(
+                  corruptedFixture,
+                  {
+                    limit: 10,
+                    actorUserId:
+                      corruptedFixture.owner.uid,
+                  },
+                ),
+              ).toStrictEqual({
+                items: [],
+                nextCursor: null,
+              });
+
+              // An unrelated recipient remains unaffected.
+              expect(
+                await listProductionGrowthPage(
+                  corruptedFixture,
+                  {
+                    limit: 10,
+                    actorUserId:
+                      unrelated.recipient.uid,
+                  },
+                ),
+              ).toStrictEqual(unrelatedBefore);
+
+              // An unrelated connection cannot expose grants.
+              expect(
+                await listProductionGrowthPage(
+                  corruptedFixture,
+                  {
+                    limit: 10,
+                    connectionId:
+                      unrelated.connection.connectionId,
+                  },
+                ),
+              ).toStrictEqual({
+                items: [],
+                nextCursor: null,
+              });
+
+              const validAfter =
+                await validFixture.retrieve();
+
+              expect(validAfter.resource).toStrictEqual(
+                validBefore.resource,
+              );
+
+              expect(validAfter.summary).toStrictEqual(
+                validBefore.summary,
+              );
+
+              expect(validAfter.content).toStrictEqual(
+                validBefore.content,
+              );
+            },
+          );
+        }, 30_000);
+      }
+
+      it("skips a deleted canonical resource without losing valid grants", async () => {
+        const fixtures =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            3,
+          );
+
+        const [
+          deletedFixture,
+          firstValid,
+          secondValid,
+        ] = fixtures;
+
+        const initialPage =
+          await listProductionGrowthPage(
+            deletedFixture,
+            { limit: 10 },
+          );
+
+        expect(initialPage.items).toHaveLength(3);
+        expect(initialPage.nextCursor).toBeNull();
+
+        const { reference } =
+          await readProductionGrowthCanonical(
+            deletedFixture,
+          );
+
+        await reference.delete();
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            const expectedItems =
+              initialPage.items.filter(
+                (item) =>
+                  item.grantId !== deletedFixture.grant.id,
+              );
+
+            const page =
+              await listProductionGrowthPage(
+                deletedFixture,
+                { limit: 10 },
+              );
+
+            expect(page).toStrictEqual({
+              items: expectedItems,
+              nextCursor: null,
+            });
+
+            expect(page.items).toHaveLength(2);
+
+            expect(
+              await listProductionGrowthPage(
+                deletedFixture,
+                { limit: 10 },
+              ),
+            ).toStrictEqual(page);
+
+            await expect(
+              deletedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            for (const fixture of [
+              firstValid,
+              secondValid,
+            ]) {
+              await expect(
+                fixture.retrieve(),
+              ).resolves.toMatchObject({
+                grantId: fixture.grant.id,
+                resource: fixture.resource,
+              });
+            }
+
+            expect(
+              (await reference.get()).exists,
+            ).toBe(false);
+          },
+        );
+      }, 30_000);
+
+      it("does not retrieve corrupted canonical content behind a revoked grant", async () => {
+        const [
+          revokedFixture,
+          validFixture,
+        ] =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            2,
+          );
+
+        await revokeProductionGrowthGrant(
+          revokedFixture,
+        );
+
+        const expectedPage =
+          await listProductionGrowthPage(
+            revokedFixture,
+            { limit: 10 },
+          );
+
+        expect(
+          expectedPage.items.map(
+            (item) => item.grantId,
+          ),
+        ).toStrictEqual([validFixture.grant.id]);
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(
+            revokedFixture,
+          );
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        await assertProductionGrowthListingReadOnly(
+          [revokedFixture, validFixture],
+          async () => {
+            expect(
+              await listProductionGrowthPage(
+                revokedFixture,
+                { limit: 10 },
+              ),
+            ).toStrictEqual(expectedPage);
+
+            await expect(
+              revokedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            await expect(
+              validFixture.retrieve(),
+            ).resolves.toMatchObject({
+              grantId: validFixture.grant.id,
+            });
+          },
+        );
+      }, 30_000);
+
+      it("does not retrieve corrupted canonical content behind an associated grant", async () => {
+        const validFixture =
+          await createProductionGrowthFixture(
+            resourceType,
+          );
+
+        const associatedFixture =
+          await createProductionGrowthFixture(
+            resourceType,
+            "associated",
+            validFixture,
+          );
+
+        const expectedPage =
+          await listProductionGrowthPage(
+            validFixture,
+            { limit: 10 },
+          );
+
+        expect(
+          expectedPage.items.map(
+            (item) => item.grantId,
+          ),
+        ).toStrictEqual([validFixture.grant.id]);
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(
+            associatedFixture,
+          );
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        await assertProductionGrowthListingReadOnly(
+          [associatedFixture, validFixture],
+          async () => {
+            expect(
+              await listProductionGrowthPage(
+                validFixture,
+                { limit: 10 },
+              ),
+            ).toStrictEqual(expectedPage);
+
+            await expect(
+              associatedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            await expect(
+              validFixture.retrieve(),
+            ).resolves.toMatchObject({
+              grantId: validFixture.grant.id,
+            });
+          },
+        );
+      }, 30_000);
+
+      it("does not retrieve corrupted canonical content behind a disconnected connection", async () => {
+        const disconnectedFixture =
+          await createProductionGrowthFixture(
+            resourceType,
+          );
+
+        const unaffected =
+          await createProductionGrowthFixture(
+            resourceType,
+          );
+
+        const unaffectedBefore =
+          await listProductionGrowthPage(
+            unaffected,
+            { limit: 10 },
+          );
+
+        await disconnectProductionGrowthConnection(
+          disconnectedFixture,
+          disconnectedFixture.owner.uid,
+        );
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(
+            disconnectedFixture,
+          );
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        await assertProductionGrowthListingReadOnly(
+          [disconnectedFixture, unaffected],
+          async () => {
+            expect(
+              await listProductionGrowthPage(
+                disconnectedFixture,
+                { limit: 10 },
+              ),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            expect(
+              await listProductionGrowthPage(
+                disconnectedFixture,
+                {
+                  limit: 10,
+                  connectionId:
+                    disconnectedFixture.connection
+                      .connectionId,
+                },
+              ),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            await expect(
+              disconnectedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            expect(
+              await listProductionGrowthPage(
+                unaffected,
+                { limit: 10 },
+              ),
+            ).toStrictEqual(unaffectedBefore);
+          },
+        );
+      }, 30_000);
+    },
+  );
+});
