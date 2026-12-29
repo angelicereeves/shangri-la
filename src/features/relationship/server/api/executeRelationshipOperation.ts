@@ -64,6 +64,26 @@ import {
   listOwnedResources,
 } from "../resources/resourceDiscoveryQueries";
 
+import {
+  createOwnedSharingGrant,
+  updateOwnedSharingGrant,
+  revokeOwnedSharingGrant,
+  reshareOwnedGrant,
+} from "../sharing/sharingGrantMutations";
+
+import {
+  getOwnedSharingGrant,
+  listOwnedSharingGrants,
+} from "../sharing/sharingGrantQueries";
+
+import {
+  createBulkSharingGrants,
+} from "../sharing/bulkSharingMutations";
+
+import {
+  createProductionRelationshipRegistries,
+} from "../resources/productionRegistry";
+
 export async function executeRelationshipOperation(
   actorUserId: string,
   input: unknown,
@@ -168,6 +188,52 @@ export async function executeRelationshipOperation(
 
     case "resource.listOwned":
       return listOwnedResources(actorUserId, request.input);
+
+    case "sharing.create":
+      return createOwnedSharingGrant(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
+
+    case "sharing.update":
+      return updateOwnedSharingGrant(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
+
+    case "sharing.revoke":
+      return revokeOwnedSharingGrant(
+        actorUserId,
+        request.input,
+      );
+
+    case "sharing.reshare":
+      return reshareOwnedGrant(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
+
+    case "sharing.get":
+      return getOwnedSharingGrant(
+        actorUserId,
+        request.input,
+      );
+
+    case "sharing.list":
+      return listOwnedSharingGrants(
+        actorUserId,
+        request.input,
+      );
+
+    case "sharing.bulkCreate":
+      return createBulkSharingGrants(
+        actorUserId,
+        request.input,
+        createProductionRelationshipRegistries().resources,
+      );
 
     default: {
       const exhaustive: never = request;

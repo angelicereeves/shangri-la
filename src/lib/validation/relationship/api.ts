@@ -34,6 +34,16 @@ import {
   listOwnedResourcesSchema,
 } from "./resourceDiscovery";
 
+import {
+  sharingGrantSelectionSchema,
+  updateSharingGrantSchema,
+  revokeSharingGrantSchema,
+  reshareGrantSchema,
+  getSharingGrantSchema,
+  listOwnedSharingGrantsSchema,
+  bulkSharingSelectionSchema,
+} from "./sharing";
+
 const relationshipIdSchema = z.object({
   relationshipId: relationshipIdentifierSchema,
 }).strict();
@@ -93,6 +103,14 @@ export const relationshipApiRequestSchema =
 
     operation("resource.definitions", listResourceDefinitionsSchema),
     operation("resource.listOwned", listOwnedResourcesSchema),
+
+    operation("sharing.create", sharingGrantSelectionSchema),
+    operation("sharing.update", updateSharingGrantSchema),
+    operation("sharing.revoke", revokeSharingGrantSchema),
+    operation("sharing.reshare", reshareGrantSchema),
+    operation("sharing.get", getSharingGrantSchema),
+    operation("sharing.list", listOwnedSharingGrantsSchema),
+    operation("sharing.bulkCreate", bulkSharingSelectionSchema),
   ]);
 
 export type RelationshipApiRequestInput =

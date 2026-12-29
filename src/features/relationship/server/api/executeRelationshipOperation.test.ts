@@ -44,6 +44,17 @@ const mocks = vi.hoisted(() => ({
 
   listResourceDefinitions: vi.fn(),
   listOwnedResources: vi.fn(),
+
+  createSharingGrant: vi.fn(),
+  updateSharingGrant: vi.fn(),
+  revokeSharingGrant: vi.fn(),
+  reshareGrant: vi.fn(),
+  getSharingGrant: vi.fn(),
+  listSharingGrants: vi.fn(),
+  bulkCreateSharingGrants: vi.fn(),
+
+  createRegistries: vi.fn(),
+  resources: {},
 }));
 
 vi.mock("@/lib/validation/relationship/api", () => ({
@@ -110,6 +121,27 @@ vi.mock("../invitations/emailInvitationReceiptMutations", () => ({
 vi.mock("../resources/resourceDiscoveryQueries", () => ({
   listResourceDefinitions: mocks.listResourceDefinitions,
   listOwnedResources: mocks.listOwnedResources,
+}));
+
+vi.mock("../sharing/sharingGrantMutations", () => ({
+  createOwnedSharingGrant: mocks.createSharingGrant,
+  updateOwnedSharingGrant: mocks.updateSharingGrant,
+  revokeOwnedSharingGrant: mocks.revokeSharingGrant,
+  reshareOwnedGrant: mocks.reshareGrant,
+}));
+
+vi.mock("../sharing/sharingGrantQueries", () => ({
+  getOwnedSharingGrant: mocks.getSharingGrant,
+  listOwnedSharingGrants: mocks.listSharingGrants,
+}));
+
+vi.mock("../sharing/bulkSharingMutations", () => ({
+  createBulkSharingGrants: mocks.bulkCreateSharingGrants,
+}));
+
+vi.mock("../resources/productionRegistry", () => ({
+  createProductionRelationshipRegistries:
+    mocks.createRegistries,
 }));
 
 import {
@@ -222,6 +254,34 @@ const cases = {
     handler: mocks.listOwnedResources,
     args: [actor, input],
   },
+  "sharing.create": {
+    handler: mocks.createSharingGrant,
+    args: [actor, input, mocks.resources],
+  },
+  "sharing.update": {
+    handler: mocks.updateSharingGrant,
+    args: [actor, input, mocks.resources],
+  },
+  "sharing.revoke": {
+    handler: mocks.revokeSharingGrant,
+    args: [actor, input],
+  },
+  "sharing.reshare": {
+    handler: mocks.reshareGrant,
+    args: [actor, input, mocks.resources],
+  },
+  "sharing.get": {
+    handler: mocks.getSharingGrant,
+    args: [actor, input],
+  },
+  "sharing.list": {
+    handler: mocks.listSharingGrants,
+    args: [actor, input],
+  },
+  "sharing.bulkCreate": {
+    handler: mocks.bulkCreateSharingGrants,
+    args: [actor, input, mocks.resources],
+  },
 } satisfies Record<
   RelationshipApiOperation,
   {
@@ -233,6 +293,10 @@ const cases = {
 describe("Relationship operation dispatcher", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+
+    mocks.createRegistries.mockReturnValue({
+      resources: mocks.resources,
+    });
 
     mocks.resolveAccount.mockResolvedValue({
       userId: actor,
@@ -278,6 +342,27 @@ describe("Relationship operation dispatcher", () => {
           expect(candidate.handler)
             .not.toHaveBeenCalled();
         }
+      }
+
+      const requiresRegistry = [
+        "sharing.create",
+        "sharing.update",
+        "sharing.reshare",
+        "sharing.bulkCreate",
+      ].includes(operation);
+
+      if (requiresRegistry) {
+        expect(mocks.createRegistries)
+          .toHaveBeenCalledTimes(1);
+
+        expect(
+          mocks.createRegistries.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          entry.handler.mock.invocationCallOrder[0],
+        );
+      } else {
+        expect(mocks.createRegistries)
+          .not.toHaveBeenCalled();
       }
 
       if (operation.startsWith("record.")) {
