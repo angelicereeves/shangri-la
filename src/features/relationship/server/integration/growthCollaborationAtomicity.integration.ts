@@ -602,3 +602,311 @@ describe("Growth collaboration sharing authorization", () => {
       .toEqual(fixture.canonical);
   });
 });
+
+/* =========================================================
+   Collaborative Skill configuration mutation integration
+========================================================= */
+
+async function createGrowthSkillMutationFixture() {
+  const fixture =
+    await createCollaborativeGrowthSkillFixture();
+
+  const {
+    growthSkillConfigurationAdapter,
+  } = await import(
+    "../collaboration/growth/growthSkillConfigurationAdapter"
+  );
+
+  const {
+    createCollaborativeOperationRegistry,
+  } = await import(
+    "../collaboration/collaborativeOperationRegistry"
+  );
+
+  const {
+    executeCollaborativeMutation,
+  } = await import(
+    "../collaboration/executeCollaborativeMutation"
+  );
+
+  const {
+    createGrowthCollaborativeMutationIdentity,
+  } = await import(
+    "../collaboration/growth/growthMutationIdentity"
+  );
+
+  const {
+    growthAdminOperationReceiptDocument,
+  } = await import(
+    "@/lib/firebase/growthAdminReferences"
+  );
+
+  const {
+    readCollaborativeMutationReceipt,
+  } = await import(
+    "../collaboration/mutationReceiptPersistence"
+  );
+
+  const operations =
+    createCollaborativeOperationRegistry(
+      fixture.resources.registry,
+      [growthSkillConfigurationAdapter],
+    );
+
+  function createRequest(
+    updates: {
+      title?: string;
+      description?: string | null;
+    },
+    expectedVersion = fixture.canonical.version,
+    mutationId = randomUUID(),
+  ) {
+    return {
+      mutationId,
+      grantId: fixture.grant.id,
+      expectedGrantRevision: fixture.grant.revision,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      payload: {
+        expectedVersion,
+        updates,
+      },
+    };
+  }
+
+  function execute(
+    request: ReturnType<typeof createRequest>,
+    actorUserId = fixture.collaborator.uid,
+  ) {
+    return executeCollaborativeMutation(
+      actorUserId,
+      request,
+      {
+        resources: fixture.resources,
+        operations,
+      },
+    );
+  }
+
+  function growthReceiptReference(
+    mutationId: string,
+  ) {
+    const identity =
+      createGrowthCollaborativeMutationIdentity({
+        actorUserId: fixture.collaborator.uid,
+        ownerUserId: fixture.owner.uid,
+        mutationId,
+      });
+
+    return growthAdminOperationReceiptDocument(
+      fixture.database,
+      fixture.owner.uid,
+      identity.operationId,
+    );
+  }
+
+  async function readRelationshipReceipt(
+    mutationId: string,
+  ) {
+    return fixture.database.runTransaction(
+      (transaction) =>
+        readCollaborativeMutationReceipt(
+          transaction,
+          fixture.collaborator.uid,
+          mutationId,
+        ),
+    );
+  }
+
+  return {
+    ...fixture,
+    operations,
+    createRequest,
+    execute,
+    growthReceiptReference,
+    readRelationshipReceipt,
+  };
+}
+
+describe("Growth collaborative Skill configuration atomicity", () => {
+  it("updates the canonical owner Skill through an authorized collaborator", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Collaborative TypeScript",
+      description: "Updated by an authorized collaborator",
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result).toMatchObject({
+      mutationId: request.mutationId,
+      resource: fixture.resource,
+      operation: "configuration.update",
+      changed: true,
+    });
+
+    expect(result.notificationId)
+      .toEqual(expect.any(String));
+
+    const updated = await fixture.readCanonical();
+
+    expect(updated).toEqual({
+      ...fixture.canonical,
+      title: "Collaborative TypeScript",
+      normalizedTitle: "collaborative typescript",
+      description: "Updated by an authorized collaborator",
+      version: fixture.canonical.version + 1,
+      updatedAt: result.completedAt,
+    });
+  });
+
+  it("preserves canonical ownership and prevents collaborator-side duplication", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Updated owner Skill",
+    });
+
+    await fixture.execute(request);
+
+    const updated = await fixture.readCanonical();
+
+    expect(updated.userId).toBe(fixture.owner.uid);
+    expect(updated.id).toBe(fixture.skillId);
+
+    expect(updated.createdAt)
+      .toBe(fixture.canonical.createdAt);
+
+    expect(updated.favorite)
+      .toBe(fixture.canonical.favorite);
+
+    expect(updated.currentProficiency)
+      .toBe(fixture.canonical.currentProficiency);
+
+    expect(updated.targetProficiency)
+      .toBe(fixture.canonical.targetProficiency);
+
+    expect(updated.tagIds)
+      .toEqual(fixture.canonical.tagIds);
+
+    expect(updated.dependencyIds)
+      .toEqual(fixture.canonical.dependencyIds);
+
+    const collaboratorReference =
+      growthAdminDocument(
+        fixture.database,
+        fixture.collaborator.uid,
+        COLLECTIONS.GROWTH_SKILLS,
+        fixture.skillId,
+      );
+
+    expect(
+      (await collaboratorReference.get()).exists,
+    ).toBe(false);
+  });
+
+  it("persists both canonical Growth and Relationship mutation receipts", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Receipt verification Skill",
+    });
+
+    const growthReceiptReference =
+      fixture.growthReceiptReference(
+        request.mutationId,
+      );
+
+    expect(
+      (await growthReceiptReference.get()).exists,
+    ).toBe(false);
+
+    const result = await fixture.execute(request);
+
+    const growthReceipt =
+      await growthReceiptReference.get();
+
+    expect(growthReceipt.exists).toBe(true);
+
+    expect(growthReceipt.data()).toMatchObject({
+      id: growthReceiptReference.id,
+      userId: fixture.owner.uid,
+      operationType: "skill.updateSkill",
+      completedAt: result.completedAt,
+      result: {
+        entityId: fixture.skillId,
+        version: fixture.canonical.version + 1,
+        changed: true,
+      },
+    });
+
+    const relationshipReceipt =
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      );
+
+    expect(relationshipReceipt).toBeDefined();
+
+    expect(relationshipReceipt).toMatchObject({
+      mutationId: request.mutationId,
+      result,
+    });
+
+    const updated = await fixture.readCanonical();
+
+    expect(updated.version)
+      .toBe(fixture.canonical.version + 1);
+
+    expect(updated.updatedAt)
+      .toBe(result.completedAt);
+  });
+
+  it("exposes the updated canonical Skill through authorized shared retrieval", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const {
+      getSharedResource,
+    } = await import(
+      "../access/sharedResourceQueries"
+    );
+
+    const request = fixture.createRequest({
+      title: "Updated shared Skill",
+      description: "Updated shared description",
+    });
+
+    await fixture.execute(request);
+
+    const shared = await getSharedResource(
+      fixture.collaborator.uid,
+      {
+        grantId: fixture.grant.id,
+      },
+      fixture.resources,
+    );
+
+    expect(shared.resource).toEqual(
+      fixture.resource,
+    );
+
+    expect(shared.summary.title)
+      .toBe("Updated shared Skill");
+
+    expect(shared.permissions).toMatchObject({
+      canView: true,
+      canCollaborate: true,
+      capabilities: ["configuration.edit"],
+    });
+
+    expect(shared.content).toBeDefined();
+
+    expect(
+      (await fixture.readCanonical()).title,
+    ).toBe("Updated shared Skill");
+  });
+});
