@@ -1169,3 +1169,303 @@ describe("Growth collaborative Skill no-op and idempotency", () => {
     }
   });
 });
+
+/* =========================================================
+   Collaborative Skill mutation rejection integrity
+========================================================= */
+
+describe("Growth collaborative Skill mutation rejection integrity", () => {
+  async function expectRejectedWithoutPersistence(
+    fixture: Awaited<
+      ReturnType<typeof createGrowthSkillMutationFixture>
+    >,
+    request: ReturnType<typeof fixture.createRequest>,
+    actorUserId = fixture.collaborator.uid,
+  ) {
+    const before = await fixture.readCanonical();
+
+    const receiptReference =
+      fixture.growthReceiptReference(
+        request.mutationId,
+      );
+
+    expect(
+      (await receiptReference.get()).exists,
+    ).toBe(false);
+
+    await expect(
+      fixture.execute(request, actorUserId),
+    ).rejects.toThrow();
+
+    expect(await fixture.readCanonical())
+      .toEqual(before);
+
+    expect(
+      (await receiptReference.get()).exists,
+    ).toBe(false);
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      ),
+    ).toBeFalsy();
+  }
+
+  it("rejects stale canonical Skill versions", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const first = fixture.createRequest({
+      title: "First valid update",
+    });
+
+    await fixture.execute(first);
+
+    const stale = fixture.createRequest(
+      {
+        title: "Stale update",
+      },
+      fixture.canonical.version,
+    );
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      stale,
+    );
+
+    expect(
+      (await fixture.readCanonical()).title,
+    ).toBe("First valid update");
+  });
+
+  it("rejects future canonical Skill versions", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest(
+      {
+        title: "Future version update",
+      },
+      fixture.canonical.version + 10,
+    );
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      request,
+    );
+  });
+
+  it("rejects an empty presentation update", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      fixture.createRequest({}),
+    );
+  });
+
+  it.each([
+    "",
+    "   ",
+    "x".repeat(201),
+  ])("rejects invalid Skill titles: %j", async (title) => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      fixture.createRequest({ title }),
+    );
+  });
+
+  it("rejects oversized descriptions", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      fixture.createRequest({
+        description: "x".repeat(5001),
+      }),
+    );
+  });
+
+  it.each([
+    ["favorite", false],
+    ["currentProficiency", 5],
+    ["targetProficiency", 5],
+    ["currentAssessmentId", "unauthorized-assessment"],
+    ["dependencyIds", ["unauthorized-dependency"]],
+    ["tagIds", ["unauthorized-tag"]],
+    ["organization", null],
+    ["archivedAt", "2026-12-29T12:00:00.000Z"],
+    ["userId", "unauthorized-owner"],
+    ["id", "unauthorized-skill"],
+    ["version", 100],
+    ["normalizedTitle", "unauthorized-title"],
+    ["createdAt", "2026-12-29T12:00:00.000Z"],
+    ["updatedAt", "2026-12-29T12:00:00.000Z"],
+    ["schemaVersion", 100],
+    ["notes", "Unauthorized private writing"],
+  ])(
+    "rejects protected field injection: %s",
+    async (field, value) => {
+      const fixture =
+        await createGrowthSkillMutationFixture();
+
+      const request = fixture.createRequest({
+        title: "Otherwise valid title",
+      });
+
+      const maliciousRequest = {
+        ...request,
+        payload: {
+          ...request.payload,
+          updates: {
+            ...request.payload.updates,
+            [field as string]: value,
+          },
+        },
+      };
+
+      await expectRejectedWithoutPersistence(
+        fixture,
+        maliciousRequest,
+      );
+    },
+  );
+
+  it("rejects mutations targeting another Skill", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const otherSkill =
+      await createCanonicalSkillFixture(
+        fixture.owner.uid,
+        "Unshared Skill",
+      );
+
+    const request = fixture.createRequest({
+      title: "Unauthorized target update",
+    });
+
+    const maliciousRequest = {
+      ...request,
+      resource: {
+        ...request.resource,
+        resourceId: otherSkill.skillId,
+      },
+    };
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      maliciousRequest,
+    );
+
+    expect(await otherSkill.readCanonical())
+      .toEqual(otherSkill.canonical);
+  });
+
+  it("rejects mutations targeting another owner", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const outsider = await createAccount();
+
+    const otherSkill =
+      await createCanonicalSkillFixture(
+        outsider.uid,
+        "Another owner's Skill",
+      );
+
+    const request = fixture.createRequest({
+      title: "Unauthorized owner update",
+    });
+
+    const maliciousRequest = {
+      ...request,
+      resource: {
+        ...request.resource,
+        ownerUserId: outsider.uid,
+        resourceId: otherSkill.skillId,
+      },
+    };
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      maliciousRequest,
+    );
+
+    expect(await otherSkill.readCanonical())
+      .toEqual(otherSkill.canonical);
+  });
+
+  it("rejects unsupported collaborative Skill operations", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Unsupported operation",
+    });
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      {
+        ...request,
+        operation: "progress.update",
+      },
+    );
+  });
+
+  it("allows a valid mutation after a rejected request", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const invalid = fixture.createRequest({
+      title: "",
+    });
+
+    await expectRejectedWithoutPersistence(
+      fixture,
+      invalid,
+    );
+
+    const valid = fixture.createRequest(
+      {
+        title: "Recovered valid mutation",
+      },
+      fixture.canonical.version,
+      invalid.mutationId,
+    );
+
+    const result = await fixture.execute(valid);
+
+    expect(result.changed).toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: "Recovered valid mutation",
+        normalizedTitle: "recovered valid mutation",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+
+    expect(
+      (
+        await fixture.growthReceiptReference(
+          valid.mutationId,
+        ).get()
+      ).exists,
+    ).toBe(true);
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        valid.mutationId,
+      ),
+    ).toMatchObject({
+      result,
+    });
+  });
+});
