@@ -16894,3 +16894,407 @@ describe("production Growth Learning canonical child integrity", () => {
     );
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth Development Path canonical integrity
+========================================================= */
+
+async function createProductionPathCorruptionFixture() {
+  const fixture =
+    await createProductionGrowthFixture("path");
+
+  const { executeGrowthPathMutation } = await import(
+    "@/features/growth/server/paths/executeMutation"
+  );
+
+  const {
+    growthAdminDocument,
+    growthAdminCollection,
+  } = await import(
+    "@/lib/firebase/growthAdminReferences"
+  );
+
+  const { relationshipSharingGrantAdminRef } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const mutate = (
+    operationType: string,
+    payload: object,
+  ) =>
+    executeGrowthPathMutation(
+      {
+        userId: fixture.owner.uid,
+        request: {
+          operationId: randomUUID(),
+          operationType,
+          payload,
+        },
+      },
+      {
+        database: fixture.database,
+        createTimestamp: () => new Date().toISOString(),
+      },
+    );
+
+  const createStep = async (title: string) => {
+    const { canonical } =
+      await readProductionGrowthCanonical(fixture);
+
+    return mutate("path.createStep", {
+      pathId: fixture.entityId,
+      expectedPathVersion: canonical.version,
+      title,
+    });
+  };
+
+  const first = await createStep("First canonical step");
+  const second = await createStep("Second canonical step");
+
+  const firstReference = growthAdminDocument(
+    fixture.database,
+    fixture.owner.uid,
+    COLLECTIONS.GROWTH_PATH_STEPS,
+    first.entityId,
+  );
+
+  const secondReference = growthAdminDocument(
+    fixture.database,
+    fixture.owner.uid,
+    COLLECTIONS.GROWTH_PATH_STEPS,
+    second.entityId,
+  );
+
+  const firstCanonical =
+    (await firstReference.get()).data();
+
+  const secondCanonical =
+    (await secondReference.get()).data();
+
+  if (!firstCanonical || !secondCanonical) {
+    throw new Error(
+      "Expected canonical Development Path steps.",
+    );
+  }
+
+  const parent =
+    await readProductionGrowthCanonical(fixture);
+
+  const historyCollection = growthAdminCollection(
+    fixture.database,
+    fixture.owner.uid,
+    COLLECTIONS.GROWTH_PATH_EVENTS,
+  );
+
+  const history = await historyCollection
+    .where("entityId", "==", fixture.entityId)
+    .get();
+
+  const events = [...history.docs].sort(
+    (left, right) =>
+      left.data().sequence - right.data().sequence,
+  );
+
+  expect(events).toHaveLength(3);
+
+  const grantReference =
+    relationshipSharingGrantAdminRef(fixture.grant.id);
+
+  const valid = await fixture.retrieve();
+
+  expect(valid.content).toMatchObject({
+    progress: {
+      totalSteps: 2,
+      completedSteps: 0,
+      progressBasisPoints: 0,
+    },
+    steps: {
+      items: [
+        { id: first.entityId },
+        { id: second.entityId },
+      ],
+      hasMore: false,
+    },
+  });
+
+  const unaffected =
+    await createProductionGrowthFixture("path");
+
+  const unaffectedBefore = await unaffected.retrieve();
+
+  return {
+    fixture,
+    parent,
+    firstReference,
+    secondReference,
+    firstCanonical,
+    secondCanonical,
+    events,
+    historyCollection,
+    grantReference,
+    unaffected,
+    unaffectedBefore,
+    valid,
+  };
+}
+
+type ProductionPathCorruptionFixture = Awaited<
+  ReturnType<typeof createProductionPathCorruptionFixture>
+>;
+
+async function assertProductionPathCorruptionIsolation(
+  setup: ProductionPathCorruptionFixture,
+) {
+  const references = [
+    setup.parent.reference,
+    setup.firstReference,
+    setup.secondReference,
+    setup.grantReference,
+    ...setup.events.map((event) => event.ref),
+  ];
+
+  const before = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  const historyBefore = await setup.historyCollection
+    .where("entityId", "==", setup.fixture.entityId)
+    .get();
+
+  await expect(
+    setup.fixture.retrieve(),
+  ).rejects.toMatchObject({
+    code: "INTEGRITY_ERROR",
+  });
+
+  const after = await Promise.all(
+    references.map((reference) => reference.get()),
+  );
+
+  for (let index = 0; index < before.length; index++) {
+    expect(after[index].exists).toBe(
+      before[index].exists,
+    );
+
+    expect(after[index].data()).toStrictEqual(
+      before[index].data(),
+    );
+
+    expect(after[index].updateTime).toEqual(
+      before[index].updateTime,
+    );
+  }
+
+  const historyAfter = await setup.historyCollection
+    .where("entityId", "==", setup.fixture.entityId)
+    .get();
+
+  expect(
+    historyAfter.docs.map((document) => ({
+      id: document.id,
+      data: document.data(),
+      updateTime: document.updateTime,
+    })),
+  ).toStrictEqual(
+    historyBefore.docs.map((document) => ({
+      id: document.id,
+      data: document.data(),
+      updateTime: document.updateTime,
+    })),
+  );
+
+  const unaffectedAfter =
+    await setup.unaffected.retrieve();
+
+  expect(unaffectedAfter.resource).toStrictEqual(
+    setup.unaffectedBefore.resource,
+  );
+
+  expect(unaffectedAfter.content).toStrictEqual(
+    setup.unaffectedBefore.content,
+  );
+}
+
+describe("production Growth Path canonical step integrity", () => {
+  const corruptions = [
+    {
+      label: "incorrect step ownership",
+      patch: () => ({
+        userId: randomUUID(),
+      }),
+    },
+    {
+      label: "incorrect step document identity",
+      patch: () => ({
+        id: randomUUID(),
+      }),
+    },
+    {
+      label: "incorrect parent association",
+      patch: () => ({
+        pathId: randomUUID(),
+      }),
+    },
+    {
+      label: "malformed step title",
+      patch: () => ({
+        title: 12345,
+      }),
+    },
+    {
+      label: "invalid step version",
+      patch: () => ({
+        version: -1,
+      }),
+    },
+    {
+      label: "unexpected canonical step field",
+      patch: () => ({
+        unexpectedPrivateField: randomUUID(),
+      }),
+    },
+    {
+      label: "invalid step completion timestamp",
+      patch: () => ({
+        completedAt: "invalid-timestamp",
+      }),
+    },
+  ];
+
+  for (const corruption of corruptions) {
+    it(`rejects ${corruption.label} without modifying stored state`, async () => {
+      const setup =
+        await createProductionPathCorruptionFixture();
+
+      await setup.firstReference.set({
+        ...setup.firstCanonical,
+        ...corruption.patch(),
+      });
+
+      await assertProductionPathCorruptionIsolation(
+        setup,
+      );
+    }, 30_000);
+  }
+
+  it("rejects missing canonical steps", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await setup.firstReference.delete();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    expect(
+      (await setup.firstReference.get()).exists,
+    ).toBe(false);
+  }, 30_000);
+
+  it("rejects unexpected canonical steps", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const extraId = randomUUID();
+
+    const extraReference =
+      setup.secondReference.parent.doc(extraId);
+
+    await extraReference.set({
+      ...setup.secondCanonical,
+      id: extraId,
+      title: "Unexpected canonical step",
+      order: Math.max(
+        setup.firstCanonical.order,
+        setup.secondCanonical.order,
+      ) + 1,
+    });
+
+    const before = await extraReference.get();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+
+    const after = await extraReference.get();
+
+    expect(after.data()).toStrictEqual(before.data());
+    expect(after.updateTime).toEqual(before.updateTime);
+  }, 30_000);
+
+  it("rejects duplicate active step ordering", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await setup.secondReference.set({
+      ...setup.secondCanonical,
+      order: setup.firstCanonical.order,
+    });
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects missing step dependencies", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    await setup.firstReference.set({
+      ...setup.firstCanonical,
+      dependencyIds: [randomUUID()],
+    });
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects circular step dependencies", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const batch = setup.fixture.database.batch();
+
+    batch.set(setup.firstReference, {
+      ...setup.firstCanonical,
+      dependencyIds: [setup.secondReference.id],
+    });
+
+    batch.set(setup.secondReference, {
+      ...setup.secondCanonical,
+      dependencyIds: [setup.firstReference.id],
+    });
+
+    await batch.commit();
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+
+  it("rejects schema-valid but inconsistent aggregate step counts", async () => {
+    const setup =
+      await createProductionPathCorruptionFixture();
+
+    const { growthPathSchema } = await import(
+      "@/lib/validation/growth/paths"
+    );
+
+    const corrupted = {
+      ...setup.parent.canonical,
+      totalSteps: 3,
+    };
+
+    expect(
+      growthPathSchema.safeParse(corrupted).success,
+    ).toBe(true);
+
+    await setup.parent.reference.set(corrupted);
+
+    await assertProductionPathCorruptionIsolation(
+      setup,
+    );
+  }, 30_000);
+});
