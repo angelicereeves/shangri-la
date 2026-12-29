@@ -41,9 +41,18 @@ const resourceTypes = [
   "path",
 ] as const;
 
-const readOnlyResourceTypes = resourceTypes.filter(
-  (resourceType) => resourceType !== "skill",
-);
+const collaborativeResourceTypes = [
+  "skill",
+  "interest",
+  "development-area",
+  "career-direction",
+  "career-role",
+] as const;
+
+const readOnlyResourceTypes = [
+  "learning-item",
+  "path",
+] as const;
 
 function reference(
   resourceType: string,
@@ -213,14 +222,14 @@ describe("production Growth resource registration", () => {
       operations.listOperations().filter(
         (definition) => definition.module === "growth",
       ),
-    ).toEqual([
-      {
+    ).toEqual(
+      collaborativeResourceTypes.map((resourceType) => ({
         module: "growth",
-        resourceType: "skill",
+        resourceType,
         operation: "configuration.update",
         requiredCapability: "configuration.edit",
-      },
-    ]);
+      })),
+    );
   });
 
 
@@ -630,7 +639,44 @@ describe("production Growth Skill collaboration", () => {
     }
   });
 });
+describe("production Growth simple configuration collaboration", () => {
+  it.each(collaborativeResourceTypes.filter(
+    (resourceType) => resourceType !== "skill",
+  ))(
+    "enables only presentation configuration for %s",
+    (resourceType) => {
+      const { resources, operations } =
+        createProductionRelationshipRegistries();
 
+      const definition = resources.registry.getDefinition(
+        "growth",
+        resourceType,
+      );
+
+      expect(definition.supportedModes).toEqual([
+        "associated",
+        "shared",
+        "collaborative",
+      ]);
+      expect(
+        definition.collaborativeCapabilities.map(
+          (capability) => capability.id,
+        ),
+      ).toEqual(["configuration.edit"]);
+      expect(
+        operations.resolveOperation(
+          reference(resourceType),
+          "configuration.update",
+        ).definition,
+      ).toEqual({
+        module: "growth",
+        resourceType,
+        operation: "configuration.update",
+        requiredCapability: "configuration.edit",
+      });
+    },
+  );
+});
 
 describe("production Growth operation identifier validation", () => {
   it.each([

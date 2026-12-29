@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes now validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth Skill configuration collaboration is now implemented through a restricted canonical transaction adapter and explicit production registration. The remaining six Growth resource types retain read-only sharing support and fail-closed collaborative restrictions.
+The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes now validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth Skill, Interest, Development Area, Career Direction and Career Role configuration collaboration is implemented through restricted canonical transaction adapters and explicit production registration. Learning and Development Path retain read-only sharing support and fail-closed collaborative restrictions.
 
 ## Initial repository state
 
@@ -22,7 +22,7 @@ None confirmed in the reviewed implementation.
 
 - Growth canonical definitions advertise intended collaboration policy. Production registration enables only verified capabilities, currently Skill configuration editing. Frontend capability discovery must use production registry behavior.
 - The full integration run depends on Firebase CLI access to its local configuration and isolated emulator ports. The first sandbox attempt was blocked before test startup by local config permissions and was retried with elevated execution.
-- Growth collaboration is registered for Skills only. The remaining six resource types represent an outstanding completeness gap and continue to fail closed.
+- Growth collaboration is registered for Skill, Interest, Development Area, Career Direction and Career Role configuration editing. Learning and Development Path represent the remaining completeness gap and continue to fail closed.
 
 - Confirmed defect corrected: shared/collaborative grant creation, modification and explicit reshare previously validated only the canonical parent summary. They now perform read-only full shareable-content validation before permission writes. Associated-only grants retain summary-only validation.
 - Confirmed hardening gap corrected: the integration runner previously forwarded arbitrary Vitest arguments. It now allows only Relationship integration file paths and `-t`/`--testNamePattern` filters, including inline forms for Windows quoting, and rejects configuration/root/worker overrides.
@@ -51,9 +51,9 @@ None confirmed in the reviewed implementation.
 | TypeScript | `npm.cmd run typecheck` passed (`next typegen && tsc --noEmit`) |
 | ESLint | `npm.cmd run lint` passed |
 | Diff whitespace | `git diff --check` passed |
-| Relationship emulator suite | Partial: filtered security run passed 15 tests in 5.07s; full/larger unfiltered runs remain incomplete after no progress for more than ten minutes |
+| Relationship emulator suite | Partial: filtered security run passed 15 tests in 5.07s; simple Growth configuration suite passed 340 tests in 317.36s; full/larger unfiltered runs remain incomplete |
 | Complete `npm.cmd test` | Incomplete: no progress or summary after several minutes; stopped cleanly, no pass count claimed |
-| Production build | Passed: `npm.cmd run build` |
+| Production build | Blocked on final rerun: `next/font` could not fetch Manrope, Outfit or Playfair Display from Google Fonts; prior build had passed before this phase |
 
 The expanded emulator suite was run with `npm.cmd run test:relationship:integration`, which starts only Auth and Firestore from `firebase.relationship-test.json` on `127.0.0.1:9199` and `127.0.0.1:8185`, and the runner refuses any other emulator host configuration. A direct invocation of the same guarded runner with the security and lifecycle files reproduced the no-progress behavior. No integration pass count is claimed.
 
@@ -75,12 +75,12 @@ No performance change was made without a confirmed regression. No production rul
 
 ## Outstanding limitations and product decisions
 
-- Remaining Growth collaboration work covers Interest, Development Area, Career Direction, Career Role, Learning and Development Path. Each operation must preserve canonical validation, transaction boundaries, receipt identity, protected fields, version propagation and applicable aggregate/history guarantees.
+- Remaining Growth collaboration work covers Learning and Development Path. Each operation must preserve canonical validation, transaction boundaries, receipt identity, protected fields, version propagation and applicable child/aggregate/history guarantees.
 - Release readiness requires diagnosis and completion of the hanging emulator test invocation, followed by a green complete suite with exact counts and duration.
 
 ## Release recommendation
 
-Do not declare release-ready: the production Next.js build, typecheck, lint and focused Relationship tests are green, and the filtered emulator security run is green, but complete unit and Relationship emulator verification remain incomplete because broad invocations make no progress before reporting a summary. No confirmed critical/high defect remains after the sharing validation and runner hardening corrections; Growth collaborative completeness remains an explicit release limitation.
+Do not declare release-ready: typecheck, lint, focused tests and the simple Growth emulator suite are green, but Learning/Path collaboration, complete regression verification and the final production build are incomplete or blocked. The final build blocker is external Google Fonts access, not a reported application compilation error. No confirmed critical/high defect remains after the sharing validation and runner hardening corrections.
 
 
 ## Growth Skill collaboration hardening

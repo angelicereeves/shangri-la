@@ -22,7 +22,7 @@ Collaborative mutations use the same transaction for authorization, canonical re
 
 Relationship resources are Schedule, Habits, Goals and Growth. Journal is intentionally absent from the resource registry and is private. It must not be supplied as a resource reference, discovered, retrieved, shared, mutated or mentioned in Relationship notifications.
 
-Growth supports associated and shared access for all seven registered resource types. Skills additionally support collaborative presentation editing through the explicitly registered configuration.edit capability and configuration.update operation. The canonical Growth mutation service runs within the Relationship transaction boundary, preserving canonical versioning, protected fields, Growth operation receipts, Relationship receipts, collaborative activity and owner notifications. Collaboration remains disabled for the other six Growth resource types until their corresponding canonical transaction adapters are implemented and verified.
+Growth supports associated and shared access for all seven registered resource types. Skills, Interests, Development Areas, Career Directions and Career Roles additionally support collaborative presentation editing through the explicitly registered `configuration.edit` capability and `configuration.update` operation. The canonical Growth mutation service runs within the Relationship transaction boundary, preserving canonical versioning, protected fields, Growth operation receipts, Relationship receipts, collaborative activity and owner notifications. Collaboration remains disabled for Learning items and Development Paths until their hierarchy, progress, aggregate and history adapters are implemented and verified.
 
 Verified collaborative operation families currently include:
 
@@ -42,10 +42,10 @@ Verified collaborative operation families currently include:
 | Goals / goal | `children.progress` | milestone/action transition | parent membership and lifecycle transition policy |
 | Growth / skill | `configuration.edit` | `configuration.update` | canonical Skill identity, expected version, title and description allowlist, protected fields, atomic Growth and Relationship receipts |
 | Growth / learning-item | `configuration.edit`, `progress.edit`, `children.manage`, `children.progress` | none enabled | Disabled pending canonical item/unit transaction adapter and aggregate/history contract |
-| Growth / interest | `configuration.edit` | none enabled | Disabled pending canonical personal transaction adapter |
-| Growth / development-area | `configuration.edit` | none enabled | Disabled pending canonical personal transaction adapter |
-| Growth / career-direction | `configuration.edit` | none enabled | Disabled pending canonical career transaction adapter and history policy |
-| Growth / career-role | `configuration.edit` | none enabled | Disabled pending canonical career transaction adapter and history policy |
+| Growth / interest | `configuration.edit` | `configuration.update` | canonical Interest identity, expected version and title/description allowlist |
+| Growth / development-area | `configuration.edit` | `configuration.update` | canonical Development Area identity, expected version and title/description allowlist |
+| Growth / career-direction | `configuration.edit` | `configuration.update` | canonical Career Direction identity, expected version and title/description allowlist |
+| Growth / career-role | `configuration.edit` | `configuration.update` | canonical Career Role identity, expected version and title/description allowlist |
 | Growth / path | `configuration.edit`, `children.manage`, `children.progress` | none enabled | Disabled pending canonical path step, dependency and historical reconciliation adapter |
 
 The capability names are the registry contract. Clients must use production registry capabilities rather than infer availability from canonical policy definitions. Only registered operations are available.
@@ -70,4 +70,4 @@ Use the shared loading, submission-lock, confirmation, toast and navigation-guar
 
 ## Unsupported and deferred behavior
 
-Journal sharing is unsupported by policy. Growth collaboration is currently limited to Skill title and description updates. Skill proficiency, assessments, dependencies, organization, tags, favorites, ownership and lifecycle remain owner-controlled. Collaboration for the remaining six Growth resource types remains unsupported. Resource deletion and other owner-only lifecycle actions remain owner operations. Shared and collaborative grant creation, update and explicit reshare now require complete shareable canonical content; associated-only grants require only the canonical summary. Revocation, disconnection and outgoing grant metadata remain available during canonical corruption. Retrieval remains fail-closed.
+Journal sharing is unsupported by policy. Growth collaboration is currently limited to title and description updates for Skill, Interest, Development Area, Career Direction and Career Role. Proficiency, assessments, dependencies, organization, tags, favorites, ownership, lifecycle, Learning hierarchy/progress and Path hierarchy/progress remain owner-controlled. Collaboration for Learning items and Development Paths remains unsupported. Resource deletion and other owner-only lifecycle actions remain owner operations. Shared and collaborative grant creation, update and explicit reshare now require complete shareable canonical content; associated-only grants require only the canonical summary. Revocation, disconnection and outgoing grant metadata remain available during canonical corruption. Retrieval remains fail-closed.

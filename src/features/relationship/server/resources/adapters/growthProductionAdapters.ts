@@ -27,7 +27,13 @@ function isEnabledGrowthCapability(
   capabilityId: string,
 ): boolean {
   return (
-    resourceType === "skill" &&
+    [
+      "skill",
+      "interest",
+      "development-area",
+      "career-direction",
+      "career-role",
+    ].includes(resourceType) &&
     capabilityId === "configuration.edit"
   );
 }
