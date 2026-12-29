@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes now validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth collaborative mutation support remains intentionally disabled because the required canonical transaction adapters and payload contracts do not yet exist; this exact limitation is documented rather than enabled speculatively.
+The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes now validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth Skill configuration collaboration is now implemented through a restricted canonical transaction adapter and explicit production registration. The remaining six Growth resource types retain read-only sharing support and fail-closed collaborative restrictions.
 
 ## Initial repository state
 
@@ -20,9 +20,9 @@ None confirmed in the reviewed implementation.
 
 ### Medium
 
-- Growth definitions advertise collaborative capability policy, while production adapters intentionally remove collaborative mode. This is safe and fail-closed, but frontend capability discovery must use production registry behavior rather than the canonical policy constants. The contract documentation records the distinction.
+- Growth canonical definitions advertise intended collaboration policy. Production registration enables only verified capabilities, currently Skill configuration editing. Frontend capability discovery must use production registry behavior.
 - The full integration run depends on Firebase CLI access to its local configuration and isolated emulator ports. The first sandbox attempt was blocked before test startup by local config permissions and was retried with elevated execution.
-- Growth capability constants advertise policy for seven resource types, but no production collaborative adapters are registered. This remains a confirmed completeness gap, not a security defect; production continues to fail closed.
+- Growth collaboration is registered for Skills only. The remaining six resource types represent an outstanding completeness gap and continue to fail closed.
 
 - Confirmed defect corrected: shared/collaborative grant creation, modification and explicit reshare previously validated only the canonical parent summary. They now perform read-only full shareable-content validation before permission writes. Associated-only grants retain summary-only validation.
 - Confirmed hardening gap corrected: the integration runner previously forwarded arbitrary Vitest arguments. It now allows only Relationship integration file paths and `-t`/`--testNamePattern` filters, including inline forms for Windows quoting, and rejects configuration/root/worker overrides.
@@ -75,9 +75,36 @@ No performance change was made without a confirmed regression. No production rul
 
 ## Outstanding limitations and product decisions
 
-- Growth collaborative operations remain disabled until canonical Growth mutation services can be safely adapted and tested through the Relationship transaction contract. The exact unresolved work is payload translation, transaction-context reuse, Growth operation receipt identity, version propagation, and module-specific aggregate/history guarantees for each of the seven resource types.
+- Remaining Growth collaboration work covers Interest, Development Area, Career Direction, Career Role, Learning and Development Path. Each operation must preserve canonical validation, transaction boundaries, receipt identity, protected fields, version propagation and applicable aggregate/history guarantees.
 - Release readiness requires diagnosis and completion of the hanging emulator test invocation, followed by a green complete suite with exact counts and duration.
 
 ## Release recommendation
 
 Do not declare release-ready: the production Next.js build, typecheck, lint and focused Relationship tests are green, and the filtered emulator security run is green, but complete unit and Relationship emulator verification remain incomplete because broad invocations make no progress before reporting a summary. No confirmed critical/high defect remains after the sharing validation and runner hardening corrections; Growth collaborative completeness remains an explicit release limitation.
+
+
+## Growth Skill collaboration hardening
+
+### Implemented controls
+
+- Strict versioned configuration payload allowing only title and description.
+- Canonical Growth mutation service reuse.
+- Restricted transaction reads and writes.
+- Independent candidate and protected-field integrity validation.
+- Deterministic Growth operation receipt identity.
+- Atomic canonical persistence, Growth receipts, Relationship receipts, activity and owner notifications.
+- No-op and idempotent replay handling.
+- Concurrent mutation and owner-update conflict handling.
+- Authorization lifecycle and persistence collision protection.
+- Explicit production capability and operation registration.
+
+### Verification
+
+- Production Growth lifecycle integration: 459 passed, 204 skipped, zero failures.
+- Skill atomicity fixtures use the production resource and operation registries.
+- Production atomicity coverage includes rollback, recovery, concurrency, receipt integrity, notification integrity, activity integrity and authorization lifecycle.
+- Remaining Growth collaborative capabilities are not enabled.
+
+### Release status
+
+Skill configuration collaboration is implemented. Complete Relationship module release readiness remains pending the remaining Growth adapters, full regression verification and frontend implementation.
