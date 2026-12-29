@@ -1469,3 +1469,895 @@ describe("Growth collaborative Skill mutation rejection integrity", () => {
     });
   });
 });
+
+/* =========================================================
+   Collaborative Skill notification and activity persistence
+========================================================= */
+
+async function createGrowthSkillActivityFixture() {
+  const fixture =
+    await createGrowthSkillMutationFixture();
+
+  const {
+    userNotificationsAdminRef,
+    collaborativeActivityCollectionAdminRef,
+  } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  async function readCollection(
+    reference: ReturnType<
+      typeof userNotificationsAdminRef
+    >,
+  ) {
+    const snapshot = await reference.get();
+
+    return snapshot.docs
+      .map((document) => ({
+        id: document.id,
+        data: document.data(),
+      }))
+      .sort((first, second) =>
+        first.id.localeCompare(second.id),
+      );
+  }
+
+  async function readEffects() {
+    const [
+      ownerNotifications,
+      collaboratorNotifications,
+      ownerActivity,
+      collaboratorActivity,
+    ] = await Promise.all([
+      readCollection(
+        userNotificationsAdminRef(
+          fixture.owner.uid,
+        ),
+      ),
+      readCollection(
+        userNotificationsAdminRef(
+          fixture.collaborator.uid,
+        ),
+      ),
+      readCollection(
+        collaborativeActivityCollectionAdminRef(
+          fixture.owner.uid,
+        ),
+      ),
+      readCollection(
+        collaborativeActivityCollectionAdminRef(
+          fixture.collaborator.uid,
+        ),
+      ),
+    ]);
+
+    return {
+      ownerNotifications,
+      collaboratorNotifications,
+      ownerActivity,
+      collaboratorActivity,
+    };
+  }
+
+  const baseline = await readEffects();
+
+  return {
+    ...fixture,
+    readEffects,
+    baseline,
+  };
+}
+
+function findNewGrowthEffectRecords<
+  RecordType extends { id: string },
+>(
+  before: readonly RecordType[],
+  after: readonly RecordType[],
+): RecordType[] {
+  const existingIds = new Set(
+    before.map((record) => record.id),
+  );
+
+  return after.filter(
+    (record) => !existingIds.has(record.id),
+  );
+}
+
+describe("Growth collaborative Skill notification and activity persistence", () => {
+  it("persists exactly one owner notification for a changed Skill", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Notification verification Skill",
+    });
+
+    const result = await fixture.execute(request);
+
+    const after = await fixture.readEffects();
+
+    const notifications =
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        after.ownerNotifications,
+      );
+
+    expect(result.changed).toBe(true);
+    expect(result.notificationId).not.toBeNull();
+
+    expect(notifications).toHaveLength(1);
+
+    expect(notifications[0].id)
+      .toBe(result.notificationId);
+
+    expect(after.ownerNotifications)
+      .toHaveLength(
+        fixture.baseline.ownerNotifications.length + 1,
+      );
+
+    expect(after.ownerNotifications)
+      .toEqual(
+        expect.arrayContaining(
+          fixture.baseline.ownerNotifications,
+        ),
+      );
+  });
+
+  it("persists exactly one owner activity record for a changed Skill", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Activity verification Skill",
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(true);
+
+    const after = await fixture.readEffects();
+
+    const activity =
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        after.ownerActivity,
+      );
+
+    expect(activity).toHaveLength(1);
+
+    expect(after.ownerActivity)
+      .toHaveLength(
+        fixture.baseline.ownerActivity.length + 1,
+      );
+
+    expect(after.ownerActivity)
+      .toEqual(
+        expect.arrayContaining(
+          fixture.baseline.ownerActivity,
+        ),
+      );
+  });
+
+  it("does not create collaborator-side notifications or activity records", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Owner-only effects Skill",
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(true);
+
+    const after = await fixture.readEffects();
+
+    expect(after.collaboratorNotifications)
+      .toEqual(
+        fixture.baseline.collaboratorNotifications,
+      );
+
+    expect(after.collaboratorActivity)
+      .toEqual(
+        fixture.baseline.collaboratorActivity,
+      );
+  });
+
+  it("does not persist notifications or activity for a no-op", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: fixture.canonical.title,
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+
+    expect(
+      (
+        await fixture.growthReceiptReference(
+          request.mutationId,
+        ).get()
+      ).exists,
+    ).toBe(true);
+
+    expect(
+      await fixture.readRelationshipReceipt(
+        request.mutationId,
+      ),
+    ).toMatchObject({ result });
+  });
+
+  it("does not duplicate or modify persisted effects during replay", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Replay effects verification Skill",
+    });
+
+    const first = await fixture.execute(request);
+
+    const afterFirst = await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        afterFirst.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        afterFirst.ownerActivity,
+      ),
+    ).toHaveLength(1);
+
+    const replay = await fixture.execute(request);
+
+    expect(replay).toEqual(first);
+
+    expect(await fixture.readEffects())
+      .toEqual(afterFirst);
+  });
+
+  it("does not persist effects for invalid presentation updates", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "",
+    });
+
+    await expect(
+      fixture.execute(request),
+    ).rejects.toThrow();
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("does not persist effects for an unauthorized actor", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const outsider = await createAccount();
+
+    const request = fixture.createRequest({
+      title: "Unauthorized effects attempt",
+    });
+
+    await expect(
+      fixture.execute(request, outsider.uid),
+    ).rejects.toThrow();
+
+    expect(await fixture.readEffects())
+      .toEqual(fixture.baseline);
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("does not modify existing effects when a mutation ID conflicts", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const original = fixture.createRequest({
+      title: "Original effects verification",
+    });
+
+    await fixture.execute(original);
+
+    const afterOriginal =
+      await fixture.readEffects();
+
+    const conflicting = fixture.createRequest(
+      {
+        title: "Conflicting effects verification",
+      },
+      original.payload.expectedVersion,
+      original.mutationId,
+    );
+
+    await expect(
+      fixture.execute(conflicting),
+    ).rejects.toThrow();
+
+    expect(await fixture.readEffects())
+      .toEqual(afterOriginal);
+  });
+
+  it("creates independent effects for successive canonical mutations", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const firstRequest = fixture.createRequest({
+      title: "First effects verification",
+    });
+
+    const first = await fixture.execute(firstRequest);
+
+    const intermediate =
+      await fixture.readCanonical();
+
+    const afterFirst =
+      await fixture.readEffects();
+
+    const secondRequest = fixture.createRequest(
+      {
+        title: "Second effects verification",
+      },
+      intermediate.version,
+    );
+
+    const second =
+      await fixture.execute(secondRequest);
+
+    const afterSecond =
+      await fixture.readEffects();
+
+    expect(first.notificationId).not.toBeNull();
+    expect(second.notificationId).not.toBeNull();
+
+    expect(first.notificationId)
+      .not.toBe(second.notificationId);
+
+    const notifications =
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        afterSecond.ownerNotifications,
+      );
+
+    const activity =
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        afterSecond.ownerActivity,
+      );
+
+    expect(notifications).toHaveLength(2);
+    expect(activity).toHaveLength(2);
+
+    expect(
+      notifications.map((record) => record.id),
+    ).toEqual(
+      expect.arrayContaining([
+        first.notificationId,
+        second.notificationId,
+      ]),
+    );
+
+    expect(afterSecond.ownerNotifications)
+      .toEqual(
+        expect.arrayContaining(
+          afterFirst.ownerNotifications,
+        ),
+      );
+
+    expect(afterSecond.ownerActivity)
+      .toEqual(
+        expect.arrayContaining(
+          afterFirst.ownerActivity,
+        ),
+      );
+
+    expect(afterSecond.collaboratorNotifications)
+      .toEqual(
+        fixture.baseline.collaboratorNotifications,
+      );
+
+    expect(afterSecond.collaboratorActivity)
+      .toEqual(
+        fixture.baseline.collaboratorActivity,
+      );
+  });
+});
+
+/* =========================================================
+   Collaborative Skill effect content and privacy integrity
+========================================================= */
+
+async function readGrowthSkillMutationArtifacts(
+  fixture: Awaited<
+    ReturnType<typeof createGrowthSkillMutationFixture>
+  >,
+  mutationId: string,
+) {
+  const {
+    createCollaborativeReceiptId,
+    createCollaborativeNotificationId,
+    createCollaborativeActivityId,
+  } = await import(
+    "../collaboration/mutationIdentity"
+  );
+
+  const {
+    userNotificationAdminRef,
+    collaborativeActivityAdminRef,
+    collaborativeMutationReceiptAdminRef,
+  } = await import(
+    "@/lib/firebase/relationshipAdminReferences"
+  );
+
+  const receiptId =
+    createCollaborativeReceiptId(
+      fixture.collaborator.uid,
+      mutationId,
+    );
+
+  const notificationId =
+    createCollaborativeNotificationId(
+      fixture.owner.uid,
+      fixture.collaborator.uid,
+      mutationId,
+    );
+
+  const activityId =
+    createCollaborativeActivityId(
+      fixture.collaborator.uid,
+      mutationId,
+    );
+
+  const [
+    notification,
+    activity,
+    relationshipReceipt,
+    growthReceipt,
+  ] = await Promise.all([
+    userNotificationAdminRef(
+      fixture.owner.uid,
+      notificationId,
+    ).get(),
+
+    collaborativeActivityAdminRef(
+      fixture.owner.uid,
+      activityId,
+    ).get(),
+
+    collaborativeMutationReceiptAdminRef(
+      receiptId,
+    ).get(),
+
+    fixture.growthReceiptReference(
+      mutationId,
+    ).get(),
+  ]);
+
+  return {
+    receiptId,
+    notificationId,
+    activityId,
+    notification,
+    activity,
+    relationshipReceipt,
+    growthReceipt,
+  };
+}
+
+describe("Growth collaborative Skill effect content integrity", () => {
+  it("persists exact owner notification and activity contracts", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Verified collaborative Skill",
+      description: "Updated Skill description",
+    });
+
+    const result = await fixture.execute(request);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    expect(result.notificationId)
+      .toBe(artifacts.notificationId);
+
+    const change = {
+      actionLabel: "Updated Skill configuration",
+      resourceTitle: "Verified collaborative Skill",
+      changedFields: ["title", "description"],
+    };
+
+    expect(artifacts.notification.exists)
+      .toBe(true);
+
+    expect(artifacts.notification.data())
+      .toEqual({
+        id: artifacts.notificationId,
+        type: "collaboration.resource.changed",
+        recipientUserId: fixture.owner.uid,
+        actorUserId: fixture.collaborator.uid,
+        connectionId: fixture.connection.connectionId,
+        mutationId: request.mutationId,
+        resource: fixture.resource,
+        operation: "configuration.update",
+        change,
+        mandatory: true,
+        createdAt: result.completedAt,
+        readAt: null,
+      });
+
+    expect(artifacts.activity.exists)
+      .toBe(true);
+
+    expect(artifacts.activity.data())
+      .toEqual({
+        id: artifacts.activityId,
+        mutationId: request.mutationId,
+        receiptId: artifacts.receiptId,
+        notificationId: artifacts.notificationId,
+        actorUserId: fixture.collaborator.uid,
+        ownerUserId: fixture.owner.uid,
+        connectionId: fixture.connection.connectionId,
+        grantId: fixture.grant.id,
+        grantRevision: fixture.grant.revision,
+        resource: fixture.resource,
+        operation: "configuration.update",
+        capability: "configuration.edit",
+        change,
+        occurredAt: result.completedAt,
+      });
+
+    expect(artifacts.relationshipReceipt.exists)
+      .toBe(true);
+
+    expect(artifacts.growthReceipt.exists)
+      .toBe(true);
+
+    expect(artifacts.relationshipReceipt.data())
+      .toMatchObject({ result });
+
+    expect(artifacts.growthReceipt.data())
+      .toMatchObject({
+        completedAt: result.completedAt,
+        userId: fixture.owner.uid,
+        operationType: "skill.updateSkill",
+      });
+  });
+
+  it("persists records accepted by authoritative storage parsers", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const {
+      parseStoredCollaborativeNotification,
+    } = await import(
+      "../notifications/collaborativeOwnerNotification"
+    );
+
+    const {
+      parseStoredCollaborativeActivity,
+    } = await import(
+      "../collaboration/collaborativeActivityPolicy"
+    );
+
+    const request = fixture.createRequest({
+      title: "Canonical effect parser verification",
+    });
+
+    const result = await fixture.execute(request);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    const notification =
+      parseStoredCollaborativeNotification(
+        artifacts.notification.data(),
+        fixture.owner.uid,
+        artifacts.notificationId,
+      );
+
+    const activity =
+      parseStoredCollaborativeActivity(
+        artifacts.activity.data(),
+        fixture.owner.uid,
+        artifacts.activityId,
+      );
+
+    expect(notification)
+      .toEqual(artifacts.notification.data());
+
+    expect(activity)
+      .toEqual(artifacts.activity.data());
+
+    expect(activity.notificationId)
+      .toBe(notification.id);
+
+    expect(activity.receiptId)
+      .toBe(artifacts.relationshipReceipt.id);
+
+    expect(activity.occurredAt)
+      .toBe(notification.createdAt);
+
+    expect(activity.occurredAt)
+      .toBe(result.completedAt);
+
+    expect(activity.change)
+      .toEqual(notification.change);
+  });
+
+  it.each([
+    "title",
+    "description",
+  ] as const)(
+    "reports only the changed presentation field: %s",
+    async (field) => {
+      const fixture =
+        await createGrowthSkillMutationFixture();
+
+      const updates =
+        field === "title"
+          ? {
+              title: "Changed title only",
+              description: fixture.canonical.description,
+            }
+          : {
+              title: fixture.canonical.title,
+              description: "Changed description only",
+            };
+
+      const request =
+        fixture.createRequest(updates);
+
+      await fixture.execute(request);
+
+      const artifacts =
+        await readGrowthSkillMutationArtifacts(
+          fixture,
+          request.mutationId,
+        );
+
+      const updated =
+        await fixture.readCanonical();
+
+      const expectedChange = {
+        actionLabel: "Updated Skill configuration",
+        resourceTitle: updated.title,
+        changedFields: [field],
+      };
+
+      expect(
+        artifacts.notification.data()?.change,
+      ).toEqual(expectedChange);
+
+      expect(
+        artifacts.activity.data()?.change,
+      ).toEqual(expectedChange);
+    },
+  );
+
+  it("reports description removal without including previous private values", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      description: null,
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(true);
+
+    const updated =
+      await fixture.readCanonical();
+
+    expect(
+      Object.hasOwn(updated, "description"),
+    ).toBe(false);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    const expectedChange = {
+      actionLabel: "Updated Skill configuration",
+      resourceTitle: fixture.canonical.title,
+      changedFields: ["description"],
+    };
+
+    expect(
+      artifacts.notification.data()?.change,
+    ).toEqual(expectedChange);
+
+    expect(
+      artifacts.activity.data()?.change,
+    ).toEqual(expectedChange);
+
+    for (const snapshot of [
+      artifacts.notification,
+      artifacts.activity,
+    ]) {
+      expect(
+        JSON.stringify(snapshot.data()),
+      ).not.toContain(
+        fixture.canonical.description!,
+      );
+    }
+  });
+
+  it("does not disclose description contents or protected Skill fields in effects", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const description =
+      `DESCRIPTION-CONTENT-${randomUUID()}`;
+
+    const request = fixture.createRequest({
+      description,
+    });
+
+    await fixture.execute(request);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const snapshot of [
+      artifacts.notification,
+      artifacts.activity,
+    ]) {
+      expect(snapshot.exists).toBe(true);
+
+      const serialized =
+        JSON.stringify(snapshot.data());
+
+      expect(serialized)
+        .not.toContain(description);
+
+      expect(serialized)
+        .not.toContain(
+          fixture.canonical.description!,
+        );
+
+      for (const field of [
+        "favorite",
+        "currentProficiency",
+        "targetProficiency",
+        "currentAssessmentId",
+        "dependencyIds",
+        "tagIds",
+        "organization",
+        "normalizedTitle",
+        "schemaVersion",
+        "payload",
+        "expectedVersion",
+        "updates",
+        "notes",
+      ]) {
+        expect(serialized)
+          .not.toContain(`"${field}":`);
+      }
+
+      expect(snapshot.data()?.change)
+        .toEqual({
+          actionLabel: "Updated Skill configuration",
+          resourceTitle: fixture.canonical.title,
+          changedFields: ["description"],
+        });
+    }
+
+    expect(
+      (await fixture.readCanonical()).description,
+    ).toBe(description);
+  });
+
+  it("does not report normalization-only differences as actual changes", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: `  ${fixture.canonical.title}  `,
+      description:
+        `  ${fixture.canonical.description}  `,
+    });
+
+    const result = await fixture.execute(request);
+
+    expect(result.changed).toBe(false);
+    expect(result.notificationId).toBeNull();
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    expect(artifacts.notification.exists)
+      .toBe(false);
+
+    expect(artifacts.activity.exists)
+      .toBe(false);
+
+    expect(artifacts.relationshipReceipt.exists)
+      .toBe(true);
+
+    expect(artifacts.growthReceipt.exists)
+      .toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual(fixture.canonical);
+  });
+
+  it("keeps derived metadata out of the reported changed fields", async () => {
+    const fixture =
+      await createGrowthSkillMutationFixture();
+
+    const request = fixture.createRequest({
+      title: "Derived metadata verification",
+    });
+
+    const result = await fixture.execute(request);
+
+    const updated =
+      await fixture.readCanonical();
+
+    expect(updated.normalizedTitle)
+      .toBe("derived metadata verification");
+
+    expect(updated.version)
+      .toBe(fixture.canonical.version + 1);
+
+    expect(updated.updatedAt)
+      .toBe(result.completedAt);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const snapshot of [
+      artifacts.notification,
+      artifacts.activity,
+    ]) {
+      expect(snapshot.data()?.change)
+        .toEqual({
+          actionLabel: "Updated Skill configuration",
+          resourceTitle: updated.title,
+          changedFields: ["title"],
+        });
+    }
+  });
+});
