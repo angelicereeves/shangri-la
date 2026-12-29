@@ -29,6 +29,11 @@ import {
   cancelEmailInvitationReceiptSchema,
 } from "./emailInvitationReceipts";
 
+import {
+  listResourceDefinitionsSchema,
+  listOwnedResourcesSchema,
+} from "./resourceDiscovery";
+
 const relationshipIdSchema = z.object({
   relationshipId: relationshipIdentifierSchema,
 }).strict();
@@ -85,6 +90,9 @@ export const relationshipApiRequestSchema =
     operation("emailReceipt.get", getEmailInvitationReceiptSchema),
     operation("emailReceipt.list", listEmailInvitationReceiptsSchema),
     operation("emailReceipt.cancel", cancelEmailInvitationReceiptSchema),
+
+    operation("resource.definitions", listResourceDefinitionsSchema),
+    operation("resource.listOwned", listOwnedResourcesSchema),
   ]);
 
 export type RelationshipApiRequestInput =

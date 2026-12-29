@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   getReceipt: vi.fn(),
   listReceipts: vi.fn(),
   cancelReceipt: vi.fn(),
+
+  listResourceDefinitions: vi.fn(),
+  listOwnedResources: vi.fn(),
 }));
 
 vi.mock("@/lib/validation/relationship/api", () => ({
@@ -102,6 +105,11 @@ vi.mock("../invitations/emailInvitationReceiptQueries", () => ({
 
 vi.mock("../invitations/emailInvitationReceiptMutations", () => ({
   cancelOwnedEmailInvitationReceipt: mocks.cancelReceipt,
+}));
+
+vi.mock("../resources/resourceDiscoveryQueries", () => ({
+  listResourceDefinitions: mocks.listResourceDefinitions,
+  listOwnedResources: mocks.listOwnedResources,
 }));
 
 import {
@@ -204,6 +212,14 @@ const cases = {
   },
   "emailReceipt.cancel": {
     handler: mocks.cancelReceipt,
+    args: [actor, input],
+  },
+  "resource.definitions": {
+    handler: mocks.listResourceDefinitions,
+    args: [actor, input],
+  },
+  "resource.listOwned": {
+    handler: mocks.listOwnedResources,
     args: [actor, input],
   },
 } satisfies Record<

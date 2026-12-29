@@ -59,6 +59,11 @@ import {
   resolveRelationshipAccount,
 } from "../identity/accountResolution";
 
+import {
+  listResourceDefinitions,
+  listOwnedResources,
+} from "../resources/resourceDiscoveryQueries";
+
 export async function executeRelationshipOperation(
   actorUserId: string,
   input: unknown,
@@ -157,6 +162,12 @@ export async function executeRelationshipOperation(
 
     case "emailReceipt.cancel":
       return cancelOwnedEmailInvitationReceipt(actorUserId, request.input);
+
+    case "resource.definitions":
+      return listResourceDefinitions(actorUserId, request.input);
+
+    case "resource.listOwned":
+      return listOwnedResources(actorUserId, request.input);
 
     default: {
       const exhaustive: never = request;
