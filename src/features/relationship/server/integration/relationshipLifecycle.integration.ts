@@ -17790,3 +17790,362 @@ describe("production Growth Path historical integrity", () => {
     );
   }, 30_000);
 });
+
+/* =========================================================
+   Production Growth owner discovery corruption integrity
+========================================================= */
+
+describe("production Growth owner discovery corruption integrity", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s discovery corruption",
+    (resourceType) => {
+      const corruptionCases = [
+        {
+          label: "mismatched canonical ownership",
+          patch: () => ({
+            userId: randomUUID(),
+          }),
+        },
+        {
+          label: "mismatched canonical document identity",
+          patch: () => ({
+            id: randomUUID(),
+          }),
+        },
+        {
+          label: "malformed canonical title",
+          patch: () => ({
+            title: 12345,
+          }),
+        },
+        {
+          label: "invalid canonical version",
+          patch: () => ({
+            version: -1,
+          }),
+        },
+      ];
+
+      for (const corruption of corruptionCases) {
+        it(`rejects ${corruption.label} without leaking or modifying resources`, async () => {
+          const fixtures =
+            await createProductionGrowthPaginationFixtures(
+              resourceType,
+              2,
+            );
+
+          const [corruptedFixture, validFixture] = fixtures;
+
+          const unrelated =
+            await createProductionGrowthFixture(resourceType);
+
+          const discover = (
+            ownerUserId: string,
+          ) =>
+            corruptedFixture.dependencies.resources.discoverOwnedResources(
+              "growth",
+              resourceType,
+              {
+                ownerUserId,
+                limit: 10,
+              },
+            );
+
+          const initialPage = await discover(
+            corruptedFixture.owner.uid,
+          );
+
+          expect(initialPage.items).toHaveLength(2);
+          expect(initialPage.nextCursor).toBeNull();
+
+          const expectedIds = fixtures
+            .map((fixture) => fixture.entityId)
+            .sort();
+
+          expect(
+            initialPage.items.map(
+              (item) => item.reference.resourceId,
+            ),
+          ).toStrictEqual(expectedIds);
+
+          const unrelatedBefore = await discover(
+            unrelated.owner.uid,
+          );
+
+          const validBefore =
+            await validFixture.retrieve();
+
+          const {
+            reference,
+            canonical,
+          } = await readProductionGrowthCanonical(
+            corruptedFixture,
+          );
+
+          const validCanonical =
+            await readProductionGrowthCanonical(
+              validFixture,
+            );
+
+          const unrelatedCanonical =
+            await readProductionGrowthCanonical(
+              unrelated,
+            );
+
+          const {
+            relationshipSharingGrantAdminRef,
+          } = await import(
+            "@/lib/firebase/relationshipAdminReferences"
+          );
+
+          await reference.set({
+            ...canonical,
+            ...corruption.patch(),
+          });
+
+          const references = [
+            reference,
+            validCanonical.reference,
+            unrelatedCanonical.reference,
+            ...[
+              corruptedFixture,
+              validFixture,
+              unrelated,
+            ].map((fixture) =>
+              relationshipSharingGrantAdminRef(
+                fixture.grant.id,
+              ),
+            ),
+          ];
+
+          const before = await Promise.all(
+            references.map((document) => document.get()),
+          );
+
+          // A corrupted canonical parent invalidates the page.
+          // Discovery must not return a partial result.
+          await expect(
+            discover(corruptedFixture.owner.uid),
+          ).rejects.toMatchObject({
+            code: "INTEGRITY_ERROR",
+          });
+
+          // Repeated discovery must fail consistently.
+          await expect(
+            discover(corruptedFixture.owner.uid),
+          ).rejects.toMatchObject({
+            code: "INTEGRITY_ERROR",
+          });
+
+          // Shared access does not confer canonical ownership.
+          expect(
+            await discover(corruptedFixture.recipient.uid),
+          ).toStrictEqual({
+            items: [],
+            nextCursor: null,
+          });
+
+          // An unrelated account remains independently usable.
+          expect(
+            await discover(unrelated.owner.uid),
+          ).toStrictEqual(unrelatedBefore);
+
+          expect(
+            unrelatedBefore.items.map(
+              (item) => item.reference,
+            ),
+          ).toStrictEqual([unrelated.resource]);
+
+          // A valid neighboring resource remains accessible.
+          const validAfter =
+            await validFixture.retrieve();
+
+          expect(validAfter.resource).toStrictEqual(
+            validBefore.resource,
+          );
+
+          expect(validAfter.summary).toStrictEqual(
+            validBefore.summary,
+          );
+
+          expect(validAfter.content).toStrictEqual(
+            validBefore.content,
+          );
+
+          // Corruption must not bypass direct summary validation.
+          await expect(
+            corruptedFixture.database.runTransaction(
+              (transaction) =>
+                corruptedFixture.dependencies.resources.readOwnedSummary(
+                  transaction,
+                  corruptedFixture.resource,
+                ),
+            ),
+          ).rejects.toMatchObject({
+            code: "INTEGRITY_ERROR",
+          });
+
+          // Neither discovery nor retrieval may modify stored state.
+          const after = await Promise.all(
+            references.map((document) => document.get()),
+          );
+
+          for (
+            let index = 0;
+            index < before.length;
+            index += 1
+          ) {
+            expect(after[index].exists).toBe(
+              before[index].exists,
+            );
+
+            expect(after[index].data()).toStrictEqual(
+              before[index].data(),
+            );
+
+            expect(after[index].updateTime).toEqual(
+              before[index].updateTime,
+            );
+          }
+        }, 30_000);
+      }
+
+      it("excludes a deleted canonical resource without losing valid neighbors", async () => {
+        const fixtures =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            3,
+          );
+
+        const [
+          deletedFixture,
+          firstValid,
+          secondValid,
+        ] = fixtures;
+
+        const discover = (
+          ownerUserId: string,
+        ) =>
+          deletedFixture.dependencies.resources.discoverOwnedResources(
+            "growth",
+            resourceType,
+            {
+              ownerUserId,
+              limit: 10,
+            },
+          );
+
+        const initialPage = await discover(
+          deletedFixture.owner.uid,
+        );
+
+        expect(initialPage.items).toHaveLength(3);
+        expect(initialPage.nextCursor).toBeNull();
+
+        const canonicalDocuments = await Promise.all(
+          fixtures.map(readProductionGrowthCanonical),
+        );
+
+        const {
+          relationshipSharingGrantAdminRef,
+        } = await import(
+          "@/lib/firebase/relationshipAdminReferences"
+        );
+
+        await canonicalDocuments[0].reference.delete();
+
+        const references = [
+          ...canonicalDocuments.map(
+            (document) => document.reference,
+          ),
+          ...fixtures.map((fixture) =>
+            relationshipSharingGrantAdminRef(
+              fixture.grant.id,
+            ),
+          ),
+        ];
+
+        const before = await Promise.all(
+          references.map((reference) => reference.get()),
+        );
+
+        const expectedItems = initialPage.items.filter(
+          (item) =>
+            item.reference.resourceId !==
+            deletedFixture.entityId,
+        );
+
+        const page = await discover(
+          deletedFixture.owner.uid,
+        );
+
+        expect(page).toStrictEqual({
+          items: expectedItems,
+          nextCursor: null,
+        });
+
+        expect(page.items).toHaveLength(2);
+
+        expect(
+          await discover(deletedFixture.owner.uid),
+        ).toStrictEqual(page);
+
+        expect(
+          await discover(deletedFixture.recipient.uid),
+        ).toStrictEqual({
+          items: [],
+          nextCursor: null,
+        });
+
+        await expect(
+          deletedFixture.database.runTransaction(
+            (transaction) =>
+              deletedFixture.dependencies.resources.readOwnedSummary(
+                transaction,
+                deletedFixture.resource,
+              ),
+          ),
+        ).resolves.toBeNull();
+
+        await expect(
+          deletedFixture.retrieve(),
+        ).rejects.toMatchObject({
+          code: "NOT_FOUND",
+        });
+
+        for (const fixture of [firstValid, secondValid]) {
+          await expect(
+            fixture.retrieve(),
+          ).resolves.toMatchObject({
+            resource: fixture.resource,
+            grantId: fixture.grant.id,
+          });
+        }
+
+        const after = await Promise.all(
+          references.map((reference) => reference.get()),
+        );
+
+        expect(after[0].exists).toBe(false);
+
+        for (
+          let index = 0;
+          index < before.length;
+          index += 1
+        ) {
+          expect(after[index].exists).toBe(
+            before[index].exists,
+          );
+
+          expect(after[index].data()).toStrictEqual(
+            before[index].data(),
+          );
+
+          expect(after[index].updateTime).toEqual(
+            before[index].updateTime,
+          );
+        }
+      }, 30_000);
+    },
+  );
+});
