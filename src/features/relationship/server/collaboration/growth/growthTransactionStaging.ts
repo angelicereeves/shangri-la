@@ -145,13 +145,73 @@ export function createGrowthTransactionStaging(
     }
   }
 
+  function assertWriteArgumentCount(
+    operation: "create" | "set" | "delete",
+    actual: number,
+    expected: number,
+  ): void {
+    buffer.assertOpen();
+
+    if (actual !== expected) {
+      buffer.discard();
+
+      integrityFailure(
+        `Unsupported collaborative Growth ${operation} arguments.`,
+      );
+    }
+  }
+
   const restrictedTransaction: GrowthPersistenceTransaction =
     Object.freeze({
       get,
 
-      create: buffer.create,
-      set: buffer.set,
-      delete: buffer.delete,
+      create(
+        reference: DocumentReference,
+        data: DocumentData,
+        ...additionalArguments: unknown[]
+      ) {
+        assertWriteArgumentCount(
+          "create",
+          arguments.length,
+          2,
+        );
+
+        void additionalArguments;
+
+        buffer.create(reference, data);
+      },
+
+      set(
+        reference: DocumentReference,
+        data: DocumentData,
+        ...additionalArguments: unknown[]
+      ) {
+        assertWriteArgumentCount(
+          "set",
+          arguments.length,
+          2,
+        );
+
+        void additionalArguments;
+
+        buffer.set(reference, data);
+      },
+
+      delete(
+        reference: DocumentReference,
+        ...additionalArguments: unknown[]
+      ) {
+        assertWriteArgumentCount(
+          "delete",
+          arguments.length,
+          1,
+        );
+
+        void additionalArguments;
+        void reference;
+
+        buffer.delete();
+      },
     });
 
   function prepare(): PreparedGrowthWrites {

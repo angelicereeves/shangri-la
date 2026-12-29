@@ -409,6 +409,202 @@ describe("Growth restricted transaction staging", () => {
     expect(() => f.staging.prepare()).toThrow();
   });
 
+  describe("runtime write argument enforcement", () => {
+    it.each([
+      { merge: true },
+      { merge: false },
+      { mergeFields: ["title"] },
+      { unexpected: true },
+      undefined,
+      null,
+      true,
+      "unexpected",
+      123,
+    ])(
+      "rejects unsupported replacement arguments: %j",
+      (options) => {
+        const f = fixture();
+
+        expect(() =>
+          Reflect.apply(
+            f.transaction.set,
+            f.transaction,
+            [
+              itemReference(),
+              { version: 2 },
+              options,
+            ],
+          ),
+        ).toThrow(
+          "Unsupported collaborative Growth set arguments.",
+        );
+
+        expect(f.authorizeWrite).not.toHaveBeenCalled();
+        expect(f.native.set).not.toHaveBeenCalled();
+        expect(f.native.create).not.toHaveBeenCalled();
+        expect(f.native.delete).not.toHaveBeenCalled();
+
+        expect(() => f.staging.prepare()).toThrow();
+      },
+    );
+
+    it("rejects multiple additional replacement arguments", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.set,
+          f.transaction,
+          [
+            itemReference(),
+            { version: 2 },
+            { merge: true },
+            "unexpected",
+          ],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth set arguments.",
+      );
+
+      expect(f.authorizeWrite).not.toHaveBeenCalled();
+      expect(f.native.set).not.toHaveBeenCalled();
+      expect(() => f.staging.prepare()).toThrow();
+    });
+
+    it("rejects replacement with missing arguments", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.set,
+          f.transaction,
+          [itemReference()],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth set arguments.",
+      );
+
+      expect(f.authorizeWrite).not.toHaveBeenCalled();
+      expect(f.native.set).not.toHaveBeenCalled();
+      expect(() => f.staging.prepare()).toThrow();
+    });
+
+    it("rejects additional creation arguments", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.create,
+          f.transaction,
+          [
+            itemReference(),
+            { version: 1 },
+            { unexpected: true },
+          ],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth create arguments.",
+      );
+
+      expect(f.authorizeWrite).not.toHaveBeenCalled();
+      expect(f.native.create).not.toHaveBeenCalled();
+      expect(() => f.staging.prepare()).toThrow();
+    });
+
+    it("rejects creation with missing arguments", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.create,
+          f.transaction,
+          [itemReference()],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth create arguments.",
+      );
+
+      expect(f.authorizeWrite).not.toHaveBeenCalled();
+      expect(f.native.create).not.toHaveBeenCalled();
+      expect(() => f.staging.prepare()).toThrow();
+    });
+
+    it("rejects additional deletion arguments", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.delete,
+          f.transaction,
+          [
+            itemReference(),
+            { unexpected: true },
+          ],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth delete arguments.",
+      );
+
+      expect(f.native.delete).not.toHaveBeenCalled();
+      expect(() => f.staging.prepare()).toThrow();
+    });
+
+    it("discards earlier writes after an invalid replacement call", () => {
+      const f = fixture();
+
+      f.transaction.set(itemReference(), {
+        version: 2,
+      });
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.set,
+          f.transaction,
+          [
+            itemReference(OWNER, "other-item"),
+            { version: 3 },
+            { merge: true },
+          ],
+        ),
+      ).toThrow(
+        "Unsupported collaborative Growth set arguments.",
+      );
+
+      expect(f.authorizeWrite).toHaveBeenCalledTimes(1);
+
+      expect(() => f.staging.prepare()).toThrow();
+
+      expect(f.native.set).not.toHaveBeenCalled();
+      expect(f.native.create).not.toHaveBeenCalled();
+      expect(f.native.delete).not.toHaveBeenCalled();
+    });
+
+    it("cannot recover after an invalid replacement call", () => {
+      const f = fixture();
+
+      expect(() =>
+        Reflect.apply(
+          f.transaction.set,
+          f.transaction,
+          [
+            itemReference(),
+            { version: 2 },
+            { merge: true },
+          ],
+        ),
+      ).toThrow();
+
+      expect(() =>
+        f.transaction.set(itemReference(), {
+          version: 3,
+        }),
+      ).toThrow();
+
+      expect(() => f.staging.prepare()).toThrow();
+      expect(f.native.set).not.toHaveBeenCalled();
+    });
+  });
+
   it("does not expose unsupported native methods", () => {
     const f = fixture();
 
