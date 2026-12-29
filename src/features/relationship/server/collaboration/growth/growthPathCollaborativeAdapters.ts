@@ -39,7 +39,6 @@ const createStepPayload = z.strictObject({
   expectedPathVersion: z.number().int().positive(),
   title: z.string().trim().min(1).max(500),
   description: z.string().trim().max(5000).optional(),
-  order: z.number().int().min(0),
 });
 
 const updateStepPayload = z.strictObject({

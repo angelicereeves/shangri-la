@@ -783,14 +783,19 @@ describe("production Learning and Development Path collaboration contracts", () 
       pathId: "path-id",
       expectedPathVersion: 1,
       title: "Step",
-      order: 0,
-    })).toMatchObject({ pathId: "path-id", title: "Step", order: 0 });
+    })).toEqual({ pathId: "path-id", expectedPathVersion: 1, title: "Step" });
 
     expect(() => operations.resolveOperation(path, "children.create").validatePayload({
       pathId: "path-id",
       expectedPathVersion: 1,
       title: "Step",
       order: 0,
+    })).toThrow();
+
+    expect(() => operations.resolveOperation(path, "children.create").validatePayload({
+      pathId: "path-id",
+      expectedPathVersion: 1,
+      title: "Step",
       dependencyIds: [],
     })).toThrow();
   });

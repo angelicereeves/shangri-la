@@ -14,15 +14,16 @@ The Relationship backend on `hardening/relationship` has a transaction-backed au
 
 ## Findings
 
-### Critical / high
+### High
 
-None confirmed in the reviewed implementation.
+- Corrected in this audit: Learning child collaborative mutations did not bind supplied child/parent identifiers to the Learning resource in the grant. A collaborator with access to Learning A could target Learning B owned by the same owner. The adapter now rejects mismatched parents before canonical execution, with a regression test.
 
 ### Medium
 
-- Growth canonical definitions advertise intended collaboration policy. Production registration enables only verified capabilities, currently Skill configuration editing. Frontend capability discovery must use production registry behavior.
+- Growth canonical definitions advertise intended collaboration policy. Production registration enables only the verified capability subsets listed in the operation inventory, including Learning and Development Path. Frontend capability discovery must use production registry behavior.
 - The full integration run depends on Firebase CLI access to its local configuration and isolated emulator ports. The first sandbox attempt was blocked before test startup by local config permissions and was retried with elevated execution.
 - Growth collaboration is registered for the approved configuration capabilities on all seven resources, plus Learning progress/unit operations and Development Path step operations. Unsupported lifecycle, private-field, dependency, association and direct aggregate/history mutations continue to fail closed.
+- Corrected in this audit: Development Path child creation accepted `order`, although canonical Path creation assigns append order and rejects that field. The collaborative payload now matches the canonical service and the registry test rejects the obsolete field.
 - Phase-1 review confirms the 340-test simple-configuration suite exercises populated protected fields, atomic receipts, notification/activity side effects, rejected mutation recovery and concurrent owner/collaborator mutation for all four newly enabled resource types. The broader Relationship lifecycle suite also contains Growth archive/restore, revocation and disconnected-listing coverage across the production Growth fixture matrix; a dedicated reconnect-after-revocation scenario remains covered by the existing generic lifecycle tests rather than duplicated here.
 
 - Confirmed defect corrected: shared/collaborative grant creation, modification and explicit reshare previously validated only the canonical parent summary. They now perform read-only full shareable-content validation before permission writes. Associated-only grants retain summary-only validation.
@@ -52,7 +53,7 @@ None confirmed in the reviewed implementation.
 | TypeScript | `npm.cmd run typecheck` passed (`next typegen && tsc --noEmit`) |
 | ESLint | `npm.cmd run lint` passed |
 | Diff whitespace | `git diff --check` passed |
-| Relationship emulator suite | Partial: filtered security run passed 15 tests in 5.07s; simple Growth configuration suite passed 340 tests in 317.36s; full/larger unfiltered runs remain incomplete |
+| Relationship emulator suite | Filtered Growth populated-child privacy run passed 3 tests; full/larger unfiltered runs remain incomplete |
 | Complete `npm.cmd test` | Incomplete: no progress or summary after several minutes; stopped cleanly, no pass count claimed |
 | Production build | Blocked on final rerun: `next/font` could not fetch Manrope, Outfit or Playfair Display from Google Fonts; prior build had passed before this phase |
 
@@ -77,11 +78,12 @@ No performance change was made without a confirmed regression. No production rul
 ## Outstanding limitations and product decisions
 
 - Learning and Development Path collaboration now uses explicit product-selected canonical subsets. Adapter scopes are restricted to title/description, approved progress/status, and child create/edit/order operations; direct lifecycle, private-field, dependency, association and aggregate/history writes remain unavailable.
-- Release readiness requires diagnosis and completion of the hanging emulator test invocation, followed by a green complete suite with exact counts and duration.
+- The newly enabled Learning and Development Path operations still lack direct emulator-backed mutation coverage for every operation. Existing tests cover registration, payload validation, canonical Growth services, retrieval/projection, privacy, lifecycle and corruption boundaries, but do not establish the full collaborative success/receipt/notification/activity/rollback/concurrency matrix requested by this audit.
+- Release readiness requires the complete regression suites with exact counts and duration.
 
 ## Release recommendation
 
-Release verification requires the final regression suites and a local production build. The build remains subject to the known external Google Fonts network restriction, not a reported application compilation error. No confirmed critical/high defect remains after the sharing validation, runner hardening, and Learning/Path scope corrections.
+Not ready for frontend integration until direct emulator-backed mutation coverage for the newly enabled Learning and Development Path operations is completed and the full regression/build gates are recorded. The production build remains subject to the known external Google Fonts network restriction.
 
 
 ## Growth Skill collaboration hardening

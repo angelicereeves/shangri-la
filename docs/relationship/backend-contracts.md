@@ -48,6 +48,23 @@ Verified collaborative operation families currently include:
 | Growth / career-role | `configuration.edit` | `configuration.update` | canonical Career Role identity, expected version and title/description allowlist |
 | Growth / path | `configuration.edit`, `children.manage`, `children.progress` | all three enabled | Presentation title/description, step create/edit/reorder and canonical step status transitions; lifecycle, dependencies, associations, notes and direct aggregate/history edits remain owner-controlled |
 
+### Learning and Development Path request payloads
+
+These are the exact payloads accepted by the registered operations. All version fields are positive integers. Unknown fields are rejected.
+
+- `growth / learning-item / configuration.update`: `{ expectedVersion, updates: { title?, description? } }`.
+- `growth / learning-item / progress.update`: `{ expectedVersion, progressBasisPoints }`, where progress is `0..10000`.
+- `growth / learning-item / children.create`: `{ learningItemId, title, description? }`; the server assigns the unit ID and order.
+- `growth / learning-item / children.update`: `{ entityId, expectedVersion, changes: { title?, description?, order? } }`.
+- `growth / learning-item / children.progress`: `{ entityId, expectedVersion, status }`, where status is `not-started`, `in-progress` or `completed`.
+- `growth / path / configuration.update`: `{ expectedVersion, updates: { title?, description? } }`.
+- `growth / path / children.create`: `{ pathId, expectedPathVersion, title, description? }`; the server assigns the step ID and append order.
+- `growth / path / children.update`: `{ entityId, expectedVersion, pathId, expectedPathVersion, changes: { title?, description? } }`.
+- `growth / path / children.reorder`: `{ entityId, expectedVersion, pathId, expectedPathVersion, order }`.
+- `growth / path / children.progress`: `{ entityId, expectedVersion, pathId, expectedPathVersion, status }`.
+
+Learning child operations are bound to the Learning resource in the grant. Path child operations are likewise bound to the shared Path; a caller cannot name a child or parent from another resource owned by the same account.
+
 The capability names are the registry contract. Clients must use production registry capabilities rather than infer availability from canonical policy definitions. Only registered operations are available.
 
 ## API contract

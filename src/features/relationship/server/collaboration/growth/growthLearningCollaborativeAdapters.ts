@@ -89,6 +89,15 @@ function fail(message: string): never {
   throw new GrowthDomainError("INTEGRITY_ERROR", message);
 }
 
+export function assertLearningChildBelongsToResource(
+  resourceLearningItemId: string,
+  childLearningItemId: string,
+): void {
+  if (resourceLearningItemId !== childLearningItemId) {
+    throw new GrowthDomainError("FORBIDDEN", "Learning child parent mismatch.");
+  }
+}
+
 function ensureContext(
   context: CollaborativeMutationContext,
   resourceType: string,
@@ -210,6 +219,7 @@ function createLearningAdapter(
         } else {
           if (kind === "create-unit") {
             const value = createUnitPayload.parse(payload);
+            assertLearningChildBelongsToResource(itemId, value.learningItemId);
             parentId = value.learningItemId;
             unitId = newGrowthAdminDocument(
               database,
@@ -227,6 +237,7 @@ function createLearningAdapter(
             if (!unitSnapshot.exists) throw new GrowthDomainError("NOT_FOUND", "Learning unit unavailable.");
             const unit = growthLearningUnitSchema.parse(unitSnapshot.data());
             if (unit.id !== unitId || unit.userId !== context.ownerUserId) fail("Invalid Learning unit identity.");
+            assertLearningChildBelongsToResource(itemId, unit.learningItemId);
             parentId = unit.learningItemId;
             if (kind === "update-unit") {
               const value = updateUnitPayload.parse(payload);
