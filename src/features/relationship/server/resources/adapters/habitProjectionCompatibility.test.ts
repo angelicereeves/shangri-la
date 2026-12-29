@@ -1131,3 +1131,323 @@ describe("Habit numerical boundary compatibility", () => {
       .toBe(66.67);
   });
 });
+
+/* =========================================================
+   Historical tracking revision compatibility
+========================================================= */
+
+describe("Habit historical tracking revision compatibility", () => {
+  const historicalTrackingCases: {
+    name: string;
+    previousTracking: CompatibilityTracking;
+    currentTracking: CompatibilityTracking;
+    historicalValue: number;
+    currentValue: number;
+  }[] = [
+    {
+      name: "quantity to boolean",
+      previousTracking: {
+        type: "quantity",
+        target: 8,
+        unit: "glasses",
+      },
+      currentTracking: {
+        type: "boolean",
+      },
+      historicalValue: 8,
+      currentValue: 1,
+    },
+    {
+      name: "duration to boolean",
+      previousTracking: {
+        type: "duration",
+        target: 60,
+      },
+      currentTracking: {
+        type: "boolean",
+      },
+      historicalValue: 60,
+      currentValue: 1,
+    },
+    {
+      name: "limit to boolean",
+      previousTracking: {
+        type: "limit",
+        target: 4,
+        unit: "cups",
+      },
+      currentTracking: {
+        type: "boolean",
+      },
+      historicalValue: 3,
+      currentValue: 1,
+    },
+    {
+      name: "boolean to quantity",
+      previousTracking: {
+        type: "boolean",
+      },
+      currentTracking: {
+        type: "quantity",
+        target: 10,
+        unit: "glasses",
+      },
+      historicalValue: 1,
+      currentValue: 10,
+    },
+    {
+      name: "quantity target reduction",
+      previousTracking: {
+        type: "quantity",
+        target: 100,
+        unit: "repetitions",
+      },
+      currentTracking: {
+        type: "quantity",
+        target: 5,
+        unit: "repetitions",
+      },
+      historicalValue: 100,
+      currentValue: 5,
+    },
+    {
+      name: "fractional quantity to boolean",
+      previousTracking: {
+        type: "quantity",
+        target: 2.5,
+        unit: "litres",
+      },
+      currentTracking: {
+        type: "boolean",
+      },
+      historicalValue: 2.5,
+      currentValue: 1,
+    },
+    {
+      name: "duration to quantity",
+      previousTracking: {
+        type: "duration",
+        target: 120,
+      },
+      currentTracking: {
+        type: "quantity",
+        target: 5,
+        unit: "sessions",
+      },
+      historicalValue: 120,
+      currentValue: 5,
+    },
+    {
+      name: "quantity to limit",
+      previousTracking: {
+        type: "quantity",
+        target: 20,
+        unit: "items",
+      },
+      currentTracking: {
+        type: "limit",
+        target: 3,
+        unit: "items",
+      },
+      historicalValue: 20,
+      currentValue: 2,
+    },
+  ];
+
+  it.each(historicalTrackingCases)(
+    "preserves historical measurements after $name",
+    ({
+      previousTracking,
+      currentTracking,
+      historicalValue,
+      currentValue,
+    }) => {
+      const previousRevision = createTestHabitRevision({
+        tracking: previousTracking,
+      });
+
+      const currentRevision = createTestHabitRevision({
+        id: "historical-tracking-revision-002",
+        revisionNumber: 2,
+        effectiveFrom: "2026-12-03",
+        createdAt: "2026-12-03T08:00:00.000Z",
+        tracking: currentTracking,
+      });
+
+      const habit = createTestHabit({
+        tracking: currentTracking,
+        currentRevisionId: currentRevision.id,
+        version: 2,
+        updatedAt: currentRevision.createdAt,
+      });
+
+      const historicalRecord = createTestHabitRecord({
+        dateKey: "2026-12-02",
+        habitRevisionId: previousRevision.id,
+        value: historicalValue,
+        notes: "Private historical measurement notes",
+        createdAt: "2026-12-02T08:00:00.000Z",
+        updatedAt: "2026-12-02T08:00:00.000Z",
+      });
+
+      const currentRecord = createTestHabitRecord({
+        dateKey: "2026-12-04",
+        habitRevisionId: currentRevision.id,
+        value: currentValue,
+        notes: "Private current measurement notes",
+        createdAt: "2026-12-04T08:00:00.000Z",
+        updatedAt: "2026-12-04T08:00:00.000Z",
+      });
+
+      const content = validateProjection(
+        projectHabitSharedContent(
+          habit,
+          [previousRevision, currentRevision],
+          [historicalRecord, currentRecord],
+          NOW,
+        ),
+      );
+
+      expect(content.habit.tracking)
+        .toEqual(currentTracking);
+
+      expect(content.concurrency.version)
+        .toBe(2);
+
+      expect(content.currentDay.value)
+        .toBe(currentValue);
+
+      expect(content.currentDay.expectedRecord)
+        .toEqual({
+          version: currentRecord.version,
+          createdAt: currentRecord.createdAt,
+        });
+
+      expect(content.recentHistory)
+        .toHaveLength(2);
+
+      expect(content.recentHistory[0])
+        .toMatchObject({
+          dateKey: historicalRecord.dateKey,
+          value: historicalValue,
+          expectedRecord: {
+            version: historicalRecord.version,
+            createdAt: historicalRecord.createdAt,
+          },
+        });
+
+      expect(content.recentHistory[1])
+        .toMatchObject({
+          dateKey: currentRecord.dateKey,
+          value: currentValue,
+        });
+
+      expect(content.statistics.totalRecords)
+        .toBe(2);
+
+      const serialized = JSON.stringify(content);
+
+      expect(serialized)
+        .not.toContain(historicalRecord.notes);
+
+      expect(serialized)
+        .not.toContain(currentRecord.notes);
+
+      expect(serialized)
+        .not.toContain(previousRevision.id);
+
+      expect(serialized)
+        .not.toContain(currentRevision.id);
+    },
+  );
+});
+
+/* =========================================================
+   Historical recurrence revision compatibility
+========================================================= */
+
+describe("Habit historical recurrence revision compatibility", () => {
+  it("preserves historical records across a recurrence revision", () => {
+    const originalRevision = createTestHabitRevision();
+
+    const revisedConfiguration = createTestHabitRevision({
+      ...originalRevision,
+      id: "historical-recurrence-revision-002",
+      revisionNumber: 2,
+      effectiveFrom: "2026-12-03",
+      createdAt: "2026-12-03T08:00:00.000Z",
+      recurrence: {
+        type: "daily",
+      },
+    });
+
+    const habit = createTestHabit({
+      recurrence: revisedConfiguration.recurrence,
+      currentRevisionId: revisedConfiguration.id,
+      version: 2,
+      updatedAt: revisedConfiguration.createdAt,
+    });
+
+    const historicalRecord = createTestHabitRecord({
+      dateKey: "2026-12-02",
+      habitRevisionId: originalRevision.id,
+      createdAt: "2026-12-02T08:00:00.000Z",
+      updatedAt: "2026-12-02T08:00:00.000Z",
+    });
+
+    const boundaryRecord = createTestHabitRecord({
+      dateKey: "2026-12-03",
+      habitRevisionId: revisedConfiguration.id,
+      createdAt: "2026-12-03T09:00:00.000Z",
+      updatedAt: "2026-12-03T09:00:00.000Z",
+    });
+
+    const currentRecord = createTestHabitRecord({
+      dateKey: "2026-12-04",
+      habitRevisionId: revisedConfiguration.id,
+      createdAt: "2026-12-04T08:00:00.000Z",
+      updatedAt: "2026-12-04T08:00:00.000Z",
+    });
+
+    const content = validateProjection(
+      projectHabitSharedContent(
+        habit,
+        [originalRevision, revisedConfiguration],
+        [historicalRecord, boundaryRecord, currentRecord],
+        NOW,
+      ),
+    );
+
+    expect(content.habit.recurrence)
+      .toEqual(revisedConfiguration.recurrence);
+
+    expect(content.concurrency.version)
+      .toBe(2);
+
+    expect(content.recentHistory.map((record) => record.dateKey))
+      .toEqual([
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+      ]);
+
+    expect(content.recentHistory.map((record) => record.value))
+      .toEqual([
+        historicalRecord.value,
+        boundaryRecord.value,
+        currentRecord.value,
+      ]);
+
+    expect(content.statistics.totalRecords)
+      .toBe(3);
+
+    expect(content.currentDay.value)
+      .toBe(currentRecord.value);
+
+    expect(JSON.stringify(content))
+      .not.toContain(originalRevision.id);
+
+    expect(JSON.stringify(content))
+      .not.toContain(revisedConfiguration.id);
+  });
+});
