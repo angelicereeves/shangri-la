@@ -69,6 +69,14 @@ import {
   growthSimpleConfigurationAdapters,
 } from "../collaboration/growth/growthSimpleConfigurationAdapters";
 
+import {
+  growthLearningCollaborativeAdapters,
+} from "../collaboration/growth/growthLearningCollaborativeAdapters";
+
+import {
+  growthPathCollaborativeAdapters,
+} from "../collaboration/growth/growthPathCollaborativeAdapters";
+
 export function createProductionRelationshipRegistries() {
   const resources = createResourceAdapterRegistry([
     ...scheduleResourceAdapters,
@@ -92,6 +100,8 @@ export function createProductionRelationshipRegistries() {
       ...goalChildMutationAdapters,
       growthSkillConfigurationAdapter,
       ...growthSimpleConfigurationAdapters,
+      ...growthLearningCollaborativeAdapters,
+      ...growthPathCollaborativeAdapters,
     ],
   );
 

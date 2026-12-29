@@ -47,11 +47,11 @@ const collaborativeResourceTypes = [
   "development-area",
   "career-direction",
   "career-role",
+  "learning-item",
+  "path",
 ] as const;
 
 const readOnlyResourceTypes = [
-  "learning-item",
-  "path",
 ] as const;
 
 function reference(
@@ -214,7 +214,7 @@ describe("production Growth resource registration", () => {
     }
   });
 
-  it("registers exactly one verified Growth mutation operation", () => {
+  it("registers exactly the verified Growth mutation operations", () => {
     const { operations } =
       createProductionRelationshipRegistries();
 
@@ -223,12 +223,74 @@ describe("production Growth resource registration", () => {
         (definition) => definition.module === "growth",
       ),
     ).toEqual(
-      collaborativeResourceTypes.map((resourceType) => ({
-        module: "growth",
-        resourceType,
-        operation: "configuration.update",
-        requiredCapability: "configuration.edit",
-      })),
+      [
+        ...collaborativeResourceTypes.slice(0, 5).map((resourceType) => ({
+          module: "growth",
+          resourceType,
+          operation: "configuration.update",
+          requiredCapability: "configuration.edit",
+        })),
+        {
+          module: "growth",
+          resourceType: "learning-item",
+          operation: "configuration.update",
+          requiredCapability: "configuration.edit",
+        },
+        {
+          module: "growth",
+          resourceType: "learning-item",
+          operation: "progress.update",
+          requiredCapability: "progress.edit",
+        },
+        {
+          module: "growth",
+          resourceType: "learning-item",
+          operation: "children.create",
+          requiredCapability: "children.manage",
+        },
+        {
+          module: "growth",
+          resourceType: "learning-item",
+          operation: "children.update",
+          requiredCapability: "children.manage",
+        },
+        {
+          module: "growth",
+          resourceType: "learning-item",
+          operation: "children.progress",
+          requiredCapability: "children.progress",
+        },
+        {
+          module: "growth",
+          resourceType: "path",
+          operation: "configuration.update",
+          requiredCapability: "configuration.edit",
+        },
+        {
+          module: "growth",
+          resourceType: "path",
+          operation: "children.create",
+          requiredCapability: "children.manage",
+        },
+        {
+          module: "growth",
+          resourceType: "path",
+          operation: "children.update",
+          requiredCapability: "children.manage",
+        },
+        {
+          module: "growth",
+          resourceType: "path",
+          operation: "children.reorder",
+          requiredCapability: "children.manage",
+        },
+        {
+          module: "growth",
+          resourceType: "path",
+          operation: "children.progress",
+          requiredCapability: "children.progress",
+        },
+      ],
     );
   });
 
@@ -642,6 +704,9 @@ describe("production Growth Skill collaboration", () => {
 describe("production Growth simple configuration collaboration", () => {
   it.each(collaborativeResourceTypes.filter(
     (resourceType) => resourceType !== "skill",
+  ).filter(
+    (resourceType) =>
+      resourceType !== "learning-item" && resourceType !== "path",
   ))(
     "enables only presentation configuration for %s",
     (resourceType) => {
@@ -676,6 +741,59 @@ describe("production Growth simple configuration collaboration", () => {
       });
     },
   );
+});
+
+describe("production Learning and Development Path collaboration contracts", () => {
+  it("registers the explicit Learning capability boundary", () => {
+    const { resources } = createProductionRelationshipRegistries();
+    expect(resources.registry.getDefinition("growth", "learning-item").collaborativeCapabilities.map((capability) => capability.id)).toEqual([
+      "configuration.edit",
+      "progress.edit",
+      "children.manage",
+      "children.progress",
+    ]);
+  });
+
+  it("registers the explicit Development Path capability boundary", () => {
+    const { resources } = createProductionRelationshipRegistries();
+    expect(resources.registry.getDefinition("growth", "path").collaborativeCapabilities.map((capability) => capability.id)).toEqual([
+      "configuration.edit",
+      "children.manage",
+      "children.progress",
+    ]);
+  });
+
+  it("strictly validates Learning and Path collaborative payloads", () => {
+    const { operations } = createProductionRelationshipRegistries();
+    const learning = reference("learning-item");
+    const path = reference("path");
+
+    expect(operations.resolveOperation(learning, "progress.update").validatePayload({
+      expectedVersion: 1,
+      progressBasisPoints: 5000,
+    })).toEqual({ expectedVersion: 1, progressBasisPoints: 5000 });
+
+    expect(() => operations.resolveOperation(learning, "progress.update").validatePayload({
+      expectedVersion: 1,
+      progressBasisPoints: 5000,
+      progressMode: "manual",
+    })).toThrow();
+
+    expect(operations.resolveOperation(path, "children.create").validatePayload({
+      pathId: "path-id",
+      expectedPathVersion: 1,
+      title: "Step",
+      order: 0,
+    })).toMatchObject({ pathId: "path-id", title: "Step", order: 0 });
+
+    expect(() => operations.resolveOperation(path, "children.create").validatePayload({
+      pathId: "path-id",
+      expectedPathVersion: 1,
+      title: "Step",
+      order: 0,
+      dependencyIds: [],
+    })).toThrow();
+  });
 });
 
 describe("production Growth operation identifier validation", () => {

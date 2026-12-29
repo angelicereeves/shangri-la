@@ -26,16 +26,26 @@ function isEnabledGrowthCapability(
   resourceType: string,
   capabilityId: string,
 ): boolean {
-  return (
-    [
-      "skill",
-      "interest",
-      "development-area",
-      "career-direction",
-      "career-role",
-    ].includes(resourceType) &&
-    capabilityId === "configuration.edit"
-  );
+  const enabledCapabilities: Record<string, readonly string[]> = {
+    skill: ["configuration.edit"],
+    interest: ["configuration.edit"],
+    "development-area": ["configuration.edit"],
+    "career-direction": ["configuration.edit"],
+    "career-role": ["configuration.edit"],
+    "learning-item": [
+      "configuration.edit",
+      "progress.edit",
+      "children.manage",
+      "children.progress",
+    ],
+    path: [
+      "configuration.edit",
+      "children.manage",
+      "children.progress",
+    ],
+  };
+
+  return enabledCapabilities[resourceType]?.includes(capabilityId) ?? false;
 }
 
 function createProductionGrowthAdapter(

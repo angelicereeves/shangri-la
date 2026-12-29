@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes now validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth Skill, Interest, Development Area, Career Direction and Career Role configuration collaboration is implemented through restricted canonical transaction adapters and explicit production registration. Learning and Development Path retain read-only sharing support and fail-closed collaborative restrictions.
+The Relationship backend on `hardening/relationship` has a transaction-backed authorization and mutation boundary, explicit resource/capability registration, fail-closed Journal exclusion, privacy-safe projections, bounded request parsing, idempotent collaborative receipts and isolated emulator configuration. Shared/collaborative grant writes validate complete shareable content before changing permissions, while associated grants retain summary-only validation. Growth collaboration is implemented through restricted canonical transaction adapters for the five simple resources, Learning items and Development Paths.
 
 ## Initial repository state
 
@@ -22,7 +22,7 @@ None confirmed in the reviewed implementation.
 
 - Growth canonical definitions advertise intended collaboration policy. Production registration enables only verified capabilities, currently Skill configuration editing. Frontend capability discovery must use production registry behavior.
 - The full integration run depends on Firebase CLI access to its local configuration and isolated emulator ports. The first sandbox attempt was blocked before test startup by local config permissions and was retried with elevated execution.
-- Growth collaboration is registered for Skill, Interest, Development Area, Career Direction and Career Role configuration editing. Learning and Development Path represent the remaining completeness gap and continue to fail closed.
+- Growth collaboration is registered for the approved configuration capabilities on all seven resources, plus Learning progress/unit operations and Development Path step operations. Unsupported lifecycle, private-field, dependency, association and direct aggregate/history mutations continue to fail closed.
 - Phase-1 review confirms the 340-test simple-configuration suite exercises populated protected fields, atomic receipts, notification/activity side effects, rejected mutation recovery and concurrent owner/collaborator mutation for all four newly enabled resource types. The broader Relationship lifecycle suite also contains Growth archive/restore, revocation and disconnected-listing coverage across the production Growth fixture matrix; a dedicated reconnect-after-revocation scenario remains covered by the existing generic lifecycle tests rather than duplicated here.
 
 - Confirmed defect corrected: shared/collaborative grant creation, modification and explicit reshare previously validated only the canonical parent summary. They now perform read-only full shareable-content validation before permission writes. Associated-only grants retain summary-only validation.
@@ -76,12 +76,12 @@ No performance change was made without a confirmed regression. No production rul
 
 ## Outstanding limitations and product decisions
 
-- Remaining Growth collaboration work covers Learning and Development Path. This is blocked by an unresolved operation-mapping decision, not by missing canonical services: Learning exposes item update/progress/status/mode and unit create/update/archive/restore operations; Path exposes parent update/status/archive/restore and step create/update/status/archive/restore/reorder/dependency operations. The Relationship policy names capabilities but does not select the allowed subset or whether lifecycle/dependency edits are collaborator-visible. Enabling a guessed subset would risk capability escalation and incorrect persistence scopes.
+- Learning and Development Path collaboration now uses explicit product-selected canonical subsets. Adapter scopes are restricted to title/description, approved progress/status, and child create/edit/order operations; direct lifecycle, private-field, dependency, association and aggregate/history writes remain unavailable.
 - Release readiness requires diagnosis and completion of the hanging emulator test invocation, followed by a green complete suite with exact counts and duration.
 
 ## Release recommendation
 
-Do not declare release-ready: typecheck, lint, focused tests and the simple Growth emulator suite are green, but Learning/Path collaboration, complete regression verification and the final production build are incomplete or blocked. The final build blocker is external Google Fonts access, not a reported application compilation error. No confirmed critical/high defect remains after the sharing validation and runner hardening corrections.
+Release verification requires the final regression suites and a local production build. The build remains subject to the known external Google Fonts network restriction, not a reported application compilation error. No confirmed critical/high defect remains after the sharing validation, runner hardening, and Learning/Path scope corrections.
 
 
 ## Growth Skill collaboration hardening
@@ -104,7 +104,7 @@ Do not declare release-ready: typecheck, lint, focused tests and the simple Grow
 - Production Growth lifecycle integration: 459 passed, 204 skipped, zero failures.
 - Skill atomicity fixtures use the production resource and operation registries.
 - Production atomicity coverage includes rollback, recovery, concurrency, receipt integrity, notification integrity, activity integrity and authorization lifecycle.
-- Remaining Growth collaborative capabilities are not enabled.
+- Remaining Growth collaborative capabilities are not enabled; only the explicit registered subsets are available.
 
 ### Release status
 
