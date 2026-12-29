@@ -3323,3 +3323,584 @@ describe("Growth collaborative Skill concurrency integrity", () => {
     }
   });
 });
+
+/* =========================================================
+   Collaborative Skill authorization lifecycle integrity
+========================================================= */
+
+async function assertGrowthSkillMutationDenied(
+  fixture: Awaited<
+    ReturnType<typeof createGrowthSkillActivityFixture>
+  >,
+  request: ReturnType<typeof fixture.createRequest>,
+  expectedCode?: string,
+) {
+  const canonical = await fixture.readCanonical();
+  const effects = await fixture.readEffects();
+
+  if (expectedCode) {
+    await expect(
+      fixture.execute(request),
+    ).rejects.toMatchObject({
+      code: expectedCode,
+    });
+  } else {
+    await expect(
+      fixture.execute(request),
+    ).rejects.toThrow();
+  }
+
+  expect(await fixture.readCanonical())
+    .toEqual(canonical);
+
+  expect(await fixture.readEffects())
+    .toEqual(effects);
+
+  const artifacts =
+    await readGrowthSkillMutationArtifacts(
+      fixture,
+      request.mutationId,
+    );
+
+  for (const snapshot of [
+    artifacts.notification,
+    artifacts.activity,
+    artifacts.relationshipReceipt,
+    artifacts.growthReceipt,
+  ]) {
+    expect(snapshot.exists).toBe(false);
+  }
+}
+
+describe("Growth collaborative Skill authorization lifecycle", () => {
+  it("rejects new mutations after sharing is revoked", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      revokeOwnedSharingGrant,
+    } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    const revoked = await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    expect(revoked.status).toBe("revoked");
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      fixture.createRequest({
+        title: "Revoked sharing mutation",
+      }),
+      "NOT_FOUND",
+    );
+  });
+
+  it("rejects mutations after collaboration is downgraded to read-only sharing", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      updateOwnedSharingGrant,
+    } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    const updated = await updateOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+        mode: "shared",
+        capabilities: [],
+      },
+      fixture.resources,
+    );
+
+    expect(updated.capabilities).toEqual([]);
+
+    const request = fixture.createRequest({
+      title: "Read-only sharing mutation",
+    });
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      {
+        ...request,
+        expectedGrantRevision: updated.revision,
+      },
+    );
+  });
+
+  it("rejects new mutations after the owner disconnects", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      disconnectOwnedConnection,
+    } = await import(
+      "../connections/disconnectConnection"
+    );
+
+    await disconnectOwnedConnection(
+      fixture.owner.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      fixture.createRequest({
+        title: "Disconnected owner mutation",
+      }),
+      "NOT_FOUND",
+    );
+  });
+
+  it("rejects new mutations after the collaborator disconnects", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      disconnectOwnedConnection,
+    } = await import(
+      "../connections/disconnectConnection"
+    );
+
+    await disconnectOwnedConnection(
+      fixture.collaborator.uid,
+      {
+        connectionId:
+          fixture.connection.connectionId,
+      },
+    );
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      fixture.createRequest({
+        title: "Disconnected collaborator mutation",
+      }),
+      "NOT_FOUND",
+    );
+  });
+
+  it("requires the current grant revision after sharing is restored", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      revokeOwnedSharingGrant,
+      reshareOwnedGrant,
+    } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    const revoked = await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    const restored = await reshareOwnedGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: revoked.revision,
+        mode: "collaborative",
+        capabilities: ["configuration.edit"],
+      },
+      fixture.resources,
+    );
+
+    expect(restored.status).toBe("active");
+
+    expect(restored.revision)
+      .toBeGreaterThan(fixture.grant.revision);
+
+    const stale = fixture.createRequest({
+      title: "Restored collaboration update",
+    });
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      stale,
+      "CONFLICT",
+    );
+
+    const current = {
+      ...stale,
+      expectedGrantRevision: restored.revision,
+    };
+
+    const result = await fixture.execute(current);
+
+    expect(result.changed).toBe(true);
+
+    expect(await fixture.readCanonical())
+      .toEqual({
+        ...fixture.canonical,
+        title: "Restored collaboration update",
+        normalizedTitle:
+          "restored collaboration update",
+        version: fixture.canonical.version + 1,
+        updatedAt: result.completedAt,
+      });
+  });
+
+  it("rejects new mutations against an archived canonical Skill", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const archiveRequest =
+      GROWTH_SKILL_REQUEST_SCHEMAS[
+        "skill.archiveSkill"
+      ].parse({
+        operationId: randomUUID(),
+        operationType: "skill.archiveSkill",
+        payload: {
+          entityId: fixture.skillId,
+          expectedVersion: fixture.canonical.version,
+        },
+      });
+
+    await fixture.database.runTransaction(
+      (transaction) =>
+        executeGrowthSkillDefinition(
+          {
+            database: fixture.database,
+            transaction,
+            userId: fixture.owner.uid,
+            timestamp: new Date().toISOString(),
+          },
+          archiveRequest,
+          () => {
+            throw new Error(
+              "Unexpected Skill allocation.",
+            );
+          },
+        ),
+    );
+
+    const archived =
+      await fixture.readCanonical();
+
+    expect(archived.archivedAt).toBeTruthy();
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      fixture.createRequest(
+        {
+          title: "Archived Skill mutation",
+        },
+        archived.version,
+      ),
+    );
+  });
+
+  it("preserves previously committed artifacts after sharing is revoked", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const {
+      revokeOwnedSharingGrant,
+    } = await import(
+      "../sharing/sharingGrantMutations"
+    );
+
+    const request = fixture.createRequest({
+      title: "Previously authorized Skill update",
+    });
+
+    const result = await fixture.execute(request);
+
+    const committed =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    await revokeOwnedSharingGrant(
+      fixture.owner.uid,
+      {
+        grantId: fixture.grant.id,
+        expectedRevision: fixture.grant.revision,
+      },
+    );
+
+    const canonical =
+      await fixture.readCanonical();
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      fixture.createRequest(
+        {
+          title: "Unauthorized subsequent update",
+        },
+        canonical.version,
+      ),
+      "NOT_FOUND",
+    );
+
+    const preserved =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    for (const key of [
+      "notification",
+      "activity",
+      "relationshipReceipt",
+      "growthReceipt",
+    ] as const) {
+      expect(preserved[key].exists).toBe(true);
+
+      expect(preserved[key].data())
+        .toEqual(committed[key].data());
+    }
+
+    expect(preserved.relationshipReceipt.data())
+      .toMatchObject({ result });
+  });
+});
+
+/* =========================================================
+   Owner and collaborator concurrency integrity
+========================================================= */
+
+async function executeOwnerSkillConfiguration(
+  fixture: Awaited<
+    ReturnType<typeof createGrowthSkillMutationFixture>
+  >,
+  changes: {
+    title?: string;
+    description?: string | null;
+  },
+  expectedVersion: number,
+) {
+  const request =
+    GROWTH_SKILL_REQUEST_SCHEMAS[
+      "skill.updateSkill"
+    ].parse({
+      operationId: randomUUID(),
+      operationType: "skill.updateSkill",
+      payload: {
+        entityId: fixture.skillId,
+        expectedVersion,
+        changes,
+      },
+    });
+
+  return fixture.database.runTransaction(
+    (transaction) =>
+      executeGrowthSkillDefinition(
+        {
+          database: fixture.database,
+          transaction,
+          userId: fixture.owner.uid,
+          timestamp: new Date().toISOString(),
+        },
+        request,
+        () => {
+          throw new Error(
+            "Unexpected Skill allocation.",
+          );
+        },
+      ),
+  );
+}
+
+describe("Growth Skill owner and collaborator concurrency", () => {
+  it("rejects a stale collaborator mutation after an owner update", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      title: "Stale collaborator title",
+    });
+
+    const ownerResult =
+      await executeOwnerSkillConfiguration(
+        fixture,
+        {
+          title: "Updated by the owner",
+        },
+        fixture.canonical.version,
+      );
+
+    expect(ownerResult.changed).toBe(true);
+
+    await assertGrowthSkillMutationDenied(
+      fixture,
+      request,
+    );
+
+    const canonical =
+      await fixture.readCanonical();
+
+    expect(canonical.title)
+      .toBe("Updated by the owner");
+
+    expect(canonical.version)
+      .toBe(fixture.canonical.version + 1);
+  });
+
+  it("rejects a stale owner mutation after a collaborator update", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    await fixture.execute(
+      fixture.createRequest({
+        title: "Updated by the collaborator",
+      }),
+    );
+
+    const canonical =
+      await fixture.readCanonical();
+
+    const effects =
+      await fixture.readEffects();
+
+    await expect(
+      executeOwnerSkillConfiguration(
+        fixture,
+        {
+          title: "Stale owner update",
+        },
+        fixture.canonical.version,
+      ),
+    ).rejects.toThrow();
+
+    expect(await fixture.readCanonical())
+      .toEqual(canonical);
+
+    expect(await fixture.readEffects())
+      .toEqual(effects);
+  });
+
+  it("allows only one competing owner or collaborator mutation at the same version", async () => {
+    const fixture =
+      await createGrowthSkillActivityFixture();
+
+    const request = fixture.createRequest({
+      description: "Concurrent collaborator description",
+    });
+
+    const [owner, collaborator] =
+      await Promise.allSettled([
+        executeOwnerSkillConfiguration(
+          fixture,
+          {
+            title: "Concurrent owner title",
+          },
+          fixture.canonical.version,
+        ),
+        fixture.execute(request),
+      ]);
+
+    expect(
+      [owner, collaborator].filter(
+        (result) => result.status === "fulfilled",
+      ),
+    ).toHaveLength(1);
+
+    const intermediate =
+      await fixture.readCanonical();
+
+    expect(intermediate.version)
+      .toBe(fixture.canonical.version + 1);
+
+    const artifacts =
+      await readGrowthSkillMutationArtifacts(
+        fixture,
+        request.mutationId,
+      );
+
+    if (owner.status === "fulfilled") {
+      expect(intermediate.title)
+        .toBe("Concurrent owner title");
+
+      expect(intermediate.description)
+        .toBe(fixture.canonical.description);
+
+      for (const snapshot of [
+        artifacts.notification,
+        artifacts.activity,
+        artifacts.relationshipReceipt,
+        artifacts.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(false);
+      }
+
+      await fixture.execute(
+        fixture.createRequest(
+          request.payload.updates,
+          intermediate.version,
+          request.mutationId,
+        ),
+      );
+    } else {
+      expect(intermediate.title)
+        .toBe(fixture.canonical.title);
+
+      expect(intermediate.description)
+        .toBe("Concurrent collaborator description");
+
+      for (const snapshot of [
+        artifacts.notification,
+        artifacts.activity,
+        artifacts.relationshipReceipt,
+        artifacts.growthReceipt,
+      ]) {
+        expect(snapshot.exists).toBe(true);
+      }
+
+      await executeOwnerSkillConfiguration(
+        fixture,
+        {
+          title: "Concurrent owner title",
+        },
+        intermediate.version,
+      );
+    }
+
+    const final =
+      await fixture.readCanonical();
+
+    expect(final).toEqual({
+      ...fixture.canonical,
+      title: "Concurrent owner title",
+      normalizedTitle: "concurrent owner title",
+      description: "Concurrent collaborator description",
+      version: fixture.canonical.version + 2,
+      updatedAt: final.updatedAt,
+    });
+
+    const effects =
+      await fixture.readEffects();
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerNotifications,
+        effects.ownerNotifications,
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      findNewGrowthEffectRecords(
+        fixture.baseline.ownerActivity,
+        effects.ownerActivity,
+      ),
+    ).toHaveLength(1);
+  });
+});
