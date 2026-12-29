@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  copyCollaborativeGrowthDocument,
+} from "./growthCanonicalCopy";
+
+
 import type {
   DocumentData,
   DocumentReference,
@@ -45,7 +50,7 @@ function copyWrite(
   return {
     kind: write.kind,
     reference: write.reference,
-    data: structuredClone(write.data),
+    data: copyCollaborativeGrowthDocument(write.data),
   };
 }
 
@@ -143,14 +148,14 @@ export function createGrowthWriteBuffer(
             case "create":
               transaction.create(
                 write.reference,
-                structuredClone(write.data),
+                copyCollaborativeGrowthDocument(write.data),
               );
               break;
 
             case "set":
               transaction.set(
                 write.reference,
-                structuredClone(write.data),
+                copyCollaborativeGrowthDocument(write.data),
               );
               break;
           }
