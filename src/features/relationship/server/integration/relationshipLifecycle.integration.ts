@@ -18656,3 +18656,542 @@ describe("production Growth recipient listing corruption integrity", () => {
     },
   );
 });
+
+/* =========================================================
+   Production Growth pagination corruption boundaries
+========================================================= */
+
+describe("production Growth pagination corruption boundaries", () => {
+  describe.each(productionGrowthResourceTypes)(
+    "%s pagination integrity",
+    (resourceType) => {
+      it("preserves owner discovery cursors across corrupted lookahead resources and repair", async () => {
+        const fixtures =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            3,
+          );
+
+        const anchor = fixtures[0];
+
+        const discover = (
+          limit: number,
+          afterId?: string,
+        ) =>
+          anchor.dependencies.resources.discoverOwnedResources(
+            "growth",
+            resourceType,
+            {
+              ownerUserId: anchor.owner.uid,
+              limit,
+              ...(afterId === undefined
+                ? {}
+                : { afterId }),
+            },
+          );
+
+        const baseline = await discover(10);
+
+        expect(baseline.items).toHaveLength(3);
+        expect(baseline.nextCursor).toBeNull();
+
+        const firstPage = await discover(1);
+
+        expect(firstPage.items).toStrictEqual(
+          baseline.items.slice(0, 1),
+        );
+
+        const cursor = firstPage.nextCursor;
+
+        if (cursor === null) {
+          throw new Error(
+            "Expected owner discovery continuation cursor.",
+          );
+        }
+
+        expect(cursor).toBe(
+          baseline.items[0].reference.resourceId,
+        );
+
+        const corruptedFixture = fixtures.find(
+          (fixture) =>
+            fixture.entityId ===
+            baseline.items[1].reference.resourceId,
+        );
+
+        if (!corruptedFixture) {
+          throw new Error(
+            "Expected owner discovery boundary fixture.",
+          );
+        }
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(
+            corruptedFixture,
+          );
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            // The corrupted lookahead document is not
+            // part of the first requested page.
+            expect(
+              await discover(1),
+            ).toStrictEqual(firstPage);
+
+            for (
+              let attempt = 0;
+              attempt < 2;
+              attempt++
+            ) {
+              await expect(
+                discover(1, cursor),
+              ).rejects.toMatchObject({
+                code: "INTEGRITY_ERROR",
+              });
+            }
+
+            await expect(
+              discover(10),
+            ).rejects.toMatchObject({
+              code: "INTEGRITY_ERROR",
+            });
+
+            // Valid neighboring resources remain
+            // independently accessible.
+            for (const fixture of fixtures) {
+              if (
+                fixture.entityId !==
+                corruptedFixture.entityId
+              ) {
+                await expect(
+                  fixture.retrieve(),
+                ).resolves.toMatchObject({
+                  resource: fixture.resource,
+                  grantId: fixture.grant.id,
+                });
+              }
+            }
+          },
+        );
+
+        // Explicit administrative repair.
+        // Discovery itself must never repair documents.
+        await reference.set(canonical);
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            expect(
+              await discover(1),
+            ).toStrictEqual(firstPage);
+
+            const secondPage =
+              await discover(1, cursor);
+
+            expect(secondPage.items).toStrictEqual(
+              baseline.items.slice(1, 2),
+            );
+
+            const secondCursor =
+              secondPage.nextCursor;
+
+            if (secondCursor === null) {
+              throw new Error(
+                "Expected second discovery cursor.",
+              );
+            }
+
+            expect(secondCursor).toBe(
+              corruptedFixture.entityId,
+            );
+
+            const thirdPage =
+              await discover(1, secondCursor);
+
+            expect(thirdPage.items).toStrictEqual(
+              baseline.items.slice(2),
+            );
+
+            expect(thirdPage.nextCursor).toBeNull();
+
+            const recovered = [
+              ...firstPage.items,
+              ...secondPage.items,
+              ...thirdPage.items,
+            ];
+
+            expect(recovered).toStrictEqual(
+              baseline.items,
+            );
+
+            expect(
+              new Set(
+                recovered.map(
+                  (item) =>
+                    item.reference.resourceId,
+                ),
+              ).size,
+            ).toBe(3);
+
+            expect(
+              await discover(10),
+            ).toStrictEqual(baseline);
+          },
+        );
+      }, 30_000);
+
+      it("preserves recipient listing cursors across corrupted boundary resources and repair", async () => {
+        const fixtures =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            3,
+          );
+
+        const anchor = fixtures[0];
+
+        const list = (
+          limit: number,
+          afterId?: string,
+        ) =>
+          listProductionGrowthPage(
+            anchor,
+            {
+              limit,
+              ...(afterId === undefined
+                ? {}
+                : { afterId }),
+            },
+          );
+
+        const baseline = await list(10);
+
+        expect(baseline.items).toHaveLength(3);
+        expect(baseline.nextCursor).toBeNull();
+
+        const firstPage = await list(1);
+
+        expect(firstPage.items).toStrictEqual(
+          baseline.items.slice(0, 1),
+        );
+
+        const cursor = firstPage.nextCursor;
+
+        if (cursor === null) {
+          throw new Error(
+            "Expected recipient listing continuation cursor.",
+          );
+        }
+
+        expect(cursor).toBe(
+          baseline.items[0].grantId,
+        );
+
+        const corruptedFixture = fixtures.find(
+          (fixture) =>
+            fixture.grant.id ===
+            baseline.items[1].grantId,
+        );
+
+        if (!corruptedFixture) {
+          throw new Error(
+            "Expected recipient listing boundary fixture.",
+          );
+        }
+
+        const { reference, canonical } =
+          await readProductionGrowthCanonical(
+            corruptedFixture,
+          );
+
+        await reference.set({
+          ...canonical,
+          title: 12345,
+        });
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            // Filling the first page must not require
+            // reading the next grant's canonical content.
+            expect(
+              await list(1),
+            ).toStrictEqual(firstPage);
+
+            for (
+              let attempt = 0;
+              attempt < 2;
+              attempt++
+            ) {
+              await expect(
+                list(1, cursor),
+              ).rejects.toMatchObject({
+                code: "INTEGRITY_ERROR",
+              });
+            }
+
+            // A larger request must not return
+            // partial results after encountering corruption.
+            await expect(
+              list(10),
+            ).rejects.toMatchObject({
+              code: "INTEGRITY_ERROR",
+            });
+
+            for (const fixture of fixtures) {
+              if (
+                fixture.grant.id !==
+                corruptedFixture.grant.id
+              ) {
+                await expect(
+                  fixture.retrieve(),
+                ).resolves.toMatchObject({
+                  resource: fixture.resource,
+                  grantId: fixture.grant.id,
+                });
+              }
+            }
+          },
+        );
+
+        await reference.set(canonical);
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            expect(
+              await list(1),
+            ).toStrictEqual(firstPage);
+
+            const secondPage =
+              await list(1, cursor);
+
+            expect(secondPage.items).toStrictEqual(
+              baseline.items.slice(1, 2),
+            );
+
+            const secondCursor =
+              secondPage.nextCursor;
+
+            if (secondCursor === null) {
+              throw new Error(
+                "Expected second recipient listing cursor.",
+              );
+            }
+
+            expect(secondCursor).toBe(
+              corruptedFixture.grant.id,
+            );
+
+            const thirdPage =
+              await list(1, secondCursor);
+
+            expect(thirdPage.items).toStrictEqual(
+              baseline.items.slice(2),
+            );
+
+            expect(thirdPage.nextCursor).toBeNull();
+
+            const recovered = [
+              ...firstPage.items,
+              ...secondPage.items,
+              ...thirdPage.items,
+            ];
+
+            expect(recovered).toStrictEqual(
+              baseline.items,
+            );
+
+            expect(
+              new Set(
+                recovered.map(
+                  (item) => item.grantId,
+                ),
+              ).size,
+            ).toBe(3);
+
+            expect(
+              await list(10),
+            ).toStrictEqual(baseline);
+          },
+        );
+      }, 30_000);
+
+      it("preserves outgoing grant management when canonical resources are corrupted or missing", async () => {
+        const fixtures =
+          await createProductionGrowthPaginationFixtures(
+            resourceType,
+            3,
+          );
+
+        const [
+          corruptedFixture,
+          deletedFixture,
+          validFixture,
+        ] = fixtures;
+
+        const {
+          getOwnedSharingGrant,
+          listOwnedSharingGrants,
+        } = await import(
+          "@/features/relationship/server/sharing/sharingGrantQueries"
+        );
+
+        const ownerUserId =
+          corruptedFixture.owner.uid;
+
+        const recipientUserId =
+          corruptedFixture.recipient.uid;
+
+        const list = (
+          limit: number,
+          afterId?: string,
+        ) =>
+          listOwnedSharingGrants(
+            ownerUserId,
+            {
+              limit,
+              ...(afterId === undefined
+                ? {}
+                : { afterId }),
+            },
+          );
+
+        const baseline = await list(10);
+
+        expect(baseline.items).toHaveLength(3);
+        expect(baseline.nextCursor).toBeNull();
+
+        expect(
+          baseline.items.map((grant) => grant.id),
+        ).toStrictEqual(
+          fixtures
+            .map((fixture) => fixture.grant.id)
+            .sort(),
+        );
+
+        const firstPage = await list(1);
+
+        const firstCursor =
+          firstPage.nextCursor;
+
+        if (firstCursor === null) {
+          throw new Error(
+            "Expected outgoing grant continuation cursor.",
+          );
+        }
+
+        const corrupted =
+          await readProductionGrowthCanonical(
+            corruptedFixture,
+          );
+
+        const deleted =
+          await readProductionGrowthCanonical(
+            deletedFixture,
+          );
+
+        await corrupted.reference.set({
+          ...corrupted.canonical,
+          title: 12345,
+        });
+
+        await deleted.reference.delete();
+
+        await assertProductionGrowthListingReadOnly(
+          fixtures,
+          async () => {
+            // Outgoing grant metadata remains available
+            // independently of canonical resource integrity.
+            expect(
+              await list(10),
+            ).toStrictEqual(baseline);
+
+            expect(
+              await list(1),
+            ).toStrictEqual(firstPage);
+
+            const secondPage =
+              await list(1, firstCursor);
+
+            const secondCursor =
+              secondPage.nextCursor;
+
+            if (secondCursor === null) {
+              throw new Error(
+                "Expected second outgoing grant cursor.",
+              );
+            }
+
+            const thirdPage =
+              await list(1, secondCursor);
+
+            expect(thirdPage.nextCursor).toBeNull();
+
+            expect([
+              ...firstPage.items,
+              ...secondPage.items,
+              ...thirdPage.items,
+            ]).toStrictEqual(baseline.items);
+
+            for (const grant of baseline.items) {
+              expect(
+                await getOwnedSharingGrant(
+                  ownerUserId,
+                  { grantId: grant.id },
+                ),
+              ).toStrictEqual(grant);
+
+              await expect(
+                getOwnedSharingGrant(
+                  recipientUserId,
+                  { grantId: grant.id },
+                ),
+              ).rejects.toMatchObject({
+                code: "NOT_FOUND",
+              });
+            }
+
+            expect(
+              await listOwnedSharingGrants(
+                recipientUserId,
+                { limit: 10 },
+              ),
+            ).toStrictEqual({
+              items: [],
+              nextCursor: null,
+            });
+
+            await expect(
+              corruptedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "INTEGRITY_ERROR",
+            });
+
+            await expect(
+              deletedFixture.retrieve(),
+            ).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
+
+            await expect(
+              validFixture.retrieve(),
+            ).resolves.toMatchObject({
+              resource: validFixture.resource,
+              grantId: validFixture.grant.id,
+            });
+
+            expect(
+              (await deleted.reference.get()).exists,
+            ).toBe(false);
+          },
+        );
+      }, 30_000);
+    },
+  );
+});
