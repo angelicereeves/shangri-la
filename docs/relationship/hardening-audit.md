@@ -107,8 +107,21 @@ Ready for frontend integration with documented nonblocking limitations. Direct e
 - Production Growth lifecycle integration: 459 passed, 204 skipped, zero failures.
 - Skill atomicity fixtures use the production resource and operation registries.
 - Production atomicity coverage includes rollback, recovery, concurrency, receipt integrity, notification integrity, activity integrity and authorization lifecycle.
-- Remaining Growth collaborative capabilities are not enabled; only the explicit registered subsets are available.
+- All seven Growth resource types now expose their approved and verified collaborative capability subsets.
 
 ### Release status
 
-Skill configuration collaboration is implemented. Complete Relationship module release readiness remains pending the remaining Growth adapters, full regression verification and frontend implementation.
+Skill configuration collaboration and the remaining approved Growth adapters are implemented and integration-tested. Production release remains pending final verification and frontend implementation.
+
+
+## Final local Relationship integration verification
+
+- Command: `npm run test:relationship:integration`
+- Test files: 11 passed out of 11.
+- Tests: 1,278 passed out of 1,278.
+- Failures: 0.
+- Duration: 1,588.05 seconds.
+- Exit code: 0.
+- Isolated Firebase emulators shut down successfully.
+
+The previously outstanding full Relationship integration regression is now complete.
