@@ -28,6 +28,14 @@ import type {
 
 import SharedScheduleContent from "./SharedScheduleContent";
 
+const { confirmRemoval } = vi.hoisted(() => ({
+  confirmRemoval: vi.fn().mockResolvedValue(false),
+}));
+
+vi.mock("@/components/shared/ConfirmationProvider", () => ({
+  useConfirmation: () => confirmRemoval,
+}));
+
 vi.mock("./SharedScheduleProgressEditor", () => ({
   default: () => null,
 }));
@@ -1351,4 +1359,516 @@ describe("Shared Schedule template workspace", () => {
       "Schedule content unavailable.",
     );
   });
+
+  const removalCapabilities = [
+    ...activityCapabilities,
+    "activities.remove",
+  ];
+
+  function removalButton(title: string) {
+    return Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button"),
+    ).find(
+      (button) =>
+        button.getAttribute("aria-label") ===
+        `Remove activity: ${title}`,
+    );
+  }
+
+  async function clickRemoval(title = "Morning walk") {
+    const button = removalButton(title);
+
+    expect(button).toBeDefined();
+
+    await act(async () => button!.click());
+  }
+
+  async function renderRemoval(
+    overrides: Parameters<typeof render>[0] = {},
+  ) {
+    await renderEditable({
+      capabilities: removalCapabilities,
+      ...overrides,
+    });
+  }
+
+  it("allows removal independently of activity editing", async () => {
+    await renderRemoval({
+      capabilities: ["activities.remove"],
+    });
+
+    expect(buttons("Remove activity")).toHaveLength(2);
+    expect(buttons("Edit activity")).toHaveLength(0);
+    expect(buttons("Add activity")).toHaveLength(0);
+
+    expect(
+      removalButton("Morning walk")?.disabled,
+    ).toBe(false);
+  });
+
+  it("does not grant removal through other capabilities", async () => {
+    await renderEditable();
+
+    expect(buttons("Remove activity")).toHaveLength(0);
+  });
+
+  it("hides removal from view-only collaborators", async () => {
+    await renderRemoval({
+      canCollaborate: false,
+    });
+
+    expect(buttons("Remove activity")).toHaveLength(0);
+  });
+
+  it("hides removal for non-removable activities", async () => {
+    await renderRemoval({
+      template: createEditableTemplate({
+        activities: [
+          createActivity({
+            collaboration: {
+              editable: true,
+              removable: false,
+            },
+          }),
+          createActivity({
+            id: "activity-b",
+            title: "Evening reading",
+            sortOrder: 1,
+          }),
+        ],
+      }),
+    });
+
+    expect(
+      removalButton("Morning walk"),
+    ).toBeUndefined();
+
+    expect(
+      activityEditButton("Morning walk"),
+    ).toBeDefined();
+
+    expect(
+      removalButton("Evening reading"),
+    ).toBeDefined();
+  });
+
+  it("hides removal for structurally protected templates", async () => {
+    await renderRemoval({
+      template: createEditableTemplate({
+        collaboration: {
+          structuralEditable: false,
+        },
+        activities: [
+          createActivity({
+            collaboration: {
+              editable: false,
+              removable: false,
+            },
+          }),
+        ],
+      }),
+    });
+
+    expect(buttons("Remove activity")).toHaveLength(0);
+  });
+
+  it("does not expose removal at the version limit", async () => {
+    await renderRemoval({
+      template: createEditableTemplate({
+        version: Number.MAX_SAFE_INTEGER,
+        collaboration: {
+          structuralEditable: false,
+        },
+        activities: [],
+      }),
+    });
+
+    expect(buttons("Remove activity")).toHaveLength(0);
+  });
+
+  it.each([
+    "refresh",
+    "global",
+    "busy",
+    "uncertain",
+  ] as const)(
+    "blocks removal during %s",
+    async (reason) => {
+      const mutation = createMutation({
+        busy: reason === "busy",
+        uncertain: reason === "uncertain",
+      });
+
+      await renderRemoval({
+        editingDisabled: reason === "global",
+        resourceUnavailable: reason === "refresh",
+        mutation,
+      });
+
+      expect(
+        removalButton("Morning walk")?.disabled,
+      ).toBe(true);
+
+      await clickRemoval();
+
+      expect(mutation.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("honors the synchronous removal lock", async () => {
+    const mutation = createMutation({
+      isLocked: () => true,
+    });
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    expect(mutation.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Edit template details",
+    "Add activity",
+  ])(
+    "blocks removal while %s is open",
+    async (label) => {
+      const mutation = createMutation();
+
+      await renderRemoval({ mutation });
+      await click(label);
+
+      expect(
+        removalButton("Morning walk")?.disabled,
+      ).toBe(true);
+
+      expect(
+        removalButton("Evening reading")?.disabled,
+      ).toBe(true);
+
+      await clickRemoval();
+
+      expect(mutation.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("blocks removal while an activity editor is open", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickActivity("Morning walk");
+
+    expect(
+      removalButton("Morning walk"),
+    ).toBeUndefined();
+
+    expect(
+      removalButton("Evening reading")?.disabled,
+    ).toBe(true);
+
+    await clickRemoval("Evening reading");
+
+    expect(mutation.execute).not.toHaveBeenCalled();
+
+    await click("Close activity editor");
+
+    expect(
+      removalButton("Morning walk")?.disabled,
+    ).toBe(false);
+
+    expect(
+      removalButton("Evening reading")?.disabled,
+    ).toBe(false);
+  });
+
+  it("constructs a versioned removal request", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    expect(mutation.execute).toHaveBeenCalledTimes(1);
+
+    expect(mutation.execute).toHaveBeenCalledWith(
+      {
+        operation: "collaboration.execute",
+        input: {
+          mutationId: expect.any(String),
+          grantId: target.grantId,
+          expectedGrantRevision: target.expectedGrantRevision,
+          resource: target.resource,
+          operation: "activity.remove",
+          payload: {
+            expectedVersion: 3,
+            activityId: "activity-a",
+          },
+        },
+      },
+      "Activity removed.",
+      expect.any(Function),
+      expect.any(Function),
+    );
+  });
+
+  it("requests a destructive confirmation naming the activity", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    const confirmation =
+      vi.mocked(mutation.execute).mock.calls[0][2];
+
+    expect(confirmation).toBeDefined();
+
+    confirmRemoval.mockResolvedValueOnce(false);
+
+    await expect(confirmation!()).resolves.toBe(false);
+
+    expect(confirmRemoval).toHaveBeenCalledWith({
+      title: "Remove shared activity?",
+      description: expect.stringContaining("Morning walk"),
+      confirmLabel: "Remove activity",
+      cancelLabel: "Keep activity",
+      tone: "danger",
+    });
+  });
+
+  it("returns an affirmative confirmation to the controller", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    const confirmation =
+      vi.mocked(mutation.execute).mock.calls[0][2];
+
+    confirmRemoval.mockResolvedValueOnce(true);
+
+    await expect(confirmation!()).resolves.toBe(true);
+  });
+
+  it("does not invalidate removal during its own mutation lock", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    const validate =
+      vi.mocked(mutation.execute).mock.calls[0][3];
+
+    expect(validate!()).toBe(true);
+
+    await renderRemoval({
+      editingDisabled: true,
+      resourceUnavailable: false,
+      mutation: {
+        ...mutation,
+        busy: true,
+        isLocked: () => true,
+      },
+    });
+
+    expect(validate!()).toBe(true);
+
+    expect(
+      removalButton("Morning walk")?.disabled,
+    ).toBe(true);
+
+    expect(
+      removalButton("Evening reading")?.disabled,
+    ).toBe(true);
+
+    expect(buttons("Add activity")[0].disabled).toBe(true);
+
+    expect(
+      buttons("Edit template details")[0].disabled,
+    ).toBe(true);
+  });
+
+  it.each([
+    "version",
+    "grant revision",
+    "grant identity",
+    "resource identity",
+    "permission",
+    "collaboration",
+    "activity deletion",
+    "activity protection",
+    "activity content",
+    "refresh",
+    "uncertain outcome",
+  ] as const)(
+    "rejects pending removal after a change in %s",
+    async (reason) => {
+      const mutation = createMutation();
+
+      await renderRemoval({ mutation });
+      await clickRemoval();
+
+      const validate =
+        vi.mocked(mutation.execute).mock.calls[0][3];
+
+      expect(validate!()).toBe(true);
+
+      const overrides: NonNullable<
+        Parameters<typeof render>[0]
+      > = { mutation };
+
+      switch (reason) {
+        case "version":
+          overrides.template = createEditableTemplate({
+            version: 4,
+          });
+          break;
+
+        case "grant revision":
+          overrides.resourceTarget = {
+            ...target,
+            expectedGrantRevision: 2,
+          };
+          break;
+
+        case "grant identity":
+          overrides.resourceTarget = {
+            ...target,
+            grantId: "grant-b",
+          };
+          break;
+
+        case "resource identity":
+          overrides.resourceTarget = {
+            ...target,
+            resource: {
+              ...target.resource,
+              resourceId: "template-b",
+            },
+          };
+          break;
+
+        case "permission":
+          overrides.capabilities = activityCapabilities;
+          break;
+
+        case "collaboration":
+          overrides.canCollaborate = false;
+          break;
+
+        case "activity deletion":
+          overrides.template = createEditableTemplate({
+            version: 4,
+            activities: [],
+          });
+          break;
+
+        case "activity protection":
+          overrides.template = createEditableTemplate({
+            activities: [
+              createActivity({
+                collaboration: {
+                  editable: true,
+                  removable: false,
+                },
+              }),
+            ],
+          });
+          break;
+
+        case "activity content":
+          overrides.template = createEditableTemplate({
+            activities: [
+              createActivity({
+                title: "Updated morning walk",
+              }),
+            ],
+          });
+          break;
+
+        case "refresh":
+          overrides.resourceUnavailable = true;
+          break;
+
+        case "uncertain outcome":
+          overrides.mutation = {
+            ...mutation,
+            uncertain: true,
+          };
+          break;
+      }
+
+      await renderRemoval(overrides);
+
+      expect(validate!()).toBe(false);
+    },
+  );
+
+  it("does not revive a pending removal after permission is restored", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    const validate =
+      vi.mocked(mutation.execute).mock.calls[0][3];
+
+    await renderRemoval({
+      mutation,
+      capabilities: activityCapabilities,
+    });
+
+    expect(validate!()).toBe(false);
+
+    await renderRemoval({ mutation });
+
+    expect(
+      removalButton("Morning walk")?.disabled,
+    ).toBe(false);
+
+    expect(validate!()).toBe(false);
+  });
+
+  it("displays mutation errors without requiring an open editor", async () => {
+    await renderRemoval({
+      mutation: createMutation({
+        error: "Unable to remove this activity.",
+      }),
+    });
+
+    expect(
+      container.querySelector('[role="alert"]')?.textContent,
+    ).toContain("Unable to remove this activity.");
+  });
+
+  it("preserves the activity until refreshed content confirms removal", async () => {
+    const mutation = createMutation();
+
+    await renderRemoval({ mutation });
+    await clickRemoval();
+
+    expect(
+      removalButton("Morning walk"),
+    ).toBeDefined();
+
+    await renderRemoval({
+      mutation,
+      template: createEditableTemplate({
+        version: 4,
+        activities: [
+          createActivity({
+            id: "activity-b",
+            title: "Evening reading",
+            sortOrder: 0,
+          }),
+        ],
+      }),
+    });
+
+    expect(
+      removalButton("Morning walk"),
+    ).toBeUndefined();
+
+    expect(
+      removalButton("Evening reading"),
+    ).toBeDefined();
+  });
+
 });

@@ -26,6 +26,7 @@ import SharedScheduleProgressEditor from "./SharedScheduleProgressEditor";
 import SharedScheduleTimingEditor from "./SharedScheduleTimingEditor";
 import SharedScheduleTemplateEditor from "./SharedScheduleTemplateEditor";
 import SharedScheduleTemplateActivityEditor from "./SharedScheduleTemplateActivityEditor";
+import SharedScheduleTemplateActivityRemoveButton from "./SharedScheduleTemplateActivityRemoveButton";
 
 type DailyScheduleEditorSelection = {
   occurrenceId: string;
@@ -296,6 +297,15 @@ function TemplateWorkspace({
       </SharedSection>
 
       <SharedSection title="Activities">
+        {activeEditor === null && mutation.error && (
+          <p
+            role="alert"
+            className="rounded-xl border border-red-500/25 bg-red-500/10 p-3 text-sm text-foreground"
+          >
+            {mutation.error}
+          </p>
+        )}
+
         {activeEditor?.kind === "add" ? (
           <SharedScheduleTemplateActivityEditor
             template={template}
@@ -385,24 +395,42 @@ function TemplateWorkspace({
                     onClose={closeEditor}
                   />
                 ) : (
-                  activityEligibility.canEdit && (
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      aria-label={`Edit activity: ${activity.title}`}
-                      disabled={
-                        blocked || activeEditor !== null
-                      }
-                      onClick={() =>
-                        openEditor({
-                          kind: "edit",
-                          activityId: activity.id,
-                        })
-                      }
-                    >
-                      <Pencil size={16} aria-hidden="true" />
-                      Edit activity
-                    </button>
+                  (activityEligibility.canEdit ||
+                    activityEligibility.canRemove) && (
+                    <div className="flex flex-wrap gap-2">
+                      {activityEligibility.canEdit && (
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          aria-label={`Edit activity: ${activity.title}`}
+                          disabled={
+                            blocked || activeEditor !== null
+                          }
+                          onClick={() =>
+                            openEditor({
+                              kind: "edit",
+                              activityId: activity.id,
+                            })
+                          }
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                          Edit activity
+                        </button>
+                      )}
+
+                      {activityEligibility.canRemove && (
+                        <SharedScheduleTemplateActivityRemoveButton
+                          template={template}
+                          activityId={activity.id}
+                          permissions={permissions}
+                          target={target}
+                          mutation={mutation}
+                          editingDisabled={editingDisabled}
+                          resourceUnavailable={resourceUnavailable}
+                          editorOpen={activeEditor !== null}
+                        />
+                      )}
+                    </div>
                   )
                 )}
               </ActivityCard>
