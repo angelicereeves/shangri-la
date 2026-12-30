@@ -96,6 +96,27 @@ vi.mock("./SharedScheduleTemplateActivityEditor", () => ({
   ),
 }));
 
+vi.mock("./SharedScheduleTemplateReorderEditor", () => ({
+  default: ({
+    disabled,
+    onClose,
+  }: {
+    disabled: boolean;
+    onClose: () => void;
+  }) => (
+    <div data-testid="reorder-editor">
+      <input
+        aria-label="Mock activity order"
+        disabled={disabled}
+      />
+
+      <button type="button" onClick={onClose}>
+        Close reorder editor
+      </button>
+    </div>
+  ),
+}));
+
 const target: CollaborativeMutationTarget = {
   grantId: "grant-a",
   expectedGrantRevision: 1,
@@ -1869,6 +1890,552 @@ describe("Shared Schedule template workspace", () => {
     expect(
       removalButton("Evening reading"),
     ).toBeDefined();
+  });
+
+
+  const reorderCapabilities = [
+    ...removalCapabilities,
+    "activities.reorder",
+  ];
+
+  function reorderEditor() {
+    return container.querySelector<HTMLElement>(
+      '[data-testid="reorder-editor"]',
+    );
+  }
+
+  function reorderInput() {
+    return container.querySelector<HTMLInputElement>(
+      'input[aria-label="Mock activity order"]',
+    );
+  }
+
+  async function renderReorder(
+    overrides: Parameters<typeof render>[0] = {},
+  ) {
+    await renderEditable({
+      capabilities: reorderCapabilities,
+      ...overrides,
+    });
+  }
+
+  it("allows reordering independently of other capabilities", async () => {
+    await renderReorder({
+      capabilities: ["activities.reorder"],
+    });
+
+    expect(buttons("Reorder activities")).toHaveLength(1);
+    expect(buttons("Reorder activities")[0].disabled).toBe(false);
+
+    expect(buttons("Add activity")).toHaveLength(0);
+    expect(buttons("Edit activity")).toHaveLength(0);
+    expect(buttons("Remove activity")).toHaveLength(0);
+    expect(buttons("Edit template details")).toHaveLength(0);
+
+    await click("Reorder activities");
+
+    expect(reorderEditor()).not.toBeNull();
+  });
+
+  it.each([
+    "template.edit",
+    "activities.add",
+    "activities.edit",
+    "activities.remove",
+    "assignment.edit",
+    "recurrence.edit",
+    "progress.edit",
+    "timing.edit",
+  ])(
+    "does not authorize reordering through %s",
+    async (capability) => {
+      await renderReorder({
+        capabilities: [capability],
+      });
+
+      expect(buttons("Reorder activities")).toHaveLength(0);
+    },
+  );
+
+  it("hides reordering from view-only collaborators", async () => {
+    await renderReorder({
+      canCollaborate: false,
+    });
+
+    expect(buttons("Reorder activities")).toHaveLength(0);
+  });
+
+  it.each([0, 1])(
+    "hides reordering for a template with %i activities",
+    async (count) => {
+      await renderReorder({
+        template: createEditableTemplate({
+          activities: createEditableTemplate().activities.slice(0, count),
+        }),
+      });
+
+      expect(buttons("Reorder activities")).toHaveLength(0);
+    },
+  );
+
+  it("hides reordering for structurally protected templates", async () => {
+    await renderReorder({
+      template: createEditableTemplate({
+        collaboration: {
+          structuralEditable: false,
+        },
+        activities: createEditableTemplate().activities.map(
+          (activity) => ({
+            ...activity,
+            collaboration: {
+              editable: false,
+              removable: false,
+            },
+          }),
+        ),
+      }),
+    });
+
+    expect(buttons("Reorder activities")).toHaveLength(0);
+  });
+
+  it("allows reordering independently of individual activity protection", async () => {
+    await renderReorder({
+      template: createEditableTemplate({
+        activities: createEditableTemplate().activities.map(
+          (activity) => ({
+            ...activity,
+            collaboration: {
+              editable: false,
+              removable: false,
+            },
+          }),
+        ),
+      }),
+    });
+
+    expect(buttons("Reorder activities")[0].disabled).toBe(false);
+    expect(buttons("Edit activity")).toHaveLength(0);
+    expect(buttons("Remove activity")).toHaveLength(0);
+  });
+
+  it("allows reordering at the activity capacity limit", async () => {
+    await renderReorder({
+      template: createEditableTemplate({
+        activities: Array.from(
+          { length: SCHEDULE_LIMITS.activitiesPerTemplate },
+          (_, index) => createActivity({
+            id: `activity-${index}`,
+            sortOrder: index,
+          }),
+        ),
+      }),
+    });
+
+    expect(buttons("Add activity")).toHaveLength(0);
+    expect(buttons("Reorder activities")[0].disabled).toBe(false);
+  });
+
+  it("opens one reorder editor and clears previous mutation errors", async () => {
+    const mutation = createMutation();
+
+    await renderReorder({ mutation });
+    await click("Reorder activities");
+
+    expect(
+      container.querySelectorAll('[data-testid="reorder-editor"]'),
+    ).toHaveLength(1);
+
+    expect(buttons("Reorder activities")).toHaveLength(0);
+    expect(mutation.clearError).toHaveBeenCalledTimes(1);
+    expect(mutation.execute).not.toHaveBeenCalled();
+  });
+
+  it("locks all competing operations while reordering", async () => {
+    const mutation = createMutation();
+
+    await renderReorder({ mutation });
+    await click("Reorder activities");
+
+    expect(buttons("Edit template details")[0].disabled).toBe(true);
+    expect(buttons("Add activity")[0].disabled).toBe(true);
+
+    for (const title of ["Morning walk", "Evening reading"]) {
+      expect(activityEditButton(title)?.disabled).toBe(true);
+      expect(removalButton(title)?.disabled).toBe(true);
+    }
+
+    await click("Edit template details");
+    await click("Add activity");
+    await clickActivity("Morning walk");
+    await clickRemoval();
+
+    expect(editorInput()).toBeNull();
+    expect(activityEditor()).toBeNull();
+    expect(reorderEditor()).not.toBeNull();
+    expect(mutation.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Edit template details",
+    "Add activity",
+  ])(
+    "blocks reordering while %s is open",
+    async (label) => {
+      await renderReorder();
+      await click(label);
+
+      expect(buttons("Reorder activities")[0].disabled).toBe(true);
+
+      await click("Reorder activities");
+
+      expect(reorderEditor()).toBeNull();
+    },
+  );
+
+  it("blocks reordering while an activity editor is open", async () => {
+    await renderReorder();
+    await clickActivity("Morning walk");
+
+    expect(buttons("Reorder activities")[0].disabled).toBe(true);
+
+    await click("Reorder activities");
+
+    expect(reorderEditor()).toBeNull();
+    expect(activityEditor()).not.toBeNull();
+  });
+
+  it("restores eligible controls after closing the reorder editor", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+    await click("Close reorder editor");
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")[0].disabled).toBe(false);
+    expect(buttons("Add activity")[0].disabled).toBe(false);
+    expect(buttons("Edit template details")[0].disabled).toBe(false);
+
+    for (const title of ["Morning walk", "Evening reading"]) {
+      expect(activityEditButton(title)?.disabled).toBe(false);
+      expect(removalButton(title)?.disabled).toBe(false);
+    }
+  });
+
+  it.each([
+    "refresh",
+    "global",
+    "busy",
+    "uncertain",
+  ] as const)(
+    "blocks opening the reorder editor during %s",
+    async (reason) => {
+      await renderReorder({
+        editingDisabled: reason === "global",
+        resourceUnavailable: reason === "refresh",
+        mutation: createMutation({
+          busy: reason === "busy",
+          uncertain: reason === "uncertain",
+        }),
+      });
+
+      expect(buttons("Reorder activities")[0].disabled).toBe(true);
+
+      await click("Reorder activities");
+
+      expect(reorderEditor()).toBeNull();
+    },
+  );
+
+  it("honors the synchronous mutation lock when opening reordering", async () => {
+    await renderReorder({
+      mutation: createMutation({
+        isLocked: () => true,
+      }),
+    });
+
+    await click("Reorder activities");
+
+    expect(reorderEditor()).toBeNull();
+  });
+
+  it("preserves the mounted reorder editor during refresh", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    const originalEditor = reorderEditor();
+
+    await renderReorder({
+      editingDisabled: true,
+      resourceUnavailable: true,
+    });
+
+    expect(reorderEditor()).toBe(originalEditor);
+    expect(reorderInput()?.disabled).toBe(true);
+
+    await renderReorder();
+
+    expect(reorderEditor()).toBe(originalEditor);
+    expect(reorderInput()?.disabled).toBe(false);
+  });
+
+  it("does not externally disable the reorder editor during its own mutation", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    const originalEditor = reorderEditor();
+
+    await renderReorder({
+      editingDisabled: true,
+      resourceUnavailable: false,
+      mutation: createMutation({
+        busy: true,
+        isLocked: () => true,
+      }),
+    });
+
+    expect(reorderEditor()).toBe(originalEditor);
+    expect(reorderInput()?.disabled).toBe(false);
+  });
+
+  it("leaves uncertain mutation handling to the mounted reorder editor", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    const originalEditor = reorderEditor();
+
+    await renderReorder({
+      editingDisabled: true,
+      mutation: createMutation({
+        uncertain: true,
+      }),
+    });
+
+    expect(reorderEditor()).toBe(originalEditor);
+    expect(reorderInput()?.disabled).toBe(false);
+    expect(buttons("Add activity")[0].disabled).toBe(true);
+  });
+
+  it("closes reordering when its capability is revoked", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    await renderReorder({
+      capabilities: removalCapabilities,
+    });
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")).toHaveLength(0);
+
+    await renderReorder();
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")[0].disabled).toBe(false);
+  });
+
+  it("closes reordering when collaboration is revoked", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    await renderReorder({
+      canCollaborate: false,
+    });
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")).toHaveLength(0);
+  });
+
+  it("closes reordering when fewer than two activities remain", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    await renderReorder({
+      template: createEditableTemplate({
+        version: 4,
+        activities: [createActivity()],
+      }),
+    });
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")).toHaveLength(0);
+  });
+
+  it("closes reordering when structural eligibility is lost", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    await renderReorder({
+      template: createEditableTemplate({
+        collaboration: {
+          structuralEditable: false,
+        },
+        activities: createEditableTemplate().activities.map(
+          (activity) => ({
+            ...activity,
+            collaboration: {
+              editable: false,
+              removable: false,
+            },
+          }),
+        ),
+      }),
+    });
+
+    expect(reorderEditor()).toBeNull();
+    expect(buttons("Reorder activities")).toHaveLength(0);
+  });
+
+  it("preserves the reorder editor across ordinary version changes", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    const originalEditor = reorderEditor();
+
+    await renderReorder({
+      template: createEditableTemplate({
+        version: 4,
+      }),
+    });
+
+    expect(reorderEditor()).toBe(originalEditor);
+  });
+
+  it("preserves the reorder editor across grant revision changes", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+
+    const originalEditor = reorderEditor();
+
+    await renderReorder({
+      resourceTarget: {
+        ...target,
+        expectedGrantRevision: 2,
+      },
+    });
+
+    expect(reorderEditor()).toBe(originalEditor);
+  });
+
+  it.each(["resource", "grant"] as const)(
+    "resets reorder editor state when %s identity changes",
+    async (identity) => {
+      await renderReorder();
+      await click("Reorder activities");
+
+      await renderReorder({
+        resourceTarget: identity === "grant"
+          ? {
+              ...target,
+              grantId: "grant-b",
+            }
+          : {
+              ...target,
+              resource: {
+                ...target.resource,
+                resourceId: "template-b",
+              },
+            },
+      });
+
+      expect(reorderEditor()).toBeNull();
+      expect(buttons("Reorder activities")[0].disabled).toBe(false);
+    },
+  );
+
+  it("blocks reordering at the maximum template version", async () => {
+    await renderReorder({
+      template: createEditableTemplate({
+        version: Number.MAX_SAFE_INTEGER,
+        collaboration: {
+          structuralEditable: false,
+        },
+        activities: createEditableTemplate().activities.map(
+          (activity) => ({
+            ...activity,
+            collaboration: {
+              editable: false,
+              removable: false,
+            },
+          }),
+        ),
+      }),
+    });
+
+    expect(buttons("Reorder activities")).toHaveLength(0);
+    expect(container.textContent).toContain("version limit");
+  });
+
+  it("does not expose reordering for invalid template content", async () => {
+    await renderReorder({
+      template: createEditableTemplate({
+        version: 0,
+      }),
+    });
+
+    expect(buttons("Reorder activities")).toHaveLength(0);
+    expect(container.textContent).toContain(
+      "Schedule content unavailable.",
+    );
+  });
+
+  it("displays mutation errors after the reorder editor closes", async () => {
+    await renderReorder();
+    await click("Reorder activities");
+    await click("Close reorder editor");
+
+    await renderReorder({
+      mutation: createMutation({
+        error: "Unable to save activity order.",
+      }),
+    });
+
+    expect(
+      container.querySelector('[role="alert"]')?.textContent,
+    ).toContain("Unable to save activity order.");
+  });
+
+  it("renders the authoritative activity order after refresh", async () => {
+    await renderReorder();
+
+    function displayedTitles() {
+      return Array.from(
+        container.querySelectorAll("article h4"),
+      ).map((heading) => heading.textContent?.trim());
+    }
+
+    expect(displayedTitles()).toEqual([
+      "Morning walk",
+      "Evening reading",
+    ]);
+
+    await click("Reorder activities");
+
+    expect(displayedTitles()).toEqual([
+      "Morning walk",
+      "Evening reading",
+    ]);
+
+    await click("Close reorder editor");
+
+    await renderReorder({
+      template: createEditableTemplate({
+        version: 4,
+        activities: [
+          createActivity({
+            sortOrder: 1,
+          }),
+          createActivity({
+            id: "activity-b",
+            title: "Evening reading",
+            sortOrder: 0,
+          }),
+        ],
+      }),
+    });
+
+    expect(displayedTitles()).toEqual([
+      "Evening reading",
+      "Morning walk",
+    ]);
   });
 
 });

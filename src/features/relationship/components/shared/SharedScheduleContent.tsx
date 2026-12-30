@@ -27,6 +27,7 @@ import SharedScheduleTimingEditor from "./SharedScheduleTimingEditor";
 import SharedScheduleTemplateEditor from "./SharedScheduleTemplateEditor";
 import SharedScheduleTemplateActivityEditor from "./SharedScheduleTemplateActivityEditor";
 import SharedScheduleTemplateActivityRemoveButton from "./SharedScheduleTemplateActivityRemoveButton";
+import SharedScheduleTemplateReorderEditor from "./SharedScheduleTemplateReorderEditor";
 
 type DailyScheduleEditorSelection = {
   occurrenceId: string;
@@ -38,6 +39,7 @@ import {
   Clock,
   Pencil,
   Plus,
+  ArrowUpDown,
 } from "lucide-react";
 
 import {
@@ -138,6 +140,7 @@ function ActivityCard({
 type TemplateEditorSelection =
   | { kind: "metadata" }
   | { kind: "add" }
+  | { kind: "reorder" }
   | { kind: "edit"; activityId: string };
 
 function TemplateWorkspace({
@@ -177,11 +180,13 @@ function TemplateWorkspace({
         ? canEditTemplate
         : editorSelection.kind === "add"
           ? eligibility.canAddActivity
-          : getScheduleTemplateActivityEligibility(
-              permissions,
-              template,
-              editorSelection.activityId,
-            ).canEdit;
+          : editorSelection.kind === "reorder"
+            ? eligibility.canReorderActivities
+            : getScheduleTemplateActivityEligibility(
+                permissions,
+                template,
+                editorSelection.activityId,
+              ).canEdit;
 
   const activeEditor =
     selectionEligible ? editorSelection : null;
@@ -213,11 +218,13 @@ function TemplateWorkspace({
         ? canEditTemplate
         : selection.kind === "add"
           ? eligibility.canAddActivity
-          : getScheduleTemplateActivityEligibility(
-              permissions,
-              template,
-              selection.activityId,
-            ).canEdit;
+          : selection.kind === "reorder"
+            ? eligibility.canReorderActivities
+            : getScheduleTemplateActivityEligibility(
+                permissions,
+                template,
+                selection.activityId,
+              ).canEdit;
 
     if (!allowed) return;
 
@@ -328,6 +335,31 @@ function TemplateWorkspace({
             >
               <Plus size={16} aria-hidden="true" />
               Add activity
+            </button>
+          )
+        )}
+
+        {activeEditor?.kind === "reorder" ? (
+          <SharedScheduleTemplateReorderEditor
+            template={template}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            disabled={resourceUnavailable}
+            onClose={closeEditor}
+          />
+        ) : (
+          eligibility.canReorderActivities && (
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={blocked || activeEditor !== null}
+              onClick={() =>
+                openEditor({ kind: "reorder" })
+              }
+            >
+              <ArrowUpDown size={16} aria-hidden="true" />
+              Reorder activities
             </button>
           )
         )}
