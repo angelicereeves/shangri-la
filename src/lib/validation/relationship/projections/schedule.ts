@@ -138,6 +138,32 @@ export const sharedScheduleActivitySchema = z
    Shared schedule template
 ========================================================= */
 
+export const sharedScheduleTemplateCollaborationSchema = z
+  .object({
+    structuralEditable: z.boolean(),
+  })
+  .strict();
+
+export const sharedScheduleTemplateActivityCollaborationSchema = z
+  .object({
+    editable: z.boolean(),
+    removable: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (eligibility) =>
+      !eligibility.removable || eligibility.editable,
+    "Removal eligibility requires editing eligibility.",
+  );
+
+export const sharedScheduleTemplateActivitySchema =
+  sharedScheduleActivitySchema
+    .extend({
+      collaboration:
+        sharedScheduleTemplateActivityCollaborationSchema,
+    })
+    .strict();
+
 export const sharedScheduleTemplateContentSchema = z
   .object({
     name: projectionTrimmedStringSchema(
@@ -159,8 +185,11 @@ export const sharedScheduleTemplateContentSchema = z
 
     archived: z.literal(false),
 
+    collaboration:
+      sharedScheduleTemplateCollaborationSchema,
+
     activities: z
-      .array(sharedScheduleActivitySchema)
+      .array(sharedScheduleTemplateActivitySchema)
       .max(SCHEDULE_LIMITS.activitiesPerTemplate)
       .refine(
         (activities) =>
@@ -171,7 +200,36 @@ export const sharedScheduleTemplateContentSchema = z
         "Activity identifiers must be unique.",
       ),
   })
-  .strict();
+  .strict()
+  .superRefine((template, context) => {
+    if (
+      template.version >= Number.MAX_SAFE_INTEGER &&
+      template.collaboration.structuralEditable
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["collaboration", "structuralEditable"],
+        message:
+          "Templates at the version limit cannot be structurally edited.",
+      });
+    }
+
+    if (!template.collaboration.structuralEditable) {
+      template.activities.forEach((activity, index) => {
+        if (
+          activity.collaboration.editable ||
+          activity.collaboration.removable
+        ) {
+          context.addIssue({
+            code: "custom",
+            path: ["activities", index, "collaboration"],
+            message:
+              "Activity eligibility requires template structural eligibility.",
+          });
+        }
+      });
+    }
+  });
 
 /* =========================================================
    Inferred shared content types
@@ -183,6 +241,18 @@ export type SharedScheduleTiming = z.infer<
 
 export type SharedScheduleActivity = z.infer<
   typeof sharedScheduleActivitySchema
+>;
+
+export type SharedScheduleTemplateCollaboration = z.infer<
+  typeof sharedScheduleTemplateCollaborationSchema
+>;
+
+export type SharedScheduleTemplateActivityCollaboration = z.infer<
+  typeof sharedScheduleTemplateActivityCollaborationSchema
+>;
+
+export type SharedScheduleTemplateActivity = z.infer<
+  typeof sharedScheduleTemplateActivitySchema
 >;
 
 export type SharedScheduleTemplateContent = z.infer<

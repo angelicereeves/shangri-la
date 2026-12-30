@@ -81,6 +81,9 @@ function createTemplate(): SharedScheduleTemplateContent {
     icon: "calendar",
     version: 7,
     archived: false,
+    collaboration: {
+      structuralEditable: false,
+    },
     activities: [],
   };
 }

@@ -71,7 +71,18 @@ export function createScheduleTemplateFixture():
     icon: "calendar",
     version: 1,
     archived: false,
-    activities: [scheduleActivity()],
+    collaboration: {
+      structuralEditable: true,
+    },
+    activities: [
+      {
+        ...scheduleActivity(),
+        collaboration: {
+          editable: true,
+          removable: true,
+        },
+      },
+    ],
   };
 }
 

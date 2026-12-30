@@ -2,6 +2,7 @@ import "server-only";
 
 import type {
   DocumentSnapshot,
+  Transaction,
 } from "firebase-admin/firestore";
 
 import { z } from "zod";
@@ -61,6 +62,10 @@ import {
 } from "./adapterUtilities";
 
 import {
+  readTemplateDependencies,
+} from "../../collaboration/schedule/scheduleDependencies";
+
+import {
   projectScheduleTemplate,
   projectScheduleAssignment,
   projectDailyScheduleRecord,
@@ -93,7 +98,10 @@ interface ScheduleAdapterConfiguration<
 
   project: (
     resource: T,
-  ) => Record<string, SharedResourceValue>;
+    transaction: Transaction,
+  ) =>
+    | Record<string, SharedResourceValue>
+    | Promise<Record<string, SharedResourceValue>>;
 }
 
 function createScheduleAdapter<
@@ -279,7 +287,10 @@ function createScheduleAdapter<
       return {
         summary,
         content: validateSharedResourceContent(
-          configuration.project(resource),
+          await configuration.project(
+            resource,
+            transaction,
+          ),
         ),
       };
     },
@@ -306,7 +317,25 @@ export const scheduleTemplateAdapter =
     archived: (template) =>
       template.archived,
 
-    project: projectScheduleTemplate,
+    async project(template, transaction) {
+      if (
+        template.archived ||
+        template.version >= Number.MAX_SAFE_INTEGER
+      ) {
+        return projectScheduleTemplate(template, false);
+      }
+
+      const dependencies = await readTemplateDependencies(
+        transaction,
+        template.userId,
+        template.id,
+      );
+
+      return projectScheduleTemplate(
+        template,
+        !dependencies.hasDependencies,
+      );
+    },
   });
 
 export const scheduleAssignmentAdapter =

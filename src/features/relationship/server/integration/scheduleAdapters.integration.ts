@@ -14,10 +14,16 @@ import { COLLECTIONS } from "@/config/database";
 import { getFirebaseAdminFirestore } from "@/lib/firebase/admin";
 
 import {
+  createTestScheduleActivity,
   createTestScheduleTemplate,
   createTestScheduleAssignment,
+  createTestScheduleOverride,
   createTestDailyScheduleRecord,
 } from "@/features/schedule/testing/fixtures";
+
+import {
+  sharedScheduleTemplateContentSchema,
+} from "@/lib/validation/relationship/projections/schedule";
 
 import {
   scheduleTemplateAdapter,
@@ -478,5 +484,376 @@ describe("production Schedule resource adapters", () => {
           .toEqual([]);
       }
     }
+  });
+});
+
+
+describe("Schedule template dependency eligibility", () => {
+  async function createEligibilityFixture() {
+    const userId = ownerId();
+
+    const template = createTestScheduleTemplate({
+      id: "template-a",
+      userId,
+      activities: [
+        createTestScheduleActivity({
+          id: "activity-a",
+        }),
+      ],
+    });
+
+    const templateDocument = collection(
+      userId,
+      COLLECTIONS.SCHEDULE_TEMPLATES,
+    ).doc(template.id);
+
+    await templateDocument.set(template);
+
+    const assignment = createTestScheduleAssignment({
+      id: "private-assignment-a",
+      userId,
+      templateId: template.id,
+    });
+
+    const assignmentDocument = collection(
+      userId,
+      COLLECTIONS.SCHEDULE_ASSIGNMENTS,
+    ).doc(assignment.id);
+
+    const override = createTestScheduleOverride({
+      userId,
+      mode: "replace-template",
+      replacementTemplateId: template.id,
+      activityOverrides: [],
+      addedActivities: [],
+    });
+
+    const overrideDocument = collection(
+      userId,
+      COLLECTIONS.SCHEDULE_OVERRIDES,
+    ).doc(override.id);
+
+    async function read() {
+      const result =
+        await getFirebaseAdminFirestore()
+          .runTransaction((transaction) =>
+            scheduleTemplateAdapter.readSharedContent(
+              transaction,
+              reference(
+                scheduleTemplateAdapter,
+                userId,
+                template.id,
+              ),
+            ),
+          );
+
+      expect(result).not.toBeNull();
+
+      return sharedScheduleTemplateContentSchema.parse(
+        result?.content,
+      );
+    }
+
+    async function expectEligibility(
+      structuralEditable: boolean,
+    ) {
+      const content = await read();
+
+      expect(content.collaboration).toEqual({
+        structuralEditable,
+      });
+
+      expect(content.activities[0].collaboration).toEqual({
+        editable: structuralEditable,
+        removable: structuralEditable,
+      });
+
+      expect(content.version).toBe(template.version);
+
+      return content;
+    }
+
+    return {
+      userId,
+      template,
+      templateDocument,
+      assignment,
+      assignmentDocument,
+      override,
+      overrideDocument,
+      read,
+      expectEligibility,
+    };
+  }
+
+  it("allows structural editing without dependencies", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("updates eligibility throughout the assignment lifecycle", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.expectEligibility(true);
+
+    await fixture.assignmentDocument.set(
+      fixture.assignment,
+    );
+
+    await fixture.expectEligibility(false);
+
+    await fixture.assignmentDocument.update({
+      enabled: false,
+    });
+
+    await fixture.expectEligibility(true);
+
+    await fixture.assignmentDocument.update({
+      enabled: true,
+    });
+
+    await fixture.expectEligibility(false);
+
+    await fixture.assignmentDocument.delete();
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("updates eligibility throughout the override lifecycle", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.expectEligibility(true);
+
+    await fixture.overrideDocument.set(
+      fixture.override,
+    );
+
+    await fixture.expectEligibility(false);
+
+    await fixture.overrideDocument.delete();
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("remains blocked until every active dependency is removed", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.assignmentDocument.set(
+      fixture.assignment,
+    );
+
+    await fixture.overrideDocument.set(
+      fixture.override,
+    );
+
+    await fixture.expectEligibility(false);
+
+    await fixture.assignmentDocument.delete();
+
+    await fixture.expectEligibility(false);
+
+    await fixture.overrideDocument.delete();
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("ignores assignments referencing unrelated templates", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.assignmentDocument.set({
+      ...fixture.assignment,
+      templateId: "unrelated-template",
+    });
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("ignores replacement overrides referencing unrelated templates", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.overrideDocument.set({
+      ...fixture.override,
+      replacementTemplateId: "unrelated-template",
+    });
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("ignores ordinary modify overrides", async () => {
+    const fixture = await createEligibilityFixture();
+
+    const override = createTestScheduleOverride({
+      userId: fixture.userId,
+      mode: "modify",
+    });
+
+    await fixture.overrideDocument.set(override);
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("isolates dependencies belonging to other owners", async () => {
+    const fixture = await createEligibilityFixture();
+
+    const otherOwner = ownerId();
+
+    await collection(
+      otherOwner,
+      COLLECTIONS.SCHEDULE_ASSIGNMENTS,
+    ).doc(fixture.assignment.id).set({
+      ...fixture.assignment,
+      userId: otherOwner,
+    });
+
+    await collection(
+      otherOwner,
+      COLLECTIONS.SCHEDULE_OVERRIDES,
+    ).doc(fixture.override.id).set({
+      ...fixture.override,
+      userId: otherOwner,
+    });
+
+    await fixture.expectEligibility(true);
+  });
+
+  it("rejects corrupted assignment dependency ownership", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.assignmentDocument.set({
+      ...fixture.assignment,
+      userId: ownerId(),
+    });
+
+    await expect(fixture.read()).rejects.toMatchObject({
+      code: "INTEGRITY_ERROR",
+    });
+  });
+
+  it("rejects corrupted override dependency ownership", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.overrideDocument.set({
+      ...fixture.override,
+      userId: ownerId(),
+    });
+
+    await expect(fixture.read()).rejects.toMatchObject({
+      code: "INTEGRITY_ERROR",
+    });
+  });
+
+  it("rejects malformed matching assignment dependencies", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.assignmentDocument.set({
+      id: fixture.assignment.id,
+      userId: fixture.userId,
+      templateId: fixture.template.id,
+      createdAt: fixture.template.createdAt,
+      updatedAt: fixture.template.updatedAt,
+    });
+
+    await expect(fixture.read()).rejects.toMatchObject({
+      code: "INTEGRITY_ERROR",
+    });
+  });
+
+  it("rejects malformed matching override dependencies", async () => {
+    const fixture = await createEligibilityFixture();
+
+    await fixture.overrideDocument.set({
+      id: fixture.override.id,
+      userId: fixture.userId,
+      replacementTemplateId: fixture.template.id,
+      createdAt: fixture.template.createdAt,
+      updatedAt: fixture.template.updatedAt,
+    });
+
+    await expect(fixture.read()).rejects.toMatchObject({
+      code: "INTEGRITY_ERROR",
+    });
+  });
+
+  it("does not disclose dependency identifiers or private activity contents", async () => {
+    const fixture = await createEligibilityFixture();
+
+    const activity = createTestScheduleActivity({
+      id: "activity-a",
+      notes: "private-template-notes",
+      link: {
+        feature: "habits",
+        entityType: "habit",
+        entityId: "private-linked-habit",
+        autoComplete: true,
+      },
+      reminder: {
+        enabled: true,
+        minutesBefore: 15,
+      },
+    });
+
+    await fixture.templateDocument.update({
+      activities: [activity],
+    });
+
+    await fixture.assignmentDocument.set(
+      fixture.assignment,
+    );
+
+    await fixture.overrideDocument.set(
+      fixture.override,
+    );
+
+    const content =
+      await fixture.expectEligibility(false);
+
+    const serialized = JSON.stringify(content);
+
+    for (const protectedValue of [
+      fixture.assignment.id,
+      fixture.override.id,
+      "private-template-notes",
+      "private-linked-habit",
+      '"notes":',
+      '"link":',
+      '"reminder":',
+      '"assignmentIds":',
+      '"overrideIds":',
+      '"dependencyCount":',
+      '"replacementTemplateId":',
+    ]) {
+      expect(serialized).not.toContain(protectedValue);
+    }
+  });
+
+  it("preserves template metadata and version across dependency changes", async () => {
+    const fixture = await createEligibilityFixture();
+
+    const before = await fixture.read();
+
+    await fixture.assignmentDocument.set(
+      fixture.assignment,
+    );
+
+    const after = await fixture.read();
+
+    for (const field of [
+      "name",
+      "description",
+      "type",
+      "color",
+      "icon",
+      "version",
+      "archived",
+    ] as const) {
+      expect(after[field]).toEqual(before[field]);
+    }
+
+    expect(before.collaboration.structuralEditable)
+      .toBe(true);
+
+    expect(after.collaboration.structuralEditable)
+      .toBe(false);
   });
 });

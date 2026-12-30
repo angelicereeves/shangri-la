@@ -44,7 +44,13 @@ export function projectScheduleActivity(
 
 export function projectScheduleTemplate(
   template: ScheduleTemplate,
+  structuralEditable = false,
 ): Record<string, SharedResourceValue> {
+  const canEditStructure =
+    structuralEditable &&
+    !template.archived &&
+    template.version < Number.MAX_SAFE_INTEGER;
+
   return {
     name: template.name,
     description: template.description ?? null,
@@ -54,9 +60,30 @@ export function projectScheduleTemplate(
     version: template.version,
     archived: template.archived,
 
-    activities: template.activities.map(
-      projectScheduleActivity,
-    ),
+    collaboration: {
+      structuralEditable: canEditStructure,
+    },
+
+    activities: template.activities.map((activity) => {
+      const editable =
+        canEditStructure &&
+        !activity.link &&
+        !activity.reminder;
+
+      return {
+        ...(projectScheduleActivity(activity) as Record<
+          string,
+          SharedResourceValue
+        >),
+
+        collaboration: {
+          editable,
+          removable:
+            editable &&
+            !activity.notes?.trim(),
+        },
+      };
+    }),
   };
 }
 

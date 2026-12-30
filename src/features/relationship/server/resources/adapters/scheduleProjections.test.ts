@@ -18,6 +18,10 @@ import {
   projectDailyScheduleRecord,
 } from "./scheduleProjections";
 
+import {
+  sharedScheduleTemplateContentSchema,
+} from "@/lib/validation/relationship/projections/schedule";
+
 describe("Schedule shared resource projections", () => {
   it("preserves visible activity information", () => {
     const activity =
@@ -262,4 +266,402 @@ describe("Daily Schedule collaboration eligibility", () => {
       }
     },
   );
+});
+
+
+describe("Template Schedule collaboration eligibility", () => {
+  function ordinaryActivity() {
+    const activity = createTestScheduleActivity();
+
+    delete activity.link;
+    delete activity.reminder;
+    delete activity.notes;
+
+    return activity;
+  }
+
+  function ordinaryTemplate() {
+    return createTestScheduleTemplate({
+      archived: false,
+      version: 1,
+      activities: [ordinaryActivity()],
+    });
+  }
+
+  it.each([
+    ["ordinary", true, true],
+    ["linked", false, false],
+    ["reminder", false, false],
+    ["disabled-reminder", false, false],
+    ["private-notes", true, false],
+    ["empty-notes", true, true],
+    ["whitespace-notes", true, true],
+    ["linked-with-notes", false, false],
+    ["reminder-with-notes", false, false],
+  ] as const)(
+    "projects activity eligibility for %s",
+    (condition, editable, removable) => {
+      const activity = ordinaryActivity();
+
+      switch (condition) {
+        case "linked":
+        case "linked-with-notes":
+          activity.link = {
+            feature: "habits",
+            entityType: "habit",
+            entityId: "private-habit-id",
+            autoComplete: true,
+          };
+
+          if (condition === "linked-with-notes") {
+            activity.notes = "private-template-notes";
+          }
+
+          break;
+
+        case "reminder":
+        case "disabled-reminder":
+        case "reminder-with-notes":
+          activity.reminder = {
+            enabled: condition !== "disabled-reminder",
+            minutesBefore: 15,
+          };
+
+          if (condition === "reminder-with-notes") {
+            activity.notes = "private-template-notes";
+          }
+
+          break;
+
+        case "private-notes":
+          activity.notes = "private-template-notes";
+          break;
+
+        case "empty-notes":
+          activity.notes = "";
+          break;
+
+        case "whitespace-notes":
+          activity.notes = "   ";
+          break;
+      }
+
+      const template = createTestScheduleTemplate({
+        archived: false,
+        version: 1,
+        activities: [activity],
+      });
+
+      const result = projectScheduleTemplate(template, true);
+
+      expect(result).toMatchObject({
+        collaboration: {
+          structuralEditable: true,
+        },
+        activities: [
+          {
+            collaboration: {
+              editable,
+              removable,
+            },
+          },
+        ],
+      });
+
+      expect(
+        sharedScheduleTemplateContentSchema.parse(result),
+      ).toEqual(result);
+
+      const serialized = JSON.stringify(result);
+
+      for (const protectedValue of [
+        '"notes":',
+        '"link":',
+        '"reminder":',
+        '"hasPrivateNotes":',
+        '"hasReminder":',
+        '"linkedResourceId":',
+        '"dependencyCount":',
+        '"assignmentIds":',
+        '"overrideIds":',
+        "private-habit-id",
+        "private-template-notes",
+      ]) {
+        expect(serialized).not.toContain(protectedValue);
+      }
+    },
+  );
+
+  it("defaults to blocked structural eligibility", () => {
+    const result = projectScheduleTemplate(
+      ordinaryTemplate(),
+    );
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        {
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("blocks all activity operations when structure is blocked", () => {
+    const result = projectScheduleTemplate(
+      ordinaryTemplate(),
+      false,
+    );
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        {
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("blocks archived templates despite positive dependency eligibility", () => {
+    const result = projectScheduleTemplate(
+      {
+        ...ordinaryTemplate(),
+        archived: true,
+      },
+      true,
+    );
+
+    expect(result).toMatchObject({
+      archived: true,
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        {
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(result)
+        .success,
+    ).toBe(false);
+  });
+
+  it("blocks structural editing at the maximum version", () => {
+    const result = projectScheduleTemplate(
+      {
+        ...ordinaryTemplate(),
+        version: Number.MAX_SAFE_INTEGER,
+      },
+      true,
+    );
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        {
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("allows structural editing below the maximum version", () => {
+    const result = projectScheduleTemplate(
+      {
+        ...ordinaryTemplate(),
+        version: Number.MAX_SAFE_INTEGER - 1,
+      },
+      true,
+    );
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: true,
+      },
+      activities: [
+        {
+          collaboration: {
+            editable: true,
+            removable: true,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("supports empty structurally editable templates", () => {
+    const result = projectScheduleTemplate(
+      {
+        ...ordinaryTemplate(),
+        activities: [],
+      },
+      true,
+    );
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: true,
+      },
+      activities: [],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("evaluates eligibility independently for each activity", () => {
+    const ordinary = {
+      ...ordinaryActivity(),
+      id: "activity-ordinary",
+      sortOrder: 0,
+    };
+
+    const withNotes = {
+      ...ordinaryActivity(),
+      id: "activity-with-notes",
+      sortOrder: 1,
+      notes: "private-template-notes",
+    };
+
+    const withReminder = {
+      ...ordinaryActivity(),
+      id: "activity-with-reminder",
+      sortOrder: 2,
+      reminder: {
+        enabled: true,
+        minutesBefore: 15,
+      },
+    };
+
+    const template = {
+      ...ordinaryTemplate(),
+      activities: [
+        ordinary,
+        withNotes,
+        withReminder,
+      ],
+    };
+
+    const result = projectScheduleTemplate(template, true);
+
+    expect(result).toMatchObject({
+      collaboration: {
+        structuralEditable: true,
+      },
+      activities: [
+        {
+          id: ordinary.id,
+          collaboration: {
+            editable: true,
+            removable: true,
+          },
+        },
+        {
+          id: withNotes.id,
+          collaboration: {
+            editable: true,
+            removable: false,
+          },
+        },
+        {
+          id: withReminder.id,
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        },
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(result),
+    ).toEqual(result);
+  });
+
+  it("does not mutate the original template or private fields", () => {
+    const template = ordinaryTemplate();
+
+    template.activities[0].notes =
+      "private-template-notes";
+
+    template.activities[0].reminder = {
+      enabled: true,
+      minutesBefore: 15,
+    };
+
+    const original = structuredClone(template);
+
+    projectScheduleTemplate(template, true);
+    projectScheduleTemplate(template, false);
+
+    expect(template).toEqual(original);
+  });
+
+  it("does not add template eligibility to ordinary activity projections", () => {
+    expect(
+      projectScheduleActivity(ordinaryActivity()),
+    ).not.toHaveProperty("collaboration");
+  });
+
+  it("does not add template eligibility to daily activity presentation", () => {
+    const record = createTestDailyScheduleRecord();
+
+    const result = projectDailyScheduleRecord(record);
+
+    expect(result).toMatchObject({
+      activities: [
+        {
+          collaboration: {
+            progressEditable: expect.any(Boolean),
+            timingEditable: expect.any(Boolean),
+          },
+        },
+      ],
+    });
+
+    expect(result).not.toHaveProperty("collaboration");
+
+    expect(result).not.toHaveProperty(
+      "activities.0.activity.collaboration",
+    );
+  });
 });

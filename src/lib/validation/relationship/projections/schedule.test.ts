@@ -43,6 +43,19 @@ function activity(
   };
 }
 
+function templateActivity(
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    ...activity(),
+    collaboration: {
+      editable: true,
+      removable: true,
+    },
+    ...overrides,
+  };
+}
+
 function template(
   overrides: Record<string, unknown> = {},
 ) {
@@ -54,7 +67,10 @@ function template(
     icon: "calendar",
     version: 1,
     archived: false,
-    activities: [activity()],
+    collaboration: {
+      structuralEditable: true,
+    },
+    activities: [templateActivity()],
     ...overrides,
   };
 }
@@ -292,6 +308,246 @@ describe("sharedScheduleActivitySchema", () => {
    Template validation
 ========================================================= */
 
+describe("Template collaboration eligibility", () => {
+  it.each([
+    { editable: true, removable: true },
+    { editable: true, removable: false },
+    { editable: false, removable: false },
+  ])("accepts valid activity eligibility %#", (collaboration) => {
+    const value = template({
+      activities: [
+        templateActivity({ collaboration }),
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(value),
+    ).toEqual(value);
+  });
+
+  it("accepts a structurally blocked template", () => {
+    const value = template({
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        templateActivity({
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        }),
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(value),
+    ).toEqual(value);
+  });
+
+  it("accepts a blocked template at the version limit", () => {
+    const value = template({
+      version: Number.MAX_SAFE_INTEGER,
+      collaboration: {
+        structuralEditable: false,
+      },
+      activities: [
+        templateActivity({
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        }),
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(value),
+    ).toEqual(value);
+  });
+
+  it("rejects removal eligibility without editing eligibility", () => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({
+          activities: [
+            templateActivity({
+              collaboration: {
+                editable: false,
+                removable: true,
+              },
+            }),
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    { editable: true, removable: true },
+    { editable: true, removable: false },
+    { editable: false, removable: true },
+  ])("rejects activity eligibility on a blocked template %#", (collaboration) => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({
+          collaboration: {
+            structuralEditable: false,
+          },
+          activities: [
+            templateActivity({ collaboration }),
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("rejects structural eligibility at the version limit", () => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({
+          version: Number.MAX_SAFE_INTEGER,
+          activities: [],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    null,
+    {},
+    true,
+    [],
+    { structuralEditable: "true" },
+    { structuralEditable: 1 },
+    { structuralEditable: null },
+    {
+      structuralEditable: true,
+      dependencyCount: 2,
+    },
+    {
+      structuralEditable: false,
+      assignmentIds: ["private-assignment"],
+    },
+    {
+      structuralEditable: false,
+      overrideIds: ["private-override"],
+    },
+  ])("rejects malformed template eligibility %#", (collaboration) => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({ collaboration }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    null,
+    {},
+    true,
+    [],
+    { editable: true },
+    { removable: false },
+    { editable: "true", removable: false },
+    { editable: true, removable: "false" },
+    { editable: 1, removable: false },
+    { editable: true, removable: null },
+    {
+      editable: true,
+      removable: false,
+      hasPrivateNotes: true,
+    },
+    {
+      editable: false,
+      removable: false,
+      hasReminder: true,
+    },
+    {
+      editable: false,
+      removable: false,
+      linkedResourceId: "private-resource",
+    },
+    {
+      editable: false,
+      removable: false,
+      reason: "private information",
+    },
+  ])("rejects malformed activity eligibility %#", (collaboration) => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({
+          activities: [
+            templateActivity({ collaboration }),
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("requires eligibility on every template activity", () => {
+    expect(
+      sharedScheduleTemplateContentSchema.safeParse(
+        template({
+          activities: [
+            templateActivity({ id: "activity-a" }),
+            activity({ id: "activity-b" }),
+          ],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("validates eligibility independently for each activity", () => {
+    const value = template({
+      activities: [
+        templateActivity({
+          id: "activity-a",
+          collaboration: {
+            editable: true,
+            removable: true,
+          },
+        }),
+        templateActivity({
+          id: "activity-b",
+          collaboration: {
+            editable: true,
+            removable: false,
+          },
+        }),
+        templateActivity({
+          id: "activity-c",
+          collaboration: {
+            editable: false,
+            removable: false,
+          },
+        }),
+      ],
+    });
+
+    expect(
+      sharedScheduleTemplateContentSchema.parse(value),
+    ).toEqual(value);
+  });
+
+  it("does not accept template eligibility on ordinary activity projections", () => {
+    expect(
+      sharedScheduleActivitySchema.safeParse(
+        templateActivity(),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("preserves ordinary activity projections without template eligibility", () => {
+    const value = activity();
+
+    expect(
+      sharedScheduleActivitySchema.parse(value),
+    ).toEqual(value);
+  });
+});
+
 describe("sharedScheduleTemplateContentSchema", () => {
   it("preserves valid template content", () => {
     const value = template();
@@ -315,7 +571,7 @@ describe("sharedScheduleTemplateContentSchema", () => {
         length: SCHEDULE_LIMITS.activitiesPerTemplate,
       },
       (_, index) =>
-        activity({
+        templateActivity({
           id: `activity-${index}`,
         }),
     );
@@ -334,7 +590,7 @@ describe("sharedScheduleTemplateContentSchema", () => {
           SCHEDULE_LIMITS.activitiesPerTemplate + 1,
       },
       (_, index) =>
-        activity({
+        templateActivity({
           id: `activity-${index}`,
         }),
     );
@@ -351,8 +607,8 @@ describe("sharedScheduleTemplateContentSchema", () => {
       sharedScheduleTemplateContentSchema.safeParse(
         template({
           activities: [
-            activity(),
-            activity(),
+            templateActivity(),
+            templateActivity(),
           ],
         }),
       ).success,
@@ -362,8 +618,8 @@ describe("sharedScheduleTemplateContentSchema", () => {
   it("does not require unique sort order values", () => {
     const value = template({
       activities: [
-        activity({ id: "activity-a" }),
-        activity({ id: "activity-b" }),
+        templateActivity({ id: "activity-a" }),
+        templateActivity({ id: "activity-b" }),
       ],
     });
 
@@ -375,11 +631,11 @@ describe("sharedScheduleTemplateContentSchema", () => {
   it("preserves the original activity order", () => {
     const value = template({
       activities: [
-        activity({
+        templateActivity({
           id: "activity-b",
           sortOrder: 2,
         }),
-        activity({
+        templateActivity({
           id: "activity-a",
           sortOrder: 1,
         }),
@@ -420,12 +676,12 @@ describe("sharedScheduleTemplateContentSchema", () => {
     { activities: undefined },
     {
       activities: [
-        activity({ notes: "private" }),
+        templateActivity({ notes: "private" }),
       ],
     },
     {
       activities: [
-        activity({
+        templateActivity({
           timing: timing({
             notes: "private",
           }),
