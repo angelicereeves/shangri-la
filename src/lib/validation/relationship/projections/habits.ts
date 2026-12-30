@@ -201,6 +201,8 @@ export const sharedHabitCurrentDaySchema = z
     expectedRecord:
       sharedHabitRecordConcurrencySchema.nullable(),
 
+    effectiveTracking: sharedHabitTrackingSchema.nullable().optional(),
+
     recordEditable: z.boolean(),
   })
   .strict()
@@ -693,6 +695,8 @@ export const sharedHabitHistoryRecordSchema = z
 
     expectedRecord:
       sharedHabitRecordConcurrencySchema,
+
+    effectiveTracking: sharedHabitTrackingSchema.nullable().optional(),
 
     recordEditable: z.boolean(),
   })

@@ -269,7 +269,19 @@ export default function SharedResourceDetail({
           resourceUnavailable={resourceUnavailable}
         />
       ) : resource.resource.module === "habits" ? (
-        <SharedHabitContent content={content} />
+        <SharedHabitContent
+          content={content}
+          permissions={permissions}
+          target={{
+            grantId: resource.grantId,
+            expectedGrantRevision: resource.grantRevision,
+            resource: resource.resource,
+          }}
+          mutation={mutation}
+          editingDisabled={
+            editingDisabled || resourceUnavailable
+          }
+        />
       ) : resource.resource.module === "goals" ? (
         <SharedGoalContent content={content} />
       ) : resource.resource.module === "growth" ? (

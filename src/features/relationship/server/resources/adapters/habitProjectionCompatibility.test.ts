@@ -513,6 +513,9 @@ describe("Habit tracking and recurrence compatibility", () => {
         expect(content.habit.tracking)
           .toEqual(tracking);
 
+        expect(content.currentDay.effectiveTracking)
+          .toEqual(tracking);
+
         expect(content.habit.recurrence)
           .toEqual(recurrence);
 
@@ -572,6 +575,9 @@ describe("Habit tracking and recurrence compatibility", () => {
 
         expect(content.recentHistory)
           .toHaveLength(1);
+
+        expect(content.recentHistory[0]?.effectiveTracking)
+          .toEqual(tracking);
       });
 
       it("accepts values satisfying the tracking target", () => {

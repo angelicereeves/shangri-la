@@ -33,6 +33,7 @@ describe("Habit shared projection", () => {
     expect(projection.recentHistory).toEqual([
       {
         dateKey: "2026-12-04",
+        effectiveTracking: { type: "boolean" },
         value: 1,
         expectedRecord: {
           version: expect.any(Number),
@@ -133,6 +134,7 @@ describe("Habit projection concurrency hardening", () => {
     expect(projection.recentHistory).toEqual([
       {
         dateKey: record.dateKey,
+        effectiveTracking: { type: "boolean" },
         value: record.value,
         expectedRecord: {
           version: record.version,

@@ -94,6 +94,9 @@ export function projectHabitSharedContent(
       value: daily.value,
       target: daily.target,
       progressPercentage: daily.progressPercentage,
+      effectiveTracking: currentRevision
+        ? currentRevision.tracking as unknown as SharedResourceValue
+        : null,
       expectedRecord: currentRecord
         ? projectRecordConcurrency(currentRecord)
         : null,
@@ -136,6 +139,10 @@ export function projectHabitSharedContent(
       .map((record) => ({
         dateKey: record.dateKey,
         value: record.value,
+        effectiveTracking: (
+          getHabitRevisionForDate(revisions, record.dateKey)?.tracking
+          ?? null
+        ) as unknown as SharedResourceValue,
         expectedRecord: projectRecordConcurrency(record),
         recordEditable:
           habit.status !== "archived" &&

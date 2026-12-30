@@ -895,6 +895,7 @@ describe("historical Habit projection integrity", () => {
     expect(result.recentHistory[0])
       .toEqual({
         dateKey: "2026-12-02",
+        effectiveTracking: { type: "quantity", target: 10, unit: "pages" },
         value: 10,
         expectedRecord: {
           version: 3,
