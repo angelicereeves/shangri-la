@@ -1,0 +1,180 @@
+import type {
+  RelationshipRecord,
+} from "@/types/relationship/connections";
+
+import type {
+  RelationshipConnectionView,
+  RelationshipInvitationView,
+} from "@/types/relationship/views";
+
+import type {
+  SharedResourceListItem,
+} from "@/types/relationship/sharedResources";
+
+import {
+  executeRelationshipRequest,
+} from "../../client/relationshipService";
+
+export interface OverviewData {
+  records: RelationshipRecord[];
+  connections: RelationshipConnectionView[];
+  invitations: RelationshipInvitationView[];
+  sharedResources: SharedResourceListItem[];
+}
+
+export interface OverviewPage<T> {
+  items: readonly T[];
+  nextCursor: string | null;
+}
+
+export async function collectOverviewPages<T>(
+  load: (
+    cursor: string | undefined,
+  ) => Promise<OverviewPage<T>>,
+  identify: (item: T) => string,
+  signal: AbortSignal,
+): Promise<T[]> {
+  const items = new Map<string, T>();
+  const visited = new Set<string>();
+
+  let cursor: string | undefined;
+
+  do {
+    signal.throwIfAborted();
+
+    const page = await load(cursor);
+
+    signal.throwIfAborted();
+
+    for (const item of page.items) {
+      items.set(identify(item), item);
+    }
+
+    cursor = page.nextCursor ?? undefined;
+
+    if (cursor) {
+      if (visited.has(cursor)) {
+        throw new Error(
+          "Invalid overview pagination.",
+        );
+      }
+
+      visited.add(cursor);
+    }
+  } while (cursor);
+
+  return Array.from(items.values());
+}
+
+export async function loadRelationshipOverview(
+  userId: string,
+  signal: AbortSignal,
+): Promise<OverviewData> {
+  const options = {
+    expectedUserId: userId,
+    signal,
+  };
+
+  const [
+    records,
+    connections,
+    invitations,
+    sharedResources,
+  ] = await Promise.all([
+    collectOverviewPages(
+      async (cursor) => {
+        const page = await executeRelationshipRequest(
+          {
+            operation: "record.list",
+            input: {
+              status: "active",
+              limit: 25,
+              ...(cursor ? { afterId: cursor } : {}),
+            },
+          },
+          options,
+        );
+
+        return {
+          items: page.records,
+          nextCursor: page.nextCursor,
+        };
+      },
+      (record) => record.id,
+      signal,
+    ),
+
+    collectOverviewPages(
+      (cursor) =>
+        executeRelationshipRequest(
+          {
+            operation: "connection.list",
+            input: {
+              limit: 25,
+              ...(cursor ? { afterId: cursor } : {}),
+            },
+          },
+          options,
+        ),
+      (connection) => connection.id,
+      signal,
+    ),
+
+    collectOverviewPages(
+      (cursor) =>
+        executeRelationshipRequest(
+          {
+            operation: "invitation.list",
+            input: {
+              direction: "incoming",
+              limit: 25,
+              ...(cursor ? { afterId: cursor } : {}),
+            },
+          },
+          options,
+        ),
+      (invitation) => invitation.id,
+      signal,
+    ),
+
+    collectOverviewPages(
+      (cursor) =>
+        executeRelationshipRequest(
+          {
+            operation: "sharedResource.list",
+            input: {
+              limit: 25,
+              ...(cursor ? { afterId: cursor } : {}),
+            },
+          },
+          options,
+        ),
+      (resource) => resource.grantId,
+      signal,
+    ),
+  ]);
+
+  signal.throwIfAborted();
+
+  return {
+    records: records.filter(
+      (record) =>
+        record.status === "active" &&
+        record.ownerUserId === userId,
+    ),
+    connections: connections.filter(
+      (connection) =>
+        connection.status === "connected",
+    ),
+    invitations: invitations.filter(
+      (invitation) =>
+        invitation.direction === "incoming" &&
+        invitation.status === "pending",
+    ),
+    sharedResources: sharedResources.filter(
+      (resource) =>
+        resource.permissions.canView &&
+        !resource.summary.archived,
+    ),
+  };
+}

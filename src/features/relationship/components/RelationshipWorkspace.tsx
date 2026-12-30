@@ -2,13 +2,7 @@
 
 import { useState } from "react";
 
-import {
-  Heart,
-  Users,
-  Share2,
-  Inbox,
-  ShieldCheck,
-} from "lucide-react";
+import RelationshipOverview from "./overview/RelationshipOverview";
 
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigationGuard } from "@/hooks/useNavigationGuard";
@@ -74,36 +68,6 @@ function AuthenticatedRelationshipWorkspace({
     });
   }
 
-  const overviewCards = [
-    {
-      title: "Your relationships",
-      description:
-        "Remember important people, dates and meaningful moments.",
-      icon: Heart,
-      section: "relationships" as const,
-    },
-    {
-      title: "Account connections",
-      description:
-        "Connect with other Shangri-La users through mutual consent.",
-      icon: Users,
-      section: "connections" as const,
-    },
-    {
-      title: "Your sharing",
-      description:
-        "Choose which resources your connections can access.",
-      icon: Share2,
-      section: "sharing" as const,
-    },
-    {
-      title: "Shared with you",
-      description:
-        "Explore resources that your connections have shared.",
-      icon: Inbox,
-      section: "shared-with-me" as const,
-    },
-  ];
 
   return (
     <div className="space-y-6">
@@ -126,63 +90,10 @@ function AuthenticatedRelationshipWorkspace({
         className="space-y-6"
       >
         {section === "overview" && (
-          <>
-            <div>
-              <h2 className="section-heading">
-                Grow together
-              </h2>
-
-              <p className="muted-text mt-2">
-                A space for your relationships and shared journeys.
-              </p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {overviewCards.map(
-                ({ title, description, icon: Icon, section }) => (
-                  <button
-                    key={section}
-                    type="button"
-                    className="surface-card flex flex-col items-start gap-4 p-5 text-left transition-colors hover:border-primary"
-                    onClick={() => openSection(section)}
-                  >
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-soft">
-                      <Icon size={23} aria-hidden="true" />
-                    </div>
-
-                    <h3 className="font-heading text-xl">
-                      {title}
-                    </h3>
-
-                    <p className="muted-text">
-                      {description}
-                    </p>
-                  </button>
-                ),
-              )}
-            </div>
-
-            <div className="surface-card flex items-start gap-4 p-6">
-              <ShieldCheck
-                size={28}
-                className="shrink-0 text-success"
-                aria-hidden="true"
-              />
-
-              <div>
-                <h3 className="font-heading text-xl">
-                  Your privacy comes first
-                </h3>
-
-                <p className="muted-text mt-2">
-                  Connecting with someone does not automatically
-                  share your personal data. You decide which
-                  resources to share and what permissions to grant.
-                  Your journal remains private.
-                </p>
-              </div>
-            </div>
-          </>
+          <RelationshipOverview
+            userId={userId}
+            onNavigate={openSection}
+          />
         )}
 
         {section === "relationships" && (
