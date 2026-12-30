@@ -1,10 +1,17 @@
 import { z } from "zod";
 
+import {
+  growthDescriptionSchema,
+  growthEntityIdSchema,
+  growthOrderSchema,
+  growthTitleSchema,
+} from "@/lib/validation/growth/primitives";
+
 export const itemConfigurationPayload = z.strictObject({
   expectedVersion: z.number().int().positive(),
   updates: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
+    title: growthTitleSchema.optional(),
+    description: growthDescriptionSchema.nullable().optional(),
   }).refine((value) => Object.keys(value).length > 0),
 });
 
@@ -14,25 +21,25 @@ export const progressPayload = z.strictObject({
 });
 
 export const createUnitPayload = z.strictObject({
-  learningItemId: z.string().min(1),
-  title: z.string().trim().min(1).max(500),
-  description: z.string().trim().max(5000).optional(),
-  order: z.number().int().min(0),
+  learningItemId: growthEntityIdSchema,
+  title: growthTitleSchema,
+  description: growthDescriptionSchema.optional(),
+  order: growthOrderSchema,
   estimatedDurationMs: z.number().int().positive().optional(),
 });
 
 export const updateUnitPayload = z.strictObject({
-  entityId: z.string().min(1),
+  entityId: growthEntityIdSchema,
   expectedVersion: z.number().int().positive(),
   changes: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
-    order: z.number().int().min(0).optional(),
+    title: growthTitleSchema.optional(),
+    description: growthDescriptionSchema.nullable().optional(),
+    order: growthOrderSchema.optional(),
   }).refine((value) => Object.keys(value).length > 0),
 });
 
 export const progressUnitPayload = z.strictObject({
-  entityId: z.string().min(1),
+  entityId: growthEntityIdSchema,
   expectedVersion: z.number().int().positive(),
   status: z.enum(["not-started", "in-progress", "completed"]),
 });

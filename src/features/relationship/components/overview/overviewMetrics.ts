@@ -15,6 +15,9 @@ export interface OverviewProgress {
 
 export interface OverviewDeadline {
   grantId: string;
+  resourceGrantId?: string;
+  connectionId?: string;
+  ownerUserId?: string;
   title: string;
   module: string;
   date: string;
@@ -162,6 +165,9 @@ export function getOverviewMilestoneDeadlines(
 
       return [{
         grantId: detail.grantId + ":milestone:" + milestone.id,
+        resourceGrantId: detail.grantId,
+        connectionId: detail.connectionId,
+        ownerUserId: detail.resource.ownerUserId,
         title: result.data.goal.title + " — " + milestone.title,
         module: "goals",
         date,

@@ -27,6 +27,34 @@ export interface OverviewPage<T> {
   nextCursor: string | null;
 }
 
+function overviewResourceKey(item: SharedResourceListItem): string {
+  const resource = item.resource;
+  return [
+    item.connectionId,
+    resource.ownerUserId,
+    resource.module,
+    resource.resourceType,
+    resource.resourceId,
+  ].join("/");
+}
+
+export function deduplicateOverviewResources(
+  resources: readonly SharedResourceListItem[],
+): SharedResourceListItem[] {
+  const byResource = new Map<string, SharedResourceListItem>();
+
+  for (const resource of resources) {
+    const key = overviewResourceKey(resource);
+    const previous = byResource.get(key);
+
+    if (!previous || resource.grantRevision > previous.grantRevision) {
+      byResource.set(key, resource);
+    }
+  }
+
+  return Array.from(byResource.values());
+}
+
 export async function collectOverviewPages<T>(
   load: (
     cursor: string | undefined,
@@ -156,6 +184,12 @@ export async function loadRelationshipOverview(
 
   signal.throwIfAborted();
 
+  const connectedIds = new Set(
+    connections
+      .filter((connection) => connection.status === "connected")
+      .map((connection) => connection.id),
+  );
+
   return {
     records: records.filter(
       (record) =>
@@ -171,10 +205,13 @@ export async function loadRelationshipOverview(
         invitation.direction === "incoming" &&
         invitation.status === "pending",
     ),
-    sharedResources: sharedResources.filter(
-      (resource) =>
-        resource.permissions.canView &&
-        !resource.summary.archived,
+    sharedResources: deduplicateOverviewResources(
+      sharedResources.filter(
+        (resource) =>
+          connectedIds.has(resource.connectionId) &&
+          resource.permissions.canView &&
+          !resource.summary.archived,
+      ),
     ),
   };
 }

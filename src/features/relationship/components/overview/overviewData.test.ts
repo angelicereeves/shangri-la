@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { collectOverviewPages } from "./overviewData";
+import {
+  collectOverviewPages,
+  deduplicateOverviewResources,
+} from "./overviewData";
 
 vi.mock("../../client/relationshipService", () => ({
   executeRelationshipRequest: vi.fn(),
@@ -12,6 +15,43 @@ interface Item {
 }
 
 describe("Relationship overview pagination", () => {
+  it("deduplicates the same resource and keeps the newest grant revision", () => {
+    const base = {
+      connectionId: "connection-a",
+      resource: {
+        module: "goals",
+        resourceType: "goal",
+        resourceId: "goal-a",
+        ownerUserId: "owner-a",
+      },
+      permissions: {
+        canView: true,
+        canCollaborate: false,
+        canManageSharing: false,
+        capabilities: [],
+      },
+      summary: {
+        reference: {
+          module: "goals",
+          resourceType: "goal",
+          resourceId: "goal-a",
+          ownerUserId: "owner-a",
+        },
+        title: "Goal",
+        description: null,
+        categoryId: null,
+        categoryLabel: null,
+        archived: false,
+        updatedAt: null,
+      },
+    } as const;
+
+    expect(deduplicateOverviewResources([
+      { ...base, grantId: "old", grantRevision: 1 },
+      { ...base, grantId: "new", grantRevision: 2 },
+    ]).map((item) => item.grantId)).toEqual(["new"]);
+  });
+
   it("collects a single page", async () => {
     const load = vi.fn().mockResolvedValue({
       items: [{ id: "a" }],

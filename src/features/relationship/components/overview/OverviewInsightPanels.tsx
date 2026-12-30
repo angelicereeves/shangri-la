@@ -352,6 +352,17 @@ export default function OverviewInsightPanels({
                         <p className="mt-1 text-sm text-muted">
                           {formatOverviewDate(item.date, locale)}
                         </p>
+
+                        {item.resourceGrantId &&
+                        item.connectionId &&
+                        item.ownerUserId && (
+                          <p className="mt-1 text-xs text-muted">
+                            {participantName(
+                              item.connectionId,
+                              item.ownerUserId,
+                            )}
+                          </p>
+                        )}
                       </div>
 
                       <span className="rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary">

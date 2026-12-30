@@ -118,10 +118,7 @@ export function selectOverviewResources(
       return 0;
     }
 
-    return item.summary.title.includes(todayKey) ||
-      item.resource.resourceId === todayKey
-      ? 1
-      : 0;
+    return item.resource.resourceId === todayKey ? 1 : 0;
   }
 
   const eligible = resources

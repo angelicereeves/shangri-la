@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   mapOverviewConcurrent,
+  selectOverviewResources,
 } from "./overviewInsights";
 
 vi.mock("../../client/relationshipService", () => ({
@@ -9,6 +10,46 @@ vi.mock("../../client/relationshipService", () => ({
 }));
 
 describe("Overview insight concurrency", () => {
+  it("prioritizes the canonical daily-record resource id", () => {
+    const resource = (resourceId: string, title: string) => ({
+      grantId: resourceId,
+      connectionId: "connection-a",
+      resource: {
+        module: "schedule" as const,
+        resourceType: "daily-record" as const,
+        resourceId,
+        ownerUserId: "owner-a",
+      },
+      grantRevision: 1,
+      permissions: {
+        canView: true,
+        canCollaborate: false,
+        canManageSharing: false,
+        capabilities: [],
+      },
+      summary: {
+        reference: {
+          module: "schedule" as const,
+          resourceType: "daily-record" as const,
+          resourceId,
+          ownerUserId: "owner-a",
+        },
+        title,
+        description: null,
+        categoryId: null,
+        categoryLabel: null,
+        archived: false,
+        updatedAt: null,
+      },
+    });
+
+    expect(selectOverviewResources([
+      resource("2026-12-29", "Today 2026-12-30"),
+      resource("2026-12-30", "Yesterday"),
+    ], "2026-12-30").map((item) => item.resource.resourceId))
+      .toEqual(["2026-12-30", "2026-12-29"]);
+  });
+
   it("preserves input ordering", async () => {
     const results = await mapOverviewConcurrent(
       [1, 2, 3],

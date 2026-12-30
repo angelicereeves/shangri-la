@@ -14,26 +14,6 @@ interface Props {
   activities: readonly SharedDailyActivityRecord[];
 }
 
-function activityText(
-  activity: unknown,
-  key: string,
-): string | null {
-  if (
-    typeof activity !== "object" ||
-    activity === null ||
-    !(key in activity)
-  ) {
-    return null;
-  }
-
-  const value =
-    (activity as Record<string, unknown>)[key];
-
-  return typeof value === "string" && value.trim()
-    ? value
-    : null;
-}
-
 export default function OverviewScheduleActivities({
   activities,
 }: Props) {
@@ -49,16 +29,17 @@ export default function OverviewScheduleActivities({
         {activities.slice(0, 5).map((record) => {
           const status = record.progress.status;
 
-          const title =
-            activityText(record.activity, "title") ??
-            activityText(record.activity, "name") ??
-            "Scheduled activity";
-
-          const start =
-            activityText(record.activity, "startTime");
-
-          const end =
-            activityText(record.activity, "endTime");
+          const title = record.activity.title;
+          const timing = record.activity.timing;
+          const timingLabel = timing.mode === "all-day"
+            ? "All day"
+            : timing.startTime && timing.endTime
+              ? `${timing.startTime} – ${timing.endTime}`
+              : timing.startTime
+                ? timing.startTime
+                : timing.durationMinutes !== null
+                  ? `${timing.durationMinutes} min`
+                  : null;
 
           const Icon = status === "completed"
             ? CheckCircle2
@@ -86,9 +67,9 @@ export default function OverviewScheduleActivities({
                   {title}
                 </p>
 
-                {start && (
+                {timingLabel && (
                   <p className="mt-1 text-xs tabular-nums text-muted">
-                    {start}{end ? ` – ${end}` : ""}
+                    {timingLabel}
                   </p>
                 )}
               </div>
