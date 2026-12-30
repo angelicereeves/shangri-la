@@ -19,4 +19,3 @@ export interface NotificationCreationResult {
   readonly notificationId: string;
   readonly created: boolean;
 }
-

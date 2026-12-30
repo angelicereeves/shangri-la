@@ -123,4 +123,3 @@ export const notificationPageSchema =
     items: z.array(appNotificationSchema).max(100),
     nextCursor: z.string().min(1).max(2048).nullable(),
   }).strict();
-

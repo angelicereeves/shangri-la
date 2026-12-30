@@ -118,4 +118,3 @@ export function buildRelationshipNotification(
 
   return candidate;
 }
-

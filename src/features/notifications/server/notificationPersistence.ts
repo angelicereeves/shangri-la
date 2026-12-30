@@ -119,4 +119,3 @@ export async function persistRelationshipNotification(
       return prepared.result;
     });
 }
-

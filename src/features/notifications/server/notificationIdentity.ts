@@ -52,4 +52,3 @@ export function createRelationshipNotificationId(
     )
     .digest("hex");
 }
-

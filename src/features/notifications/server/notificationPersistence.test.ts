@@ -230,4 +230,3 @@ describe("notification persistence", () => {
     ).rejects.toThrow("Persistence failed.");
   });
 });
-

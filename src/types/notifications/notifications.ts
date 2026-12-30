@@ -114,4 +114,3 @@ export interface NotificationPage {
 export interface NotificationUnreadCount {
   readonly unreadCount: number;
 }
-
