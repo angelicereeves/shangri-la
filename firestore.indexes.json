@@ -342,7 +342,6 @@
     {
       "collectionGroup": "scheduleLibraryValidationRecords",
       "fieldPath": "expiresAt",
-      "ttl": true,
       "indexes": []
     }
   ]
