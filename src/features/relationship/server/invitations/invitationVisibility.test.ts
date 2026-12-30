@@ -43,13 +43,13 @@ function emailInvitation() {
 }
 
 describe("invitation visibility", () => {
-  it("conceals pending outgoing email invitations", () => {
+  it("shows pending outgoing email invitations without a participant", () => {
     expect(
       isInvitationVisible(
         emailInvitation(),
         "user-a",
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("shows incoming email invitations", () => {

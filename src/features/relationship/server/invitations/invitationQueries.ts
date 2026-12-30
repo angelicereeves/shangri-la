@@ -66,7 +66,8 @@ export function isInvitationVisible(
   return !(
     invitation.senderUserId === actorUserId &&
     invitation.method === "email" &&
-    invitation.status !== "accepted"
+    invitation.status !== "accepted" &&
+    invitation.status !== "pending"
   );
 }
 
@@ -158,8 +159,10 @@ export async function listOwnedInvitations(
   /*
    * Query only records involving the actor.
    *
-   * For outgoing invitations, filter hidden email
-   * invitations in Firestore before pagination.
+   * Pending outgoing email invitations are included as
+   * sender-owned, privacy-safe requests. Their participant
+   * projection remains null, so this does not disclose the
+   * target account or reveal account eligibility.
    */
   let query =
     request.direction === "incoming"
@@ -193,8 +196,8 @@ export async function listOwnedInvitations(
           ),
           Filter.where(
             "status",
-            "==",
-            "accepted",
+            "in",
+            ["pending", "accepted"],
           ),
         ),
       ),

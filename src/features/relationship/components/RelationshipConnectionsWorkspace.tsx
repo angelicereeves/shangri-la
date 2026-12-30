@@ -102,13 +102,15 @@ export default function RelationshipConnectionsWorkspace({
   const [validationError, setValidationError] =
     useState<string | null>(null);
 
+  const records = useRelationshipRecords(userId, "active");
+  const refreshRecords = records.refresh;
+
   const refresh = useCallback(() => {
     setRevision((value) => value + 1);
-  }, []);
+    refreshRecords();
+  }, [refreshRecords]);
 
   const action = useRelationshipAction(userId, refresh);
-
-  const records = useRelationshipRecords(userId, "active");
 
   const loadConnections = useCallback(
     (cursor: string | undefined, signal: AbortSignal) =>
