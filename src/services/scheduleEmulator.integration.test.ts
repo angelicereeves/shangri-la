@@ -406,7 +406,7 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
     await adminDb.doc(`users/${uid}/scheduleLibraryValidationRecords/${key}`).update({
       collection: "scheduleTemplates",
       id: template.id,
-      baseUpdatedAt: current.updatedAt,
+      baseUpdatedAt: (await adminDb.doc(target.path).get()).get("updatedAt"),
       lists: { activities },
       expiresAt: new Date(Date.now() - 1_000),
     });
