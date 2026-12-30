@@ -23,6 +23,7 @@ import RelationshipNavigation, {
 import RelationshipRecordsWorkspace from "./RelationshipRecordsWorkspace";
 import RelationshipConnectionsWorkspace from "./RelationshipConnectionsWorkspace";
 import RelationshipSharingWorkspace from "./RelationshipSharingWorkspace";
+import RelationshipSharedWorkspace from "./RelationshipSharedWorkspace";
 
 import type {
   RelationshipRecordStatus,
@@ -233,16 +234,8 @@ function AuthenticatedRelationshipWorkspace({
         )}
 
         {section === "shared-with-me" && (
-            <div className="surface-card space-y-3 p-8">
-              <h2 className="section-heading">
-                Shared with you
-              </h2>
-
-              <p className="muted-text">
-                This workspace is being implemented.
-              </p>
-            </div>
-          )}
+          <RelationshipSharedWorkspace userId={userId} />
+        )}
       </ScrollSection>
     </div>
   );

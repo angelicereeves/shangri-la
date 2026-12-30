@@ -1,0 +1,266 @@
+import {
+  CalendarDays,
+  Clock,
+} from "lucide-react";
+
+import {
+  sharedScheduleTemplateContentSchema,
+  sharedScheduleAssignmentContentSchema,
+  sharedDailyScheduleRecordContentSchema,
+  type SharedScheduleActivity,
+  type SharedScheduleActivityProgress,
+} from "@/lib/validation/relationship/projections/schedule";
+
+import {
+  formatSharedLabel,
+  SharedSection,
+  SharedMetric,
+  SharedProgress,
+  SharedEmpty,
+} from "./SharedResourcePresentation";
+
+function ActivityCard({
+  activity,
+  progress,
+}: {
+  activity: SharedScheduleActivity;
+  progress?: SharedScheduleActivityProgress;
+}) {
+  const timing = activity.timing;
+
+  const timingLabel =
+    timing.mode === "all-day"
+      ? "All day"
+      : timing.mode === "fixed"
+        ? `${timing.startTime ?? "—"} – ${timing.endTime ?? "—"}${timing.endsNextDay ? " (+1 day)" : ""}`
+        : timing.durationMinutes !== null
+          ? `${timing.durationMinutes} minutes · Flexible`
+          : "Flexible";
+
+  return (
+    <article className="space-y-3 rounded-xl border border-border p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h4 className="break-words font-semibold">
+            {activity.title}
+          </h4>
+
+          <p className="mt-1 flex items-center gap-2 text-sm text-muted">
+            <Clock size={15} aria-hidden="true" />
+            {timingLabel}
+          </p>
+        </div>
+
+        {progress && (
+          <span className="badge">
+            {formatSharedLabel(progress.status)}
+          </span>
+        )}
+      </div>
+
+      {activity.description && (
+        <p className="whitespace-pre-wrap break-words text-sm text-muted">
+          {activity.description}
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <span className="badge">
+          {formatSharedLabel(activity.category)}
+        </span>
+
+        <span className="badge">
+          {formatSharedLabel(activity.priority)} priority
+        </span>
+
+        {activity.optional && (
+          <span className="badge">Optional</span>
+        )}
+      </div>
+
+      {progress?.completionPercentage != null && (
+        <SharedProgress
+          label="Activity progress"
+          percentage={progress.completionPercentage}
+        />
+      )}
+
+      {progress?.actualDurationMinutes != null && (
+        <p className="text-sm text-muted">
+          Actual duration: {progress.actualDurationMinutes} minutes
+        </p>
+      )}
+    </article>
+  );
+}
+
+export default function SharedScheduleContent({
+  resourceType,
+  content,
+}: {
+  resourceType: string;
+  content: unknown;
+}) {
+  if (resourceType === "template") {
+    const result =
+      sharedScheduleTemplateContentSchema.safeParse(content);
+
+    if (!result.success) {
+      return <SharedEmpty>Schedule content unavailable.</SharedEmpty>;
+    }
+
+    const template = result.data;
+
+    return (
+      <div className="space-y-4">
+        <SharedSection title="Template overview">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SharedMetric
+              label="Template type"
+              value={formatSharedLabel(template.type)}
+            />
+
+            <SharedMetric
+              label="Activities"
+              value={template.activities.length}
+            />
+          </div>
+        </SharedSection>
+
+        <SharedSection title="Activities">
+          {template.activities.length === 0 && (
+            <SharedEmpty>No activities in this template.</SharedEmpty>
+          )}
+
+          {[...template.activities]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((activity) => (
+              <ActivityCard
+                key={activity.id}
+                activity={activity}
+              />
+            ))}
+        </SharedSection>
+      </div>
+    );
+  }
+
+  if (resourceType === "assignment") {
+    const result =
+      sharedScheduleAssignmentContentSchema.safeParse(content);
+
+    if (!result.success) {
+      return <SharedEmpty>Assignment content unavailable.</SharedEmpty>;
+    }
+
+    const assignment = result.data;
+
+    return (
+      <SharedSection title="Schedule assignment">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <SharedMetric
+            label="Status"
+            value={assignment.enabled ? "Enabled" : "Disabled"}
+          />
+
+          <SharedMetric
+            label="Recurrence"
+            value={formatSharedLabel(assignment.recurrence.type)}
+          />
+
+          <SharedMetric
+            label="Priority"
+            value={assignment.priority}
+          />
+
+          <SharedMetric
+            label="Start date"
+            value={assignment.recurrence.startDate}
+          />
+
+          <SharedMetric
+            label="End date"
+            value={assignment.recurrence.endDate ?? "No end date"}
+          />
+
+          {assignment.recurrence.daysOfWeek.length > 0 && (
+            <SharedMetric
+              label="Scheduled days"
+              value={assignment.recurrence.daysOfWeek
+                .map(formatSharedLabel)
+                .join(", ")}
+            />
+          )}
+        </div>
+      </SharedSection>
+    );
+  }
+
+  if (resourceType === "daily-record") {
+    const result =
+      sharedDailyScheduleRecordContentSchema.safeParse(content);
+
+    if (!result.success) {
+      return <SharedEmpty>Daily schedule unavailable.</SharedEmpty>;
+    }
+
+    const record = result.data;
+
+    return (
+      <div className="space-y-4">
+        <SharedSection title="Daily schedule">
+          <div className="flex items-center gap-3">
+            <CalendarDays size={22} aria-hidden="true" />
+
+            <div>
+              <p className="font-semibold">
+                {formatSharedLabel(record.dayOfWeek)}, {record.dateKey}
+              </p>
+
+              <p className="text-sm text-muted">
+                {record.timezone}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SharedMetric
+              label="Template"
+              value={record.templateName ?? "No template"}
+            />
+
+            <SharedMetric
+              label="Activities"
+              value={record.activities.length}
+            />
+
+            <SharedMetric
+              label="Status"
+              value={record.finalizedAt ? "Finalized" : "Open"}
+            />
+          </div>
+        </SharedSection>
+
+        <SharedSection title="Daily activities">
+          {record.activities.length === 0 && (
+            <SharedEmpty>No activities recorded.</SharedEmpty>
+          )}
+
+          {[...record.activities]
+            .sort((a, b) =>
+              a.activity.sortOrder - b.activity.sortOrder
+            )
+            .map((item) => (
+              <ActivityCard
+                key={item.occurrenceId}
+                activity={item.activity}
+                progress={item.progress}
+              />
+            ))}
+        </SharedSection>
+      </div>
+    );
+  }
+
+  return <SharedEmpty>Unsupported schedule resource.</SharedEmpty>;
+}
