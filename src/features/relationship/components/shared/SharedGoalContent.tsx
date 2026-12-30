@@ -1,3 +1,19 @@
+"use client";
+
+import type {
+  GoalCollaborationPermissions,
+} from "../../client/collaboration/goalProgressEligibility";
+
+import type {
+  CollaborativeMutationTarget,
+} from "../../client/collaboration/collaborativeRequest";
+
+import type {
+  CollaborativeMutationController,
+} from "../../hooks/useCollaborativeMutation";
+
+import SharedGoalProgressWorkspace from "./SharedGoalProgressWorkspace";
+
 import {
   sharedGoalContentSchema,
 } from "@/lib/validation/relationship/projections/goals";
@@ -13,8 +29,16 @@ import {
 
 export default function SharedGoalContent({
   content,
+  permissions,
+  target,
+  mutation,
+  editingDisabled = false,
 }: {
   content: unknown;
+  permissions?: GoalCollaborationPermissions;
+  target?: CollaborativeMutationTarget;
+  mutation?: CollaborativeMutationController;
+  editingDisabled?: boolean;
 }) {
   const result = sharedGoalContentSchema.safeParse(content);
 
@@ -29,7 +53,6 @@ export default function SharedGoalContent({
     planning,
     milestones,
     actions,
-    progressHistory,
   } = result.data;
 
   return (
@@ -172,36 +195,13 @@ export default function SharedGoalContent({
         {actions.hasMore && <SharedTruncationNotice />}
       </SharedSection>
 
-      <SharedSection title="Progress history">
-        {progressHistory.items.length === 0 && (
-          <SharedEmpty>No shared progress records.</SharedEmpty>
-        )}
-
-        <div className="divide-y divide-border">
-          {progressHistory.items.map((record) => (
-            <div
-              key={record.id}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
-            >
-              <div>
-                <p className="font-medium">
-                  {record.effectiveDateKey}
-                </p>
-
-                <p className="text-sm text-muted">
-                  {formatSharedLabel(record.status)}
-                </p>
-              </div>
-
-              <span className="font-semibold">
-                {record.formattedValue ?? "—"}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        {progressHistory.hasMore && <SharedTruncationNotice />}
-      </SharedSection>
+      <SharedGoalProgressWorkspace
+        content={result.data}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+      />
     </div>
   );
 }
