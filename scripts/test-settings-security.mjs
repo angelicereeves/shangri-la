@@ -73,6 +73,66 @@ try {
   await check(assertSucceeds(setDoc(ownerPrefs, { ...preferences, updatedAt: serverTimestamp() })));
   await check(assertFails(updateDoc(ownerPrefs, { "privacy.allowConnectionRequests": "true", updatedAt: serverTimestamp() })));
   await check(assertFails(updateDoc(ownerPrefs, { "notifications.unrecognized": true, updatedAt: serverTimestamp() })));
+
+  // Notification preference compatibility and ownership.
+  await check(assertSucceeds(updateDoc(ownerPrefs, {
+    "notifications.relationshipNotifications": false,
+    updatedAt: serverTimestamp(),
+  })));
+
+  await check(assertSucceeds(updateDoc(ownerPrefs, {
+    "notifications.sharingNotifications": true,
+    updatedAt: serverTimestamp(),
+  })));
+
+  await check(assertSucceeds(updateDoc(ownerPrefs, {
+    "notifications.enabled": true,
+    updatedAt: serverTimestamp(),
+  })));
+
+  await check(assertSucceeds(updateDoc(ownerPrefs, {
+    "notifications.enabled": false,
+    updatedAt: serverTimestamp(),
+  })));
+
+  const savedNotifications =
+    (await getDoc(ownerPrefs)).data().notifications;
+
+  assert.deepEqual(savedNotifications, {
+    ...preferences.notifications,
+    relationshipNotifications: false,
+    sharingNotifications: true,
+  });
+
+  passed += 1;
+
+  for (const field of [
+    "relationshipNotifications",
+    "sharingNotifications",
+  ]) {
+    for (const invalidValue of ["true", 1, null]) {
+      await check(assertFails(updateDoc(ownerPrefs, {
+        [`notifications.${field}`]: invalidValue,
+        updatedAt: serverTimestamp(),
+      })));
+    }
+
+    await check(assertFails(updateDoc(doc(otherDb, prefsPath), {
+      [`notifications.${field}`]: false,
+      updatedAt: serverTimestamp(),
+    })));
+  }
+
+  await check(assertFails(updateDoc(ownerPrefs, {
+    "notifications.mandatoryNotifications": false,
+    updatedAt: serverTimestamp(),
+  })));
+
+  await check(assertFails(updateDoc(ownerPrefs, {
+    "notifications.collaborativeChangeNotifications": false,
+    updatedAt: serverTimestamp(),
+  })));
+
   await check(assertFails(updateDoc(ownerPrefs, { "features.library": true, updatedAt: serverTimestamp() })));
   await check(assertFails(getDoc(doc(otherDb, prefsPath))));
   await check(assertFails(updateDoc(doc(otherDb, prefsPath), { "appearance.mode": "dark", updatedAt: serverTimestamp() })));

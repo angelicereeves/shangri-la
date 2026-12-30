@@ -20,6 +20,7 @@ import {
 import {
   getFirestore,
   type Firestore,
+  type Transaction,
 } from "firebase-admin/firestore";
 
 vi.mock("server-only", () => ({}));
@@ -440,7 +441,7 @@ describeEmulator(
     function read<Result>(
       owner: string,
       operation: (
-        context: GrowthPersistenceContext,
+        context: GrowthPersistenceContext<Transaction>,
       ) => Promise<Result>,
     ): Promise<Result> {
       return database.runTransaction(

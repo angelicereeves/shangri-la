@@ -3,6 +3,57 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // RELATIONSHIP SERVER-CONTROLLED COLLECTIONS
+
+    match /users/{userId}/collaborativeActivity/{document=**} {
+      allow read, write: if false;
+    }
+
+
+    match /relationshipCollaborativeMutationReceipts/{document=**} {
+      allow read, write: if false;
+    }
+
+
+    match /users/{userId}/relationshipEmailInvitationReceipts/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Access is mediated by authenticated server services.
+
+    match /users/{userId}/relationships/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnections/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnectionPairs/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipInvitations/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipInvitationPairs/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipConnectionCodes/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /relationshipSharingGrants/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /users/{userId}/notifications/{document=**} {
+      allow read, write: if false;
+    }
+
+
     // ========================================
     // AUTHENTICATION
     // ========================================
@@ -385,15 +436,25 @@ service cloud.firestore {
     function validNotifications(data) {
       return data is map
         && data.keys().hasOnly([
-          'enabled', 'scheduleReminders', 'habitReminders',
-          'hydrationReminders', 'journalReminders', 'weeklyReviewReminders'
+          'enabled',
+          'scheduleReminders',
+          'habitReminders',
+          'hydrationReminders',
+          'journalReminders',
+          'weeklyReviewReminders',
+          'relationshipNotifications',
+          'sharingNotifications'
         ])
         && data.enabled is bool
         && data.scheduleReminders is bool
         && data.habitReminders is bool
         && data.hydrationReminders is bool
         && data.journalReminders is bool
-        && data.weeklyReviewReminders is bool;
+        && data.weeklyReviewReminders is bool
+        && (!('relationshipNotifications' in data)
+          || data.relationshipNotifications is bool)
+        && (!('sharingNotifications' in data)
+          || data.sharingNotifications is bool);
     }
 
     function validPrivacy(data) {

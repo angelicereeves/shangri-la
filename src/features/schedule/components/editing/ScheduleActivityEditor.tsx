@@ -154,12 +154,9 @@ function createInitialDraft(
     endTime:
       activity?.timing.endTime ?? "10:00",
 
-    durationMinutes:
-      activity?.timing.durationMinutes !== undefined
-        ? String(
-            activity.timing.durationMinutes
-          )
-        : "",
+    durationMinutes: String(
+      activity?.timing.durationMinutes ?? 30
+    ),
 
     endsNextDay:
       activity?.timing.endsNextDay ?? false,
@@ -287,15 +284,15 @@ function validateDraft(
     }
   }
 
-  if (
-    draft.timingMode === "flexible" &&
-    draft.durationMinutes.trim()
-  ) {
+  if (draft.timingMode === "flexible") {
     const duration = Number(
       draft.durationMinutes
     );
 
-    if (
+    if (!draft.durationMinutes.trim()) {
+      errors.durationMinutes =
+        "Enter an estimated duration.";
+    } else if (
       !Number.isInteger(duration) ||
       duration < 1 ||
       duration > 1440
@@ -353,13 +350,9 @@ function buildActivityTiming(
       return {
         mode: "flexible",
 
-        ...(draft.durationMinutes.trim()
-          ? {
-              durationMinutes: Number(
-                draft.durationMinutes
-              ),
-            }
-          : {}),
+        durationMinutes: Number(
+          draft.durationMinutes
+        ),
       };
 
     case "all-day":
@@ -1079,20 +1072,32 @@ function ActivityEditorForm({
                     )
                   }
                   placeholder="e.g. 30"
+                  required
                   disabled={busy}
+                  aria-invalid={Boolean(errors.durationMinutes)}
+                  aria-describedby={
+                    errors.durationMinutes
+                      ? `${id}-duration-help ${id}-duration-error`
+                      : `${id}-duration-help`
+                  }
                   className={INPUT_CLASS_NAME}
                 />
 
-                <p className={HELP_CLASS_NAME}>
-                  Leave blank if you do not want
-                  to assign a planned duration.
+                <p
+                  id={`${id}-duration-help`}
+                  className={HELP_CLASS_NAME}
+                >
+                  Enter the estimated duration of
+                  this activity, between 1 and 1440 minutes.
                 </p>
 
-                <FieldError
-                  message={
-                    errors.durationMinutes
-                  }
-                />
+                {errors.durationMinutes && (
+                  <div id={`${id}-duration-error`}>
+                    <FieldError
+                      message={errors.durationMinutes}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

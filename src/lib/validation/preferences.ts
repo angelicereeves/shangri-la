@@ -169,6 +169,8 @@ export const notificationPreferencesSchema = z.object({
   hydrationReminders: z.boolean(),
   journalReminders: z.boolean(),
   weeklyReviewReminders: z.boolean(),
+  relationshipNotifications: z.boolean().default(true),
+  sharingNotifications: z.boolean().default(true),
 });
 
 /* =========================================================
@@ -268,6 +270,10 @@ export const dashboardPreferencePatchSchema =
 
 export const notificationPreferencePatchSchema =
   notificationPreferencesSchema
+    .extend({
+      relationshipNotifications: z.boolean(),
+      sharingNotifications: z.boolean(),
+    })
     .partial()
     .strict()
     .superRefine(validatePreferencePatch);

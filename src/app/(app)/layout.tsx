@@ -4,6 +4,10 @@ import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import AppShell from "@/components/layout/AppShell";
 
 import {
+  NotificationProvider,
+} from "@/providers/NotificationProvider";
+
+import {
   ScheduleProvider,
 } from "@/providers/ScheduleProvider";
 
@@ -22,9 +26,11 @@ export default function AppLayout({
     <ProtectedRoute>
       <ScheduleProvider>
         <NavigationGuardProvider>
-          <AppShell>
-            {children}
-          </AppShell>
+          <NotificationProvider>
+            <AppShell>
+              {children}
+            </AppShell>
+          </NotificationProvider>
         </NavigationGuardProvider>
       </ScheduleProvider>
     </ProtectedRoute>

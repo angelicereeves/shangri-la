@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { Transaction } from "firebase-admin/firestore";
+
 import { isDeepStrictEqual } from "node:util";
 
 import { COLLECTIONS } from "@/config/database";
@@ -63,7 +65,9 @@ import {
 
 export interface GrowthUpdateExecutionContext
   extends GrowthDocumentLoadingContext,
-    GrowthOrganizationUpdateContext {}
+    GrowthOrganizationUpdateContext {
+  readonly transaction: Transaction;
+}
 
 interface GrowthPreparedUpdateEntry<Entity> {
   readonly stored: Readonly<Entity>;

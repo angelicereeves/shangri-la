@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 const run = spawnSync(process.execPath, [
   "node_modules/vitest/vitest.mjs", "run",
-  "src/features/growth/server", "src/app/api/growth", "--maxWorkers=2",
+  "src/features/growth/server", "src/app/api/growth", "--maxWorkers=2", "--testTimeout=30000",
 ], {
   stdio: "inherit",
   env: {

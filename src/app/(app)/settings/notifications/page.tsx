@@ -4,6 +4,9 @@ import {
   Bell,
   BellOff,
   CalendarClock,
+  UsersRound,
+  ShieldCheck,
+  Info,
 } from "lucide-react";
 
 import { useAuth } from "@/hooks/useAuth";
@@ -32,16 +35,24 @@ import {
   useSettingsMutation,
 } from "@/features/settings/hooks/useSettingsMutation";
 
-type ReminderId = Exclude<
-  keyof NotificationPreferences,
-  "enabled"
->;
+type ReminderId =
+  | "scheduleReminders"
+  | "habitReminders"
+  | "hydrationReminders"
+  | "journalReminders"
+  | "weeklyReviewReminders";
 
-const REMINDER_OPTIONS: readonly {
-  id: ReminderId;
-  label: string;
-  description: string;
-}[] = [
+type RelationshipPreferenceId =
+  | "relationshipNotifications"
+  | "sharingNotifications";
+
+type PreferenceOption<T extends keyof NotificationPreferences> = {
+  readonly id: T;
+  readonly label: string;
+  readonly description: string;
+};
+
+const REMINDER_OPTIONS: readonly PreferenceOption<ReminderId>[] = [
   {
     id: "scheduleReminders",
     label: "Schedule reminders",
@@ -74,6 +85,22 @@ const REMINDER_OPTIONS: readonly {
   },
 ];
 
+const RELATIONSHIP_OPTIONS:
+  readonly PreferenceOption<RelationshipPreferenceId>[] = [
+    {
+      id: "relationshipNotifications",
+      label: "Relationship updates",
+      description:
+        "Connection invitations, accepted invitations and disconnection updates.",
+    },
+    {
+      id: "sharingNotifications",
+      label: "Sharing and permission updates",
+      description:
+        "Resources shared with you and changes to your collaboration permissions.",
+    },
+  ];
+
 function NotificationEditor({
   notifications,
 }: {
@@ -81,67 +108,74 @@ function NotificationEditor({
 }) {
   const mutation = useSettingsMutation();
 
-  const selectedCount = REMINDER_OPTIONS.filter(
-    (option) => notifications[option.id]
+  const optionalOptions = [
+    ...REMINDER_OPTIONS,
+    ...RELATIONSHIP_OPTIONS,
+  ];
+
+  const selectedCount = optionalOptions.filter(
+    (option) => notifications[option.id],
   ).length;
 
   async function savePreferences(
-    patch: Partial<NotificationPreferences>
+    patch: Partial<NotificationPreferences>,
   ) {
     await mutation.run(
       async (uid) => {
         await patchNotificationPreferences(
           uid,
-          patch
+          patch,
         );
-
       },
       {
         successMessage:
           "Your notification preferences have been saved.",
-      }
+      },
     );
   }
 
+  const optionalControlsDisabled =
+    mutation.saving || !notifications.enabled;
+
   return (
     <>
-      <section className="theme-gradient rounded-[2rem] p-7 text-white sm:p-9">
+      <section className="theme-gradient rounded-[2rem] p-6 text-white sm:p-8">
         {notifications.enabled ? (
-          <Bell size={30} aria-hidden="true" />
+          <Bell size={28} aria-hidden="true" />
         ) : (
-          <BellOff size={30} aria-hidden="true" />
+          <BellOff size={28} aria-hidden="true" />
         )}
 
-        <h2 className="mt-5 text-3xl text-white sm:text-4xl">
-          Gentle reminders, meaningful progress.
+        <h2 className="mt-4 text-2xl text-white sm:text-3xl">
+          Stay informed, on your terms.
         </h2>
 
-        <p className="mt-4 max-w-xl text-sm leading-7 text-white/80">
-          Decide which reminders you would like
-          to receive as you build healthier routines
-          and work toward your personal goals.
+        <p className="mt-3 max-w-xl text-sm leading-7 text-white/80">
+          Choose the updates that matter to you while
+          staying informed about changes to the resources
+          you own.
         </p>
 
-        <div className="mt-7 grid gap-4 sm:grid-cols-2">
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-5">
-            <p className="text-2xl font-semibold">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+            <p className="text-xl font-semibold">
               {notifications.enabled
                 ? "Enabled"
                 : "Disabled"}
             </p>
 
-            <p className="mt-2 text-sm text-white/75">
-              Saved notification preference
+            <p className="mt-1 text-sm text-white/75">
+              Optional notifications
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-5">
-            <p className="text-2xl font-semibold">
-              {selectedCount}/{REMINDER_OPTIONS.length}
+          <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+            <p className="text-xl font-semibold">
+              {selectedCount}/{optionalOptions.length}
             </p>
 
-            <p className="mt-2 text-sm text-white/75">
-              Reminder types selected
+            <p className="mt-1 text-sm text-white/75">
+              Optional preferences selected
             </p>
           </div>
         </div>
@@ -154,13 +188,13 @@ function NotificationEditor({
       />
 
       <SettingsCard
-        title="Notification preferences"
-        description="Choose whether future reminders should be enabled."
+        title="General preferences"
+        description="Manage optional notification delivery."
         icon={Bell}
       >
         <SettingsToggle
-          label="Enable notifications"
-          description="Allow reminders when notification delivery becomes available."
+          label="Enable optional notifications"
+          description="Allow optional relationship, sharing and personal reminder notifications."
           checked={notifications.enabled}
           disabled={mutation.saving}
           onChange={(checked) => {
@@ -171,34 +205,32 @@ function NotificationEditor({
         />
 
         <p className="mt-4 text-sm leading-6 text-muted">
-          Turning notifications off preserves your
-          individual reminder selections.
+          Turning optional notifications off preserves
+          your individual selections. Mandatory account
+          activity notifications remain enabled.
         </p>
       </SettingsCard>
 
       <SettingsCard
-        title="Personal reminders"
-        description="Choose which reminders support your daily routine."
-        icon={CalendarClock}
+        title="Relationships and sharing"
+        description="Choose which updates about connections and shared resources you receive."
+        icon={UsersRound}
       >
         {!notifications.enabled && (
-          <p className="mb-5 rounded-xl bg-surface-secondary p-4 text-sm leading-6 text-muted">
-            Your reminder selections are preserved.
-            Enable notifications to change them.
+          <p className="mb-4 rounded-xl bg-surface-secondary p-4 text-sm leading-6 text-muted">
+            Optional notifications are disabled.
+            Your selections are preserved.
           </p>
         )}
 
         <div className="space-y-3">
-          {REMINDER_OPTIONS.map((option) => (
+          {RELATIONSHIP_OPTIONS.map((option) => (
             <SettingsToggle
               key={option.id}
               label={option.label}
               description={option.description}
               checked={notifications[option.id]}
-              disabled={
-                mutation.saving ||
-                !notifications.enabled
-              }
+              disabled={optionalControlsDisabled}
               onChange={(checked) => {
                 void savePreferences({
                   [option.id]: checked,
@@ -210,26 +242,106 @@ function NotificationEditor({
       </SettingsCard>
 
       <SettingsCard
-        title="Notification availability"
-        icon={BellOff}
+        title="Account activity"
+        description="Stay informed about changes to your own resources."
+        icon={ShieldCheck}
       >
-        <div className="rounded-2xl bg-surface-secondary p-5">
-          <p className="font-semibold text-foreground">
-            Delivery coming in a future update
+        <div className="rounded-2xl border border-border bg-surface-secondary p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-light text-primary">
+                <ShieldCheck
+                  size={20}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <p className="font-semibold text-foreground">
+                Collaborative changes
+              </p>
+            </div>
+
+            <span className="rounded-full bg-primary-light px-3 py-1.5 text-xs font-medium text-primary">
+              Always enabled
+            </span>
+          </div>
+
+          <p className="mt-4 text-sm leading-6 text-muted">
+            Whenever another person successfully changes
+            a resource that you own, you receive an
+            account activity notification.
           </p>
 
           <p className="mt-3 text-sm leading-6 text-muted">
-            Your notification preferences are saved,
-            but automatic reminders, browser notifications
-            and email delivery are not yet available.
+            These notifications cannot be disabled.
+            They help you maintain awareness and control
+            over your shared resources.
           </p>
 
           <p className="mt-3 text-sm leading-6 text-muted">
-            You do not need to grant browser notification
-            permissions at this time.
+            Viewing a resource does not generate a
+            collaborative change notification.
           </p>
         </div>
       </SettingsCard>
+
+      <SettingsCard
+        title="Personal reminders"
+        description="Prepare your reminder preferences for future automatic delivery."
+        icon={CalendarClock}
+      >
+        <div className="mb-4 flex items-start gap-3 rounded-xl bg-surface-secondary p-4">
+          <Info
+            size={18}
+            className="mt-0.5 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+
+          <p className="text-sm leading-6 text-muted">
+            Automatic personal reminders are not yet
+            available. Your selections will be saved
+            for when reminder delivery is introduced.
+          </p>
+        </div>
+
+        {!notifications.enabled && (
+          <p className="mb-4 text-sm leading-6 text-muted">
+            Enable optional notifications to change
+            your reminder selections.
+          </p>
+        )}
+
+        <div className="space-y-3">
+          {REMINDER_OPTIONS.map((option) => (
+            <SettingsToggle
+              key={option.id}
+              label={option.label}
+              description={option.description}
+              checked={notifications[option.id]}
+              disabled={optionalControlsDisabled}
+              onChange={(checked) => {
+                void savePreferences({
+                  [option.id]: checked,
+                });
+              }}
+            />
+          ))}
+        </div>
+      </SettingsCard>
+
+      <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+        <p className="text-sm font-medium text-foreground">
+          Notification delivery
+        </p>
+
+        <p className="mt-2 text-sm leading-6 text-muted">
+          Account activity and relationship notifications
+          are delivered within Shangri-La when the
+          corresponding features are available.
+          Browser push notifications and email delivery
+          are not currently supported.
+        </p>
+      </div>
 
       <p className="text-center text-sm text-muted">
         Your notification preferences are saved automatically.

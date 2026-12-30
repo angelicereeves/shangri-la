@@ -28,7 +28,7 @@ export const goalChildOperationLabels: Record<
 };
 
 export function getMilestoneOperations(
-  milestone: GoalMilestone,
+  milestone: Pick<GoalMilestone, "status" | "archivedAt">,
 ): GoalChildOperation[] {
   if (milestone.archivedAt !== undefined) {
     return ["restore"];
@@ -54,7 +54,7 @@ export function getMilestoneOperations(
 }
 
 export function getActionOperations(
-  action: GoalAction,
+  action: Pick<GoalAction, "status" | "archivedAt">,
 ): GoalChildOperation[] {
   if (action.archivedAt !== undefined) {
     return ["restore"];

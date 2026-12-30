@@ -381,6 +381,56 @@ describe.skipIf(!emulator.enabled)("Schedule services against the Firebase emula
     expect((await getDocFromServer(target)).data()!.activities).toEqual(reordered);
   }, 30_000);
 
+  it("rejects an expired approval even while its record remains stored", async () => {
+    const template = await createScheduleTemplate(uid, {
+      name: "Expired approval",
+      type: "custom",
+      color: "emerald",
+      icon: "calendar",
+      activities: [activity],
+      archived: false,
+    });
+    const target = doc(db, "users", uid, "scheduleTemplates", template.id);
+    const revision = doc(db, "users", uid, "scheduleMetadata", "state");
+    const current = (await getDocFromServer(target)).data()!;
+    const currentRevision = (await getDocFromServer(revision)).data()!.revision;
+    const key = current.libraryValidationId;
+    const link = {
+      feature: "library" as const,
+      entityType: "resource" as const,
+      entityId: "expired-approval",
+      autoComplete: false,
+    };
+    const activities = [{ ...activity, link }];
+
+    await adminDb.doc(`users/${uid}/scheduleLibraryValidationRecords/${key}`).update({
+      collection: "scheduleTemplates",
+      id: template.id,
+      baseUpdatedAt: (await adminDb.doc(target.path).get()).get("updatedAt"),
+      lists: { activities },
+      expiresAt: new Date(Date.now() - 1_000),
+    });
+
+    const batch = writeBatch(db);
+    batch.update(target, {
+      activities,
+      libraryValidationId: key,
+      version: current.version + 1,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(revision, {
+      revision: currentRevision + 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    await expect(batch.commit()).rejects.toMatchObject({
+      code: "permission-denied",
+    });
+    expect(
+      (await adminDb.doc(`users/${uid}/scheduleLibraryValidationRecords/${key}`).get()).exists,
+    ).toBe(true);
+  }, 30_000);
+
   it("denies authenticated raw Library links in override and daily-record lists", async () => {
     const link = { feature: "library" as const, entityType: "resource", entityId: "retired", autoComplete: false };
     const customActivity = { ...activity, link };

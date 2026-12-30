@@ -19,6 +19,10 @@ import Avatar from "../../../ui/Avatar";
 
 import HeaderDate from "./HeaderDate";
 
+import {
+  NotificationBell,
+} from "@/features/notifications/components/NotificationBell";
+
 interface AppHeaderProps {
   onOpenMenu?: () => void;
 
@@ -134,6 +138,8 @@ export default function AppHeader({
           "
         >
           <HeaderDate />
+
+          <NotificationBell />
 
           <div
             aria-hidden="true"
