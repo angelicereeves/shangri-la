@@ -188,17 +188,12 @@ export async function sendEmailInvitation(
       let slot: InvitationSlot | null = null;
 
       if (target !== null) {
+        let recipientAllowsRequests = true;
+
         try {
           await assertRecipientAllowsRequests(
             transaction,
             target.userId,
-          );
-
-          slot = await prepareInvitationSlot(
-            transaction,
-            actorUserId,
-            target.userId,
-            now,
           );
         } catch (error) {
           if (
@@ -207,6 +202,22 @@ export async function sendEmailInvitation(
           ) {
             throw error;
           }
+
+          recipientAllowsRequests = false;
+        }
+
+        if (recipientAllowsRequests) {
+          /*
+           * Do not catch prepareInvitationSlot: its
+           * CONNECTION_UNAVAILABLE result is the authoritative
+           * duplicate-pending or active-connection guard.
+           */
+          slot = await prepareInvitationSlot(
+            transaction,
+            actorUserId,
+            target.userId,
+            now,
+          );
         }
       }
 
