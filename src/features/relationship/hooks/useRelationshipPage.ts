@@ -111,6 +111,7 @@ export function useRelationshipPage<T>(
       revision,
       cursors: [...cursors, next],
     });
+    setAttempt((value) => value + 1);
   }
 
   function previousPage() {
@@ -121,6 +122,7 @@ export function useRelationshipPage<T>(
       revision,
       cursors: cursors.slice(0, -1),
     });
+    setAttempt((value) => value + 1);
   }
 
   return {
