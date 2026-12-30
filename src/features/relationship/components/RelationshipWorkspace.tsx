@@ -21,6 +21,7 @@ import RelationshipNavigation, {
 } from "./RelationshipNavigation";
 
 import RelationshipRecordsWorkspace from "./RelationshipRecordsWorkspace";
+import RelationshipConnectionsWorkspace from "./RelationshipConnectionsWorkspace";
 
 import type {
   RelationshipRecordStatus,
@@ -222,15 +223,18 @@ function AuthenticatedRelationshipWorkspace({
           </>
         )}
 
+        {section === "connections" && (
+          <RelationshipConnectionsWorkspace userId={userId} />
+        )}
+
         {section !== "overview" &&
-          section !== "relationships" && (
+          section !== "relationships" &&
+          section !== "connections" && (
             <div className="surface-card space-y-3 p-8">
               <h2 className="section-heading">
-                {section === "connections"
-                  ? "Account connections"
-                  : section === "sharing"
-                    ? "Manage sharing"
-                    : "Shared with you"}
+                {section === "sharing"
+                  ? "Manage sharing"
+                  : "Shared with you"}
               </h2>
 
               <p className="muted-text">
