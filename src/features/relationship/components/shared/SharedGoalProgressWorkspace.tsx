@@ -38,6 +38,8 @@ interface Props {
   target?: CollaborativeMutationTarget;
   mutation?: CollaborativeMutationController;
   editingDisabled?: boolean;
+  otherEditorActive?: boolean;
+  onEditorChange?: (active: boolean) => void;
 }
 
 type EditorSelection =
@@ -53,6 +55,8 @@ export default function SharedGoalProgressWorkspace({
   target,
   mutation,
   editingDisabled = false,
+  otherEditorActive = false,
+  onEditorChange,
 }: Props) {
   const [activeEditor, setActiveEditor] =
     useState<EditorSelection | null>(null);
@@ -75,6 +79,7 @@ export default function SharedGoalProgressWorkspace({
 
   const canOpenEditor =
     !activeEditor &&
+    !otherEditorActive &&
     !editingDisabled &&
     target !== undefined &&
     mutation !== undefined &&
@@ -89,6 +94,12 @@ export default function SharedGoalProgressWorkspace({
 
     mutation?.clearError();
     setActiveEditor(selection);
+    onEditorChange?.(true);
+  }
+
+  function closeEditor() {
+    setActiveEditor(null);
+    onEditorChange?.(false);
   }
 
   const activeRecord =
@@ -124,8 +135,8 @@ export default function SharedGoalProgressWorkspace({
           permissions={effectivePermissions}
           target={target}
           mutation={mutation}
-          disabled={editingDisabled}
-          onClose={() => setActiveEditor(null)}
+          disabled={editingDisabled || otherEditorActive}
+          onClose={closeEditor}
         />
       )}
 

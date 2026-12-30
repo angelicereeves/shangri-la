@@ -228,7 +228,8 @@ export default function SharedGoalEditorShell({
           <button
             type="button"
             className="button-secondary"
-            disabled={mutation.busy}
+            disabled={mutation.busy || mutation.isLocked()}
+            aria-label="Cancel editor"
             onClick={() => void close()}
           >
             Cancel
@@ -237,7 +238,12 @@ export default function SharedGoalEditorShell({
           <button
             type="submit"
             className="button-primary"
-            disabled={blocked || !dirty || !valid}
+            disabled={
+              blocked ||
+              mutation.isLocked() ||
+              !dirty ||
+              !valid
+            }
           >
             {mutation.busy ? "Saving..." : "Save changes"}
           </button>

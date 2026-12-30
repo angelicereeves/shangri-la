@@ -1,5 +1,9 @@
 "use client";
 
+import { useState } from "react";
+
+import SharedGoalChildWorkspace from "./SharedGoalChildWorkspace";
+
 import type {
   GoalCollaborationPermissions,
 } from "../../client/collaboration/goalProgressEligibility";
@@ -24,7 +28,6 @@ import {
   SharedMetric,
   SharedProgress,
   SharedEmpty,
-  SharedTruncationNotice,
 } from "./SharedResourcePresentation";
 
 export default function SharedGoalContent({
@@ -40,6 +43,11 @@ export default function SharedGoalContent({
   mutation?: CollaborativeMutationController;
   editingDisabled?: boolean;
 }) {
+  const [activeWorkspace, setActiveWorkspace] =
+    useState<"milestone" | "action" | "progress" | null>(
+      null,
+    );
+
   const result = sharedGoalContentSchema.safeParse(content);
 
   if (!result.success) {
@@ -51,8 +59,6 @@ export default function SharedGoalContent({
     progress,
     calculatedProgress,
     planning,
-    milestones,
-    actions,
   } = result.data;
 
   return (
@@ -121,79 +127,41 @@ export default function SharedGoalContent({
         </div>
       </SharedSection>
 
-      <SharedSection title="Milestones">
-        {milestones.items.length === 0 && (
-          <SharedEmpty>No shared milestones.</SharedEmpty>
-        )}
+      <SharedGoalChildWorkspace
+        kind="milestone"
+        content={result.data}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+        otherEditorActive={
+          activeWorkspace !== null &&
+          activeWorkspace !== "milestone"
+        }
+        onEditorChange={(active) =>
+          setActiveWorkspace(
+            active ? "milestone" : null,
+          )
+        }
+      />
 
-        {milestones.items.map((milestone) => (
-          <article
-            key={milestone.id}
-            className="space-y-2 rounded-xl border border-border p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="break-words font-semibold">
-                {milestone.title}
-              </h4>
-
-              <span className="badge">
-                {formatSharedLabel(milestone.status)}
-              </span>
-            </div>
-
-            {milestone.targetDate && (
-              <p className="text-sm text-muted">
-                Target: {milestone.targetDate}
-              </p>
-            )}
-          </article>
-        ))}
-
-        {milestones.hasMore && <SharedTruncationNotice />}
-      </SharedSection>
-
-      <SharedSection title="Actions">
-        {actions.items.length === 0 && (
-          <SharedEmpty>No shared actions.</SharedEmpty>
-        )}
-
-        {actions.items.map((action) => (
-          <article
-            key={action.id}
-            className="space-y-2 rounded-xl border border-border p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="break-words font-semibold">
-                {action.title}
-              </h4>
-
-              <span className="badge">
-                {formatSharedLabel(action.status)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <span className="badge">
-                {action.isRequired ? "Required" : "Optional"}
-              </span>
-
-              {action.targetDate && (
-                <span className="badge">
-                  Due {action.targetDate}
-                </span>
-              )}
-
-              {action.estimatedDurationMinutes !== null && (
-                <span className="badge">
-                  {action.estimatedDurationMinutes} min
-                </span>
-              )}
-            </div>
-          </article>
-        ))}
-
-        {actions.hasMore && <SharedTruncationNotice />}
-      </SharedSection>
+      <SharedGoalChildWorkspace
+        kind="action"
+        content={result.data}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+        otherEditorActive={
+          activeWorkspace !== null &&
+          activeWorkspace !== "action"
+        }
+        onEditorChange={(active) =>
+          setActiveWorkspace(
+            active ? "action" : null,
+          )
+        }
+      />
 
       <SharedGoalProgressWorkspace
         content={result.data}
@@ -201,6 +169,15 @@ export default function SharedGoalContent({
         target={target}
         mutation={mutation}
         editingDisabled={editingDisabled}
+        otherEditorActive={
+          activeWorkspace !== null &&
+          activeWorkspace !== "progress"
+        }
+        onEditorChange={(active) =>
+          setActiveWorkspace(
+            active ? "progress" : null,
+          )
+        }
       />
     </div>
   );
