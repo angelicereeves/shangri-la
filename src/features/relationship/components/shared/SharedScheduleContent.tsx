@@ -16,11 +16,13 @@ import type {
 
 import {
   getDailyScheduleEligibility,
+  getScheduleTemplateEligibility,
   type ScheduleCollaborationPermissions,
 } from "../../client/collaboration/scheduleEligibility";
 
 import SharedScheduleProgressEditor from "./SharedScheduleProgressEditor";
 import SharedScheduleTimingEditor from "./SharedScheduleTimingEditor";
+import SharedScheduleTemplateEditor from "./SharedScheduleTemplateEditor";
 
 type DailyScheduleEditorSelection = {
   occurrenceId: string;
@@ -39,6 +41,7 @@ import {
   sharedDailyScheduleRecordContentSchema,
   type SharedScheduleActivity,
   type SharedScheduleActivityProgress,
+  type SharedScheduleTemplateContent,
 } from "@/lib/validation/relationship/projections/schedule";
 
 import {
@@ -127,6 +130,141 @@ function ActivityCard({
   );
 }
 
+type TemplateEditorSelection = {
+  kind: "metadata";
+};
+
+function TemplateWorkspace({
+  template,
+  permissions,
+  target,
+  mutation,
+  editingDisabled,
+  resourceUnavailable,
+}: {
+  template: SharedScheduleTemplateContent;
+  permissions: ScheduleCollaborationPermissions;
+  target: CollaborativeMutationTarget;
+  mutation: CollaborativeMutationController;
+  editingDisabled: boolean;
+  resourceUnavailable: boolean;
+}) {
+  const [editorSelection, setEditorSelection] =
+    useState<TemplateEditorSelection | null>(null);
+
+  const eligibility =
+    getScheduleTemplateEligibility(permissions);
+
+  const canEditTemplate =
+    eligibility.canEditTemplate &&
+    template.version < Number.MAX_SAFE_INTEGER;
+
+  const activeEditor =
+    editorSelection?.kind === "metadata" &&
+    canEditTemplate
+      ? editorSelection
+      : null;
+
+  if (
+    editorSelection !== null &&
+    activeEditor === null
+  ) {
+    setEditorSelection(null);
+  }
+
+  const blocked =
+    editingDisabled ||
+    resourceUnavailable ||
+    mutation.busy ||
+    mutation.uncertain;
+
+  return (
+    <div className="space-y-4">
+      <SharedSection title="Template overview">
+        <div className="space-y-2">
+          <h4 className="break-words font-semibold text-foreground">
+            {template.name}
+          </h4>
+
+          {template.description && (
+            <p className="whitespace-pre-wrap break-words text-sm text-muted">
+              {template.description}
+            </p>
+          )}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SharedMetric
+            label="Template type"
+            value={formatSharedLabel(template.type)}
+          />
+
+          <SharedMetric
+            label="Activities"
+            value={template.activities.length}
+          />
+        </div>
+
+        {eligibility.canEditTemplate &&
+          template.version >= Number.MAX_SAFE_INTEGER && (
+            <p
+              role="status"
+              className="text-sm text-muted"
+            >
+              This template has reached its version limit
+              and cannot be modified.
+            </p>
+          )}
+
+        {activeEditor?.kind === "metadata" ? (
+          <SharedScheduleTemplateEditor
+            mutation={mutation}
+            target={target}
+            template={template}
+            disabled={resourceUnavailable}
+            onClose={() => setEditorSelection(null)}
+          />
+        ) : (
+          canEditTemplate && (
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={blocked || activeEditor !== null}
+              onClick={() => {
+                if (blocked || mutation.isLocked()) return;
+
+                mutation.clearError();
+
+                setEditorSelection({
+                  kind: "metadata",
+                });
+              }}
+            >
+              <Pencil size={16} aria-hidden="true" />
+              Edit template details
+            </button>
+          )
+        )}
+      </SharedSection>
+
+      <SharedSection title="Activities">
+        {template.activities.length === 0 && (
+          <SharedEmpty>No activities in this template.</SharedEmpty>
+        )}
+
+        {[...template.activities]
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((activity) => (
+            <ActivityCard
+              key={activity.id}
+              activity={activity}
+            />
+          ))}
+      </SharedSection>
+    </div>
+  );
+}
+
 export default function SharedScheduleContent({
   resourceType,
   content,
@@ -192,39 +330,19 @@ export default function SharedScheduleContent({
       return <SharedEmpty>Schedule content unavailable.</SharedEmpty>;
     }
 
-    const template = result.data;
-
     return (
-      <div className="space-y-4">
-        <SharedSection title="Template overview">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <SharedMetric
-              label="Template type"
-              value={formatSharedLabel(template.type)}
-            />
-
-            <SharedMetric
-              label="Activities"
-              value={template.activities.length}
-            />
-          </div>
-        </SharedSection>
-
-        <SharedSection title="Activities">
-          {template.activities.length === 0 && (
-            <SharedEmpty>No activities in this template.</SharedEmpty>
-          )}
-
-          {[...template.activities]
-            .sort((a, b) => a.sortOrder - b.sortOrder)
-            .map((activity) => (
-              <ActivityCard
-                key={activity.id}
-                activity={activity}
-              />
-            ))}
-        </SharedSection>
-      </div>
+      <TemplateWorkspace
+        key={JSON.stringify([
+          target.grantId,
+          target.resource,
+        ])}
+        template={result.data}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+        resourceUnavailable={resourceUnavailable}
+      />
     );
   }
 
