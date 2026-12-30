@@ -1,3 +1,7 @@
+import {
+  getScheduleAssignmentCollaborationEligibility,
+} from "../../../shared/collaboration/scheduleAssignmentEligibility";
+
 import type {
   ScheduleActivity,
   ScheduleTemplate,
@@ -89,12 +93,26 @@ export function projectScheduleTemplate(
 
 export function projectScheduleAssignment(
   assignment: ScheduleAssignment,
+  referenceDate: string | null = null,
 ): Record<string, SharedResourceValue> {
+  const eligibility =
+    getScheduleAssignmentCollaborationEligibility(
+      assignment,
+      referenceDate,
+    );
+
   return {
     ...projectCollaborativeAssignmentState(assignment),
 
     stateFingerprint:
       getAssignmentStateFingerprint(assignment),
+
+    collaboration: {
+      detailsEditable: eligibility.detailsEditable,
+      priorityEditable: eligibility.priorityEditable,
+      recurrenceEditable: eligibility.recurrenceEditable,
+      referenceDate: eligibility.referenceDate,
+    },
   };
 }
 

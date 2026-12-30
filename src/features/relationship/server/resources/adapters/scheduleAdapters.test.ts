@@ -624,9 +624,12 @@ describe("Schedule dependency query boundaries", () => {
   it("does not query template dependencies for assignment retrieval", async () => {
     const assignment = createAssignment();
 
-    mocks.get.mockResolvedValueOnce(
-      documentSnapshot(assignment),
-    );
+    mocks.get
+      .mockResolvedValueOnce(documentSnapshot(assignment))
+      .mockResolvedValueOnce({
+        exists: false,
+        data: () => undefined,
+      });
 
     const result =
       await scheduleAssignmentAdapter.readSharedContent(
@@ -642,7 +645,31 @@ describe("Schedule dependency query boundaries", () => {
       priority: assignment.priority,
     });
 
-    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+
+    expect(mocks.get).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        path: `${ownerPath}/preferences/general`,
+      }),
+    );
+
+    expect(mocks.get).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: assignmentPath }),
+    );
+
+    expect(mocks.get).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: overridePath }),
+    );
+
+    expect(result?.content).toMatchObject({
+      collaboration: {
+        detailsEditable: false,
+        priorityEditable: false,
+        recurrenceEditable: false,
+        referenceDate: null,
+      },
+    });
 
     expect(mocks.get).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -681,5 +708,130 @@ describe("Schedule dependency query boundaries", () => {
           `${ownerPath}/${COLLECTIONS.DAILY_RECORDS}/${record.id}`,
       }),
     );
+  });
+});
+
+describe("Schedule assignment owner calendar eligibility", () => {
+  const regional = {
+    timezone: "Europe/Tirane",
+    locale: "en-US",
+    timeFormat: "24-hour",
+    measurementSystem: "metric",
+    weekStartsOn: "monday",
+  };
+
+  async function readAssignment(
+    startDate: string,
+    preferences: unknown,
+  ) {
+    const assignment = createAssignment({
+      enabled: true,
+      recurrence: {
+        type: "daily",
+        startDate,
+      },
+    });
+
+    mocks.get
+      .mockResolvedValueOnce(documentSnapshot(assignment))
+      .mockResolvedValueOnce({
+        exists: true,
+        data: () => preferences,
+      });
+
+    return scheduleAssignmentAdapter.readSharedContent(
+      transaction,
+      reference(scheduleAssignmentAdapter, assignment.id),
+    );
+  }
+
+  it.each([
+    [
+      "Europe/Tirane",
+      "2026-12-31",
+      false,
+    ],
+    [
+      "America/Los_Angeles",
+      "2026-12-30",
+      true,
+    ],
+  ] as const)(
+    "uses the owner timezone %s for assignment eligibility",
+    async (timezone, referenceDate, futureEditable) => {
+      vi.useFakeTimers();
+
+      try {
+        vi.setSystemTime(
+          new Date("2026-12-30T23:30:00.000Z"),
+        );
+
+        const result = await readAssignment(
+          "2026-12-31",
+          {
+            regional: {
+              ...regional,
+              timezone,
+            },
+          },
+        );
+
+        expect(result?.content).toMatchObject({
+          collaboration: {
+            detailsEditable: true,
+            priorityEditable: futureEditable,
+            recurrenceEditable: futureEditable,
+            referenceDate,
+          },
+        });
+
+        expect(mocks.get).toHaveBeenCalledTimes(2);
+
+        expect(mocks.get).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({
+            path: `${ownerPath}/preferences/general`,
+          }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("fails closed for malformed regional preferences", async () => {
+    const result = await readAssignment(
+      "2027-01-01",
+      {
+        regional: {
+          timezone: "invalid-timezone",
+        },
+      },
+    );
+
+    expect(result?.content).toMatchObject({
+      collaboration: {
+        detailsEditable: false,
+        priorityEditable: false,
+        recurrenceEditable: false,
+        referenceDate: null,
+      },
+    });
+  });
+
+  it("propagates unexpected database failures", async () => {
+    const assignment = createAssignment();
+    const failure = new Error("Preferences read failed");
+
+    mocks.get
+      .mockResolvedValueOnce(documentSnapshot(assignment))
+      .mockRejectedValueOnce(failure);
+
+    await expect(
+      scheduleAssignmentAdapter.readSharedContent(
+        transaction,
+        reference(scheduleAssignmentAdapter, assignment.id),
+      ),
+    ).rejects.toBe(failure);
   });
 });

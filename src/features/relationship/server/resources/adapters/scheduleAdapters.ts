@@ -66,6 +66,14 @@ import {
 } from "../../collaboration/schedule/scheduleDependencies";
 
 import {
+  readScheduleOwnerDate,
+} from "../../collaboration/schedule/scheduleOwnerDate";
+
+import {
+  RelationshipDomainError,
+} from "../../../shared/relationshipError";
+
+import {
   projectScheduleTemplate,
   projectScheduleAssignment,
   projectDailyScheduleRecord,
@@ -352,7 +360,29 @@ export const scheduleAssignmentAdapter =
       assignment.label?.trim() ||
       "Schedule assignment",
 
-    project: projectScheduleAssignment,
+    async project(assignment, transaction) {
+      let referenceDate: string | null = null;
+
+      try {
+        referenceDate = await readScheduleOwnerDate(
+          transaction,
+          assignment.userId,
+          new Date().toISOString(),
+        );
+      } catch (error) {
+        if (
+          !(error instanceof RelationshipDomainError) ||
+          error.code !== "CONFLICT"
+        ) {
+          throw error;
+        }
+      }
+
+      return projectScheduleAssignment(
+        assignment,
+        referenceDate,
+      );
+    },
   });
 
 export const dailyScheduleRecordAdapter =

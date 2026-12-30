@@ -138,11 +138,17 @@ describe("getScheduleAssignmentEligibility", () => {
     priority: 10,
     recurrence: {
       type: "daily",
-      startDate: "2026-12-01",
+      startDate: "2027-01-01",
       endDate: null,
       daysOfWeek: [],
     },
     stateFingerprint: "test-fingerprint",
+    collaboration: {
+      detailsEditable: true,
+      priorityEditable: true,
+      recurrenceEditable: true,
+      referenceDate: "2026-12-30",
+    },
   };
 
   const permissions = {
@@ -161,6 +167,7 @@ describe("getScheduleAssignmentEligibility", () => {
       ),
     ).toEqual({
       canEditAssignment: true,
+      canEditPriority: true,
       canEditRecurrence: true,
     });
   });
@@ -176,6 +183,7 @@ describe("getScheduleAssignmentEligibility", () => {
       ),
     ).toEqual({
       canEditAssignment: false,
+      canEditPriority: false,
       canEditRecurrence: false,
     });
   });
@@ -191,6 +199,7 @@ describe("getScheduleAssignmentEligibility", () => {
       ),
     ).toEqual({
       canEditAssignment: true,
+      canEditPriority: true,
       canEditRecurrence: false,
     });
   });
@@ -206,6 +215,7 @@ describe("getScheduleAssignmentEligibility", () => {
       ),
     ).toEqual({
       canEditAssignment: false,
+      canEditPriority: false,
       canEditRecurrence: true,
     });
   });
@@ -221,6 +231,7 @@ describe("getScheduleAssignmentEligibility", () => {
       ),
     ).toEqual({
       canEditAssignment: false,
+      canEditPriority: false,
       canEditRecurrence: false,
     });
   });
@@ -366,5 +377,109 @@ describe("getDailyScheduleEligibility", () => {
     expect(result.position).toBe("today");
     expect(result.canEditTiming).toBe(true);
     expect(result.canEditProgress).toBe(true);
+  });
+});
+
+describe("Schedule assignment collaboration restrictions", () => {
+  const permissions = {
+    canCollaborate: true,
+    capabilities: ["assignment.edit", "recurrence.edit"],
+  };
+
+  const assignment: SharedScheduleAssignmentContent = {
+    label: "Future routine",
+    enabled: true,
+    priority: 10,
+    recurrence: {
+      type: "daily",
+      startDate: "2027-01-01",
+      endDate: null,
+      daysOfWeek: [],
+    },
+    stateFingerprint: "test-fingerprint",
+    collaboration: {
+      detailsEditable: true,
+      priorityEditable: true,
+      recurrenceEditable: true,
+      referenceDate: "2026-12-30",
+    },
+  };
+
+  const readOnly = {
+    canEditAssignment: false,
+    canEditPriority: false,
+    canEditRecurrence: false,
+  };
+
+  it("fails closed for historical projections without collaboration metadata", () => {
+    const legacy = { ...assignment };
+
+    delete legacy.collaboration;
+
+    expect(
+      getScheduleAssignmentEligibility(permissions, legacy),
+    ).toEqual(readOnly);
+  });
+
+  it("allows label editing without priority or recurrence editing", () => {
+    expect(
+      getScheduleAssignmentEligibility(permissions, {
+        ...assignment,
+        collaboration: {
+          detailsEditable: true,
+          priorityEditable: false,
+          recurrenceEditable: false,
+          referenceDate: "2026-12-30",
+        },
+      }),
+    ).toEqual({
+      canEditAssignment: true,
+      canEditPriority: false,
+      canEditRecurrence: false,
+    });
+  });
+
+  it("does not infer priority permission from recurrence access", () => {
+    expect(
+      getScheduleAssignmentEligibility(
+        {
+          canCollaborate: true,
+          capabilities: ["recurrence.edit"],
+        },
+        assignment,
+      ),
+    ).toEqual({
+      canEditAssignment: false,
+      canEditPriority: false,
+      canEditRecurrence: true,
+    });
+  });
+
+  it("requires metadata eligibility before allowing priority editing", () => {
+    expect(
+      getScheduleAssignmentEligibility(permissions, {
+        ...assignment,
+        collaboration: {
+          detailsEditable: false,
+          priorityEditable: true,
+          recurrenceEditable: false,
+          referenceDate: "2026-12-30",
+        },
+      }),
+    ).toEqual(readOnly);
+  });
+
+  it("respects explicit server-side editing restrictions", () => {
+    expect(
+      getScheduleAssignmentEligibility(permissions, {
+        ...assignment,
+        collaboration: {
+          detailsEditable: false,
+          priorityEditable: false,
+          recurrenceEditable: false,
+          referenceDate: null,
+        },
+      }),
+    ).toEqual(readOnly);
   });
 });

@@ -334,6 +334,15 @@ export const sharedScheduleAssignmentStateSchema = z
   })
   .strict();
 
+export const sharedScheduleAssignmentCollaborationSchema = z
+  .object({
+    detailsEditable: z.boolean(),
+    priorityEditable: z.boolean(),
+    recurrenceEditable: z.boolean(),
+    referenceDate: scheduleDateKeySchema.nullable(),
+  })
+  .strict();
+
 export const sharedScheduleAssignmentContentSchema =
   sharedScheduleAssignmentStateSchema
     .extend({
@@ -341,9 +350,44 @@ export const sharedScheduleAssignmentContentSchema =
         .string()
         .min(1)
         .max(8192),
+
+      collaboration:
+        sharedScheduleAssignmentCollaborationSchema.optional(),
     })
     .strict()
     .superRefine((assignment, context) => {
+      const collaboration = assignment.collaboration;
+
+      if (collaboration) {
+        const referenceDate = collaboration.referenceDate;
+
+        const detailsEditable =
+          referenceDate !== null &&
+          assignment.enabled &&
+          (
+            assignment.recurrence.endDate === null ||
+            assignment.recurrence.endDate >= referenceDate
+          );
+
+        const futureEditable =
+          detailsEditable &&
+          referenceDate !== null &&
+          assignment.recurrence.startDate > referenceDate;
+
+        if (
+          collaboration.detailsEditable !== detailsEditable ||
+          collaboration.priorityEditable !== futureEditable ||
+          collaboration.recurrenceEditable !== futureEditable
+        ) {
+          context.addIssue({
+            code: "custom",
+            path: ["collaboration"],
+            message:
+              "Shared assignment collaboration eligibility does not match its state.",
+          });
+        }
+      }
+
       const expectedFingerprint =
         createAssignmentStateFingerprint({
           label: assignment.label,

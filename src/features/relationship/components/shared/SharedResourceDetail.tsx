@@ -255,6 +255,7 @@ export default function SharedResourceDetail({
 
       {resource.resource.module === "schedule" ? (
         <SharedScheduleContent
+          resourceUpdatedAt={summary.updatedAt}
           resourceType={resource.resource.resourceType}
           content={content}
           permissions={permissions}

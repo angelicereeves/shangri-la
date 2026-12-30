@@ -16,6 +16,7 @@ import type {
 
 import {
   getDailyScheduleEligibility,
+  getScheduleAssignmentEligibility,
   getScheduleTemplateEligibility,
   getScheduleTemplateContentEligibility,
   getScheduleTemplateActivityEligibility,
@@ -28,6 +29,10 @@ import SharedScheduleTemplateEditor from "./SharedScheduleTemplateEditor";
 import SharedScheduleTemplateActivityEditor from "./SharedScheduleTemplateActivityEditor";
 import SharedScheduleTemplateActivityRemoveButton from "./SharedScheduleTemplateActivityRemoveButton";
 import SharedScheduleTemplateReorderEditor from "./SharedScheduleTemplateReorderEditor";
+
+import SharedScheduleAssignmentEditor, {
+  type AssignmentEditorMode,
+} from "./SharedScheduleAssignmentEditor";
 
 type DailyScheduleEditorSelection = {
   occurrenceId: string;
@@ -49,6 +54,7 @@ import {
   type SharedScheduleActivity,
   type SharedScheduleActivityProgress,
   type SharedScheduleTemplateContent,
+  type SharedScheduleAssignmentContent,
 } from "@/lib/validation/relationship/projections/schedule";
 
 import {
@@ -473,7 +479,151 @@ function TemplateWorkspace({
   );
 }
 
+function AssignmentWorkspace({
+  assignment,
+  updatedAt,
+  permissions,
+  target,
+  mutation,
+  editingDisabled,
+  resourceUnavailable,
+}: {
+  assignment: SharedScheduleAssignmentContent;
+  updatedAt: string | null;
+  permissions: ScheduleCollaborationPermissions;
+  target: CollaborativeMutationTarget;
+  mutation: CollaborativeMutationController;
+  editingDisabled: boolean;
+  resourceUnavailable: boolean;
+}) {
+  const [activeEditor, setActiveEditor] =
+    useState<AssignmentEditorMode | null>(null);
+
+  const eligibility = getScheduleAssignmentEligibility(
+    permissions,
+    assignment,
+  );
+
+  const disabled =
+    editingDisabled ||
+    resourceUnavailable ||
+    mutation.busy ||
+    mutation.uncertain ||
+    updatedAt === null;
+
+  function openEditor(mode: AssignmentEditorMode) {
+    if (disabled || activeEditor || mutation.isLocked()) return;
+
+    const allowed =
+      mode === "details"
+        ? eligibility.canEditAssignment
+        : eligibility.canEditRecurrence;
+
+    if (!allowed) return;
+
+    mutation.clearError();
+    setActiveEditor(mode);
+  }
+
+  return (
+    <div className="space-y-4">
+      <SharedSection title="Schedule assignment">
+        {assignment.label && (
+          <h4 className="break-words font-semibold text-foreground">
+            {assignment.label}
+          </h4>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <SharedMetric
+            label="Status"
+            value={assignment.enabled ? "Enabled" : "Disabled"}
+          />
+
+          <SharedMetric
+            label="Recurrence"
+            value={formatSharedLabel(assignment.recurrence.type)}
+          />
+
+          <SharedMetric
+            label="Priority"
+            value={assignment.priority}
+          />
+
+          <SharedMetric
+            label="Start date"
+            value={assignment.recurrence.startDate}
+          />
+
+          <SharedMetric
+            label="End date"
+            value={assignment.recurrence.endDate ?? "No end date"}
+          />
+
+          {assignment.recurrence.daysOfWeek.length > 0 && (
+            <SharedMetric
+              label="Scheduled days"
+              value={assignment.recurrence.daysOfWeek
+                .map(formatSharedLabel)
+                .join(", ")}
+            />
+          )}
+        </div>
+      </SharedSection>
+
+      {activeEditor === null && mutation.error && (
+        <p role="alert" className="text-sm text-danger">
+          {mutation.error}
+        </p>
+      )}
+
+      {activeEditor === null && updatedAt !== null && (
+        <div className="flex flex-wrap gap-2">
+          {eligibility.canEditAssignment && (
+            <button
+              type="button"
+              disabled={disabled}
+              className="button-secondary"
+              onClick={() => openEditor("details")}
+            >
+              <Pencil size={16} aria-hidden="true" />
+              Edit assignment
+            </button>
+          )}
+
+          {eligibility.canEditRecurrence && (
+            <button
+              type="button"
+              disabled={disabled}
+              className="button-secondary"
+              onClick={() => openEditor("recurrence")}
+            >
+              <CalendarDays size={16} aria-hidden="true" />
+              Edit recurrence
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeEditor !== null && (
+        <SharedScheduleAssignmentEditor
+          key={activeEditor}
+          mode={activeEditor}
+          assignment={assignment}
+          updatedAt={updatedAt}
+          permissions={permissions}
+          target={target}
+          mutation={mutation}
+          disabled={editingDisabled || resourceUnavailable}
+          onClose={() => setActiveEditor(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function SharedScheduleContent({
+  resourceUpdatedAt = null,
   resourceType,
   content,
   permissions,
@@ -482,6 +632,7 @@ export default function SharedScheduleContent({
   editingDisabled,
   resourceUnavailable,
 }: {
+  resourceUpdatedAt?: string | null;
   resourceType: string;
   content: unknown;
   permissions: ScheduleCollaborationPermissions;
@@ -562,46 +713,20 @@ export default function SharedScheduleContent({
       return <SharedEmpty>Assignment content unavailable.</SharedEmpty>;
     }
 
-    const assignment = result.data;
-
     return (
-      <SharedSection title="Schedule assignment">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SharedMetric
-            label="Status"
-            value={assignment.enabled ? "Enabled" : "Disabled"}
-          />
-
-          <SharedMetric
-            label="Recurrence"
-            value={formatSharedLabel(assignment.recurrence.type)}
-          />
-
-          <SharedMetric
-            label="Priority"
-            value={assignment.priority}
-          />
-
-          <SharedMetric
-            label="Start date"
-            value={assignment.recurrence.startDate}
-          />
-
-          <SharedMetric
-            label="End date"
-            value={assignment.recurrence.endDate ?? "No end date"}
-          />
-
-          {assignment.recurrence.daysOfWeek.length > 0 && (
-            <SharedMetric
-              label="Scheduled days"
-              value={assignment.recurrence.daysOfWeek
-                .map(formatSharedLabel)
-                .join(", ")}
-            />
-          )}
-        </div>
-      </SharedSection>
+      <AssignmentWorkspace
+        key={JSON.stringify([
+          target.grantId,
+          target.resource,
+        ])}
+        assignment={result.data}
+        updatedAt={resourceUpdatedAt}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+        resourceUnavailable={resourceUnavailable}
+      />
     );
   }
 

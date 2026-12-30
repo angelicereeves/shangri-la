@@ -152,16 +152,26 @@ export function getScheduleAssignmentEligibility(
   permissions: ScheduleCollaborationPermissions,
   assignment: SharedScheduleAssignmentContent,
 ) {
+  const collaboration = assignment.collaboration;
+
+  const canEditAssignment =
+    assignment.enabled &&
+    collaboration?.detailsEditable === true &&
+    hasScheduleCapability(
+      permissions,
+      SCHEDULE_ASSIGNMENT_OPERATIONS["assignment.update"].capability,
+    );
+
   return {
-    canEditAssignment:
-      assignment.enabled &&
-      hasScheduleCapability(
-        permissions,
-        SCHEDULE_ASSIGNMENT_OPERATIONS["assignment.update"].capability,
-      ),
+    canEditAssignment,
+
+    canEditPriority:
+      canEditAssignment &&
+      collaboration?.priorityEditable === true,
 
     canEditRecurrence:
       assignment.enabled &&
+      collaboration?.recurrenceEditable === true &&
       hasScheduleCapability(
         permissions,
         SCHEDULE_ASSIGNMENT_OPERATIONS["recurrence.update"].capability,
