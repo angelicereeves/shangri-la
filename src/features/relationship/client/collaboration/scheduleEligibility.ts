@@ -17,7 +17,10 @@ import {
 import type {
   SharedDailyScheduleRecordContent,
   SharedScheduleAssignmentContent,
+  SharedScheduleTemplateContent,
 } from "@/lib/validation/relationship/projections/schedule";
+
+import { SCHEDULE_LIMITS } from "@/config/schedule";
 
 import {
   getScheduleDatePosition,
@@ -66,6 +69,82 @@ export function getScheduleTemplateEligibility(
       permissions,
       SCHEDULE_TEMPLATE_OPERATIONS["activity.reorder"].capability,
     ),
+  };
+}
+
+export function getScheduleTemplateContentEligibility(
+  permissions: ScheduleCollaborationPermissions,
+  template: SharedScheduleTemplateContent,
+) {
+  const capabilities =
+    getScheduleTemplateEligibility(permissions);
+
+  const versionAvailable =
+    Number.isSafeInteger(template.version) &&
+    template.version >= 1 &&
+    template.version < Number.MAX_SAFE_INTEGER;
+
+  const structuralEditable =
+    versionAvailable &&
+    template.collaboration.structuralEditable;
+
+  const activityLimitReached =
+    template.activities.length >=
+    SCHEDULE_LIMITS.activitiesPerTemplate;
+
+  return {
+    versionAvailable,
+    structuralEditable,
+    activityLimitReached,
+
+    canEditTemplate:
+      versionAvailable &&
+      capabilities.canEditTemplate,
+
+    canAddActivity:
+      structuralEditable &&
+      !activityLimitReached &&
+      capabilities.canAddActivity,
+
+    canEditActivity:
+      structuralEditable &&
+      capabilities.canEditActivity,
+
+    canRemoveActivity:
+      structuralEditable &&
+      capabilities.canRemoveActivity,
+
+    canReorderActivities:
+      structuralEditable &&
+      template.activities.length >= 2 &&
+      capabilities.canReorderActivities,
+  };
+}
+
+export function getScheduleTemplateActivityEligibility(
+  permissions: ScheduleCollaborationPermissions,
+  template: SharedScheduleTemplateContent,
+  activityId: string,
+) {
+  const eligibility =
+    getScheduleTemplateContentEligibility(
+      permissions,
+      template,
+    );
+
+  const activity = template.activities.find(
+    (item) => item.id === activityId,
+  );
+
+  return {
+    canEdit:
+      eligibility.canEditActivity &&
+      activity?.collaboration.editable === true,
+
+    canRemove:
+      eligibility.canRemoveActivity &&
+      activity?.collaboration.editable === true &&
+      activity?.collaboration.removable === true,
   };
 }
 

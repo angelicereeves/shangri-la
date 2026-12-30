@@ -17,12 +17,15 @@ import type {
 import {
   getDailyScheduleEligibility,
   getScheduleTemplateEligibility,
+  getScheduleTemplateContentEligibility,
+  getScheduleTemplateActivityEligibility,
   type ScheduleCollaborationPermissions,
 } from "../../client/collaboration/scheduleEligibility";
 
 import SharedScheduleProgressEditor from "./SharedScheduleProgressEditor";
 import SharedScheduleTimingEditor from "./SharedScheduleTimingEditor";
 import SharedScheduleTemplateEditor from "./SharedScheduleTemplateEditor";
+import SharedScheduleTemplateActivityEditor from "./SharedScheduleTemplateActivityEditor";
 
 type DailyScheduleEditorSelection = {
   occurrenceId: string;
@@ -33,6 +36,7 @@ import {
   CalendarDays,
   Clock,
   Pencil,
+  Plus,
 } from "lucide-react";
 
 import {
@@ -130,9 +134,10 @@ function ActivityCard({
   );
 }
 
-type TemplateEditorSelection = {
-  kind: "metadata";
-};
+type TemplateEditorSelection =
+  | { kind: "metadata" }
+  | { kind: "add" }
+  | { kind: "edit"; activityId: string };
 
 function TemplateWorkspace({
   template,
@@ -152,18 +157,33 @@ function TemplateWorkspace({
   const [editorSelection, setEditorSelection] =
     useState<TemplateEditorSelection | null>(null);
 
-  const eligibility =
+  const capabilities =
     getScheduleTemplateEligibility(permissions);
 
+  const eligibility =
+    getScheduleTemplateContentEligibility(
+      permissions,
+      template,
+    );
+
   const canEditTemplate =
-    eligibility.canEditTemplate &&
-    template.version < Number.MAX_SAFE_INTEGER;
+    eligibility.canEditTemplate;
+
+  const selectionEligible =
+    editorSelection === null
+      ? false
+      : editorSelection.kind === "metadata"
+        ? canEditTemplate
+        : editorSelection.kind === "add"
+          ? eligibility.canAddActivity
+          : getScheduleTemplateActivityEligibility(
+              permissions,
+              template,
+              editorSelection.activityId,
+            ).canEdit;
 
   const activeEditor =
-    editorSelection?.kind === "metadata" &&
-    canEditTemplate
-      ? editorSelection
-      : null;
+    selectionEligible ? editorSelection : null;
 
   if (
     editorSelection !== null &&
@@ -177,6 +197,36 @@ function TemplateWorkspace({
     resourceUnavailable ||
     mutation.busy ||
     mutation.uncertain;
+
+  function openEditor(selection: TemplateEditorSelection) {
+    if (
+      blocked ||
+      activeEditor !== null ||
+      mutation.isLocked()
+    ) {
+      return;
+    }
+
+    const allowed =
+      selection.kind === "metadata"
+        ? canEditTemplate
+        : selection.kind === "add"
+          ? eligibility.canAddActivity
+          : getScheduleTemplateActivityEligibility(
+              permissions,
+              template,
+              selection.activityId,
+            ).canEdit;
+
+    if (!allowed) return;
+
+    mutation.clearError();
+    setEditorSelection(selection);
+  }
+
+  function closeEditor() {
+    setEditorSelection(null);
+  }
 
   return (
     <div className="space-y-4">
@@ -205,8 +255,12 @@ function TemplateWorkspace({
           />
         </div>
 
-        {eligibility.canEditTemplate &&
-          template.version >= Number.MAX_SAFE_INTEGER && (
+        {(capabilities.canEditTemplate ||
+          capabilities.canAddActivity ||
+          capabilities.canEditActivity ||
+          capabilities.canRemoveActivity ||
+          capabilities.canReorderActivities) &&
+          !eligibility.versionAvailable && (
             <p
               role="status"
               className="text-sm text-muted"
@@ -222,7 +276,7 @@ function TemplateWorkspace({
             target={target}
             template={template}
             disabled={resourceUnavailable}
-            onClose={() => setEditorSelection(null)}
+            onClose={closeEditor}
           />
         ) : (
           canEditTemplate && (
@@ -230,15 +284,9 @@ function TemplateWorkspace({
               type="button"
               className="button-secondary"
               disabled={blocked || activeEditor !== null}
-              onClick={() => {
-                if (blocked || mutation.isLocked()) return;
-
-                mutation.clearError();
-
-                setEditorSelection({
-                  kind: "metadata",
-                });
-              }}
+              onClick={() =>
+                openEditor({ kind: "metadata" })
+              }
             >
               <Pencil size={16} aria-hidden="true" />
               Edit template details
@@ -248,18 +296,118 @@ function TemplateWorkspace({
       </SharedSection>
 
       <SharedSection title="Activities">
-        {template.activities.length === 0 && (
-          <SharedEmpty>No activities in this template.</SharedEmpty>
+        {activeEditor?.kind === "add" ? (
+          <SharedScheduleTemplateActivityEditor
+            template={template}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            mode={activeEditor}
+            disabled={resourceUnavailable}
+            onClose={closeEditor}
+          />
+        ) : (
+          eligibility.canAddActivity && (
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={blocked || activeEditor !== null}
+              onClick={() =>
+                openEditor({ kind: "add" })
+              }
+            >
+              <Plus size={16} aria-hidden="true" />
+              Add activity
+            </button>
+          )
         )}
+
+        {capabilities.canAddActivity &&
+          eligibility.structuralEditable &&
+          eligibility.activityLimitReached && (
+            <p
+              role="status"
+              className="text-sm text-muted"
+            >
+              This template has reached its activity limit.
+            </p>
+          )}
+
+        {(capabilities.canAddActivity ||
+          capabilities.canEditActivity ||
+          capabilities.canRemoveActivity ||
+          capabilities.canReorderActivities) &&
+          eligibility.versionAvailable &&
+          !eligibility.structuralEditable && (
+            <p
+              role="status"
+              className="text-sm text-muted"
+            >
+              Activity changes are currently unavailable
+              for this template.
+            </p>
+          )}
+
+        {template.activities.length === 0 &&
+          activeEditor?.kind !== "add" && (
+            <SharedEmpty>
+              No activities in this template.
+            </SharedEmpty>
+          )}
 
         {[...template.activities]
           .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((activity) => (
-            <ActivityCard
-              key={activity.id}
-              activity={activity}
-            />
-          ))}
+          .map((activity) => {
+            const activityEligibility =
+              getScheduleTemplateActivityEligibility(
+                permissions,
+                template,
+                activity.id,
+              );
+
+            const editingActivity =
+              activeEditor?.kind === "edit" &&
+              activeEditor.activityId === activity.id;
+
+            return (
+              <ActivityCard
+                key={activity.id}
+                activity={activity}
+              >
+                {editingActivity ? (
+                  <SharedScheduleTemplateActivityEditor
+                    template={template}
+                    permissions={permissions}
+                    target={target}
+                    mutation={mutation}
+                    mode={activeEditor}
+                    disabled={resourceUnavailable}
+                    onClose={closeEditor}
+                  />
+                ) : (
+                  activityEligibility.canEdit && (
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      aria-label={`Edit activity: ${activity.title}`}
+                      disabled={
+                        blocked || activeEditor !== null
+                      }
+                      onClick={() =>
+                        openEditor({
+                          kind: "edit",
+                          activityId: activity.id,
+                        })
+                      }
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                      Edit activity
+                    </button>
+                  )
+                )}
+              </ActivityCard>
+            );
+          })}
       </SharedSection>
     </div>
   );
