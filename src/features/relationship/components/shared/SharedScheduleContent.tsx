@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -19,6 +20,12 @@ import {
 } from "../../client/collaboration/scheduleEligibility";
 
 import SharedScheduleProgressEditor from "./SharedScheduleProgressEditor";
+import SharedScheduleTimingEditor from "./SharedScheduleTimingEditor";
+
+type DailyScheduleEditorSelection = {
+  occurrenceId: string;
+  kind: "progress" | "timing";
+};
 
 import {
   CalendarDays,
@@ -137,8 +144,46 @@ export default function SharedScheduleContent({
   editingDisabled: boolean;
   resourceUnavailable: boolean;
 }) {
-  const [editingOccurrenceId, setEditingOccurrenceId] =
-    useState<string | null>(null);
+  const [editorSelection, setEditorSelection] =
+    useState<DailyScheduleEditorSelection | null>(null);
+
+  const [calendarNow, setCalendarNow] =
+    useState(() => new Date());
+
+  useEffect(() => {
+    if (resourceType !== "daily-record") return;
+
+    function updateCalendar() {
+      setCalendarNow(new Date());
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        updateCalendar();
+      }
+    }
+
+    updateCalendar();
+
+    const interval = window.setInterval(
+      updateCalendar,
+      30_000,
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange,
+    );
+
+    return () => {
+      window.clearInterval(interval);
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange,
+      );
+    };
+  }, [resourceType]);
   if (resourceType === "template") {
     const result =
       sharedScheduleTemplateContentSchema.safeParse(content);
@@ -247,26 +292,36 @@ export default function SharedScheduleContent({
     const eligibility = getDailyScheduleEligibility(
       permissions,
       record,
+      calendarNow,
     );
 
     const canEditProgress =
       eligibility.canEditProgress;
 
-    const activeOccurrenceId =
-      canEditProgress &&
+    const canEditTiming =
+      eligibility.canEditTiming;
+
+    const activeEditor =
+      editorSelection !== null &&
       record.activities.some(
         (item) =>
-          item.occurrenceId === editingOccurrenceId &&
-          item.collaboration.progressEditable,
+          item.occurrenceId === editorSelection.occurrenceId &&
+          (
+            editorSelection.kind === "progress"
+              ? canEditProgress &&
+                item.collaboration.progressEditable
+              : canEditTiming &&
+                item.collaboration.timingEditable
+          ),
       )
-        ? editingOccurrenceId
+        ? editorSelection
         : null;
 
     if (
-      editingOccurrenceId !== null &&
-      activeOccurrenceId === null
+      editorSelection !== null &&
+      activeEditor === null
     ) {
-      setEditingOccurrenceId(null);
+      setEditorSelection(null);
     }
 
     return (
@@ -319,38 +374,74 @@ export default function SharedScheduleContent({
                 activity={item.activity}
                 progress={item.progress}
               >
-                {canEditProgress &&
-                  item.collaboration.progressEditable && (
-                  activeOccurrenceId === item.occurrenceId ? (
+                {activeEditor?.occurrenceId === item.occurrenceId ? (
+                  activeEditor.kind === "progress" ? (
                     <SharedScheduleProgressEditor
                       mutation={mutation}
                       target={target}
                       occurrenceId={item.occurrenceId}
                       progress={item.progress}
                       disabled={resourceUnavailable}
-                      onClose={() => {
-                        setEditingOccurrenceId(null);
-                      }}
+                      onClose={() => setEditorSelection(null)}
                     />
                   ) : (
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      disabled={
-                        editingDisabled ||
-                        activeOccurrenceId !== null
-                      }
-                      onClick={() => {
-                        mutation.clearError();
-                        setEditingOccurrenceId(
-                          item.occurrenceId,
-                        );
-                      }}
-                    >
-                      <Pencil size={16} aria-hidden="true" />
-                      Edit progress
-                    </button>
+                    <SharedScheduleTimingEditor
+                      mutation={mutation}
+                      target={target}
+                      occurrenceId={item.occurrenceId}
+                      timing={item.activity.timing}
+                      dateKey={record.dateKey}
+                      timezone={record.timezone}
+                      disabled={resourceUnavailable}
+                      onClose={() => setEditorSelection(null)}
+                    />
                   )
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {canEditProgress &&
+                      item.collaboration.progressEditable && (
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          disabled={
+                            editingDisabled ||
+                            activeEditor !== null
+                          }
+                          onClick={() => {
+                            mutation.clearError();
+                            setEditorSelection({
+                              occurrenceId: item.occurrenceId,
+                              kind: "progress",
+                            });
+                          }}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                          Edit progress
+                        </button>
+                      )}
+
+                    {canEditTiming &&
+                      item.collaboration.timingEditable && (
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          disabled={
+                            editingDisabled ||
+                            activeEditor !== null
+                          }
+                          onClick={() => {
+                            mutation.clearError();
+                            setEditorSelection({
+                              occurrenceId: item.occurrenceId,
+                              kind: "timing",
+                            });
+                          }}
+                        >
+                          <Clock size={16} aria-hidden="true" />
+                          Edit timing
+                        </button>
+                      )}
+                  </div>
                 )}
               </ActivityCard>
             ))}
