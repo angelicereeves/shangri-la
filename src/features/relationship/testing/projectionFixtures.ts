@@ -109,6 +109,10 @@ export function createDailyScheduleRecordFixture():
       {
         activity: scheduleActivity(),
         occurrenceId: "occurrence-a",
+        collaboration: {
+          progressEditable: true,
+          timingEditable: true,
+        },
         progress: {
           status: "pending",
           startedAt: null,

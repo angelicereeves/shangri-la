@@ -10,6 +10,10 @@ import type {
   SharedResourceViewResponse,
 } from "@/lib/validation/relationship/sharedResourceResponses";
 
+import type {
+  CollaborativeMutationController,
+} from "../../hooks/useCollaborativeMutation";
+
 import SharedScheduleContent from "./SharedScheduleContent";
 import SharedHabitContent from "./SharedHabitContent";
 import SharedGoalContent from "./SharedGoalContent";
@@ -21,6 +25,10 @@ import {
 } from "./SharedResourcePresentation";
 
 interface Props {
+  mutation: CollaborativeMutationController;
+  refreshing: boolean;
+  refreshFailed: boolean;
+  refreshError: string | null;
   resource: SharedResourceViewResponse;
   ownerName?: string;
   onClose: () => void;
@@ -28,6 +36,10 @@ interface Props {
 }
 
 export default function SharedResourceDetail({
+  mutation,
+  refreshing,
+  refreshFailed,
+  refreshError,
   resource,
   ownerName,
   onClose,
@@ -38,6 +50,28 @@ export default function SharedResourceDetail({
     permissions,
     content,
   } = resource;
+
+  const uncertainRequestMatches =
+    mutation.uncertainRequest !== null &&
+    mutation.uncertainRequest.input.grantId ===
+      resource.grantId &&
+    mutation.uncertainRequest.input.resource.module ===
+      resource.resource.module &&
+    mutation.uncertainRequest.input.resource.resourceType ===
+      resource.resource.resourceType &&
+    mutation.uncertainRequest.input.resource.resourceId ===
+      resource.resource.resourceId &&
+    mutation.uncertainRequest.input.resource.ownerUserId ===
+      resource.resource.ownerUserId;
+
+  const resourceUnavailable =
+    refreshing ||
+    refreshFailed;
+
+  const editingDisabled =
+    resourceUnavailable ||
+    mutation.busy ||
+    mutation.uncertain;
 
   return (
     <div className="space-y-5">
@@ -56,9 +90,14 @@ export default function SharedResourceDetail({
             type="button"
             className="button-secondary"
             onClick={onRefresh}
+            disabled={refreshing}
           >
-            <RefreshCw size={17} aria-hidden="true" />
-            Refresh
+            <RefreshCw
+              size={17}
+              className={refreshing ? "motion-safe:animate-spin" : ""}
+              aria-hidden="true"
+            />
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         </div>
 
@@ -136,8 +175,8 @@ export default function SharedResourceDetail({
                 </div>
 
                 <p className="text-sm text-muted">
-                  Collaborative editing controls will be available
-                  in the next implementation stage.
+                  You can perform supported actions permitted
+                  by the resource owner.
                 </p>
               </>
             )}
@@ -145,10 +184,88 @@ export default function SharedResourceDetail({
         </div>
       </div>
 
+      {refreshing && (
+        <div
+          role="status"
+          className="rounded-xl border border-border bg-surface-secondary p-4 text-sm text-muted"
+        >
+          Checking for resource and permission updates...
+        </div>
+      )}
+
+      {refreshFailed && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-xl border border-warning/20 bg-warning/5 p-4"
+        >
+          <p className="font-medium text-warning">
+            Unable to refresh this resource
+          </p>
+
+          <p className="text-sm text-muted">
+            {refreshError}
+          </p>
+
+          <p className="text-sm text-muted">
+            The displayed information may be outdated.
+            Refresh successfully before making changes.
+          </p>
+
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={onRefresh}
+            disabled={refreshing}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {mutation.uncertain && (
+        <div
+          role="alert"
+          className="space-y-3 rounded-xl border border-warning/20 bg-warning/5 p-4"
+        >
+          <p className="font-semibold text-warning">
+            Previous action outcome uncertain
+          </p>
+
+          <p className="text-sm text-muted">
+            Review the refreshed resource before making
+            another change. The previous action may have
+            been completed.
+          </p>
+
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={
+              refreshing ||
+              refreshFailed ||
+              mutation.busy ||
+              !uncertainRequestMatches
+            }
+            onClick={mutation.acknowledgeUncertainOutcome}
+          >
+            I have reviewed the resource
+          </button>
+        </div>
+      )}
+
       {resource.resource.module === "schedule" ? (
         <SharedScheduleContent
           resourceType={resource.resource.resourceType}
           content={content}
+          permissions={permissions}
+          target={{
+            grantId: resource.grantId,
+            expectedGrantRevision: resource.grantRevision,
+            resource: resource.resource,
+          }}
+          mutation={mutation}
+          editingDisabled={editingDisabled}
+          resourceUnavailable={resourceUnavailable}
         />
       ) : resource.resource.module === "habits" ? (
         <SharedHabitContent content={content} />

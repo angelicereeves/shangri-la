@@ -394,6 +394,19 @@ export const sharedScheduleActivityProgressSchema = z
    Shared daily activity record
 ========================================================= */
 
+export const sharedDailyActivityCollaborationSchema = z
+  .object({
+    progressEditable: z.boolean(),
+    timingEditable: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (eligibility) =>
+      !eligibility.timingEditable ||
+      eligibility.progressEditable,
+    "Timing eligibility requires progress eligibility.",
+  );
+
 export const sharedDailyActivityRecordSchema = z
   .object({
     activity: sharedScheduleActivitySchema,
@@ -403,6 +416,9 @@ export const sharedDailyActivityRecordSchema = z
 
     progress:
       sharedScheduleActivityProgressSchema,
+
+    collaboration:
+      sharedDailyActivityCollaborationSchema,
   })
   .strict();
 

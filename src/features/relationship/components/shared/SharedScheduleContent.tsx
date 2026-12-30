@@ -1,6 +1,29 @@
+"use client";
+
+import {
+  useState,
+  type ReactNode,
+} from "react";
+
+import type {
+  CollaborativeMutationTarget,
+} from "../../client/collaboration/collaborativeRequest";
+
+import type {
+  CollaborativeMutationController,
+} from "../../hooks/useCollaborativeMutation";
+
+import {
+  getDailyScheduleEligibility,
+  type ScheduleCollaborationPermissions,
+} from "../../client/collaboration/scheduleEligibility";
+
+import SharedScheduleProgressEditor from "./SharedScheduleProgressEditor";
+
 import {
   CalendarDays,
   Clock,
+  Pencil,
 } from "lucide-react";
 
 import {
@@ -22,9 +45,11 @@ import {
 function ActivityCard({
   activity,
   progress,
+  children,
 }: {
   activity: SharedScheduleActivity;
   progress?: SharedScheduleActivityProgress;
+  children?: ReactNode;
 }) {
   const timing = activity.timing;
 
@@ -90,6 +115,7 @@ function ActivityCard({
           Actual duration: {progress.actualDurationMinutes} minutes
         </p>
       )}
+      {children}
     </article>
   );
 }
@@ -97,10 +123,22 @@ function ActivityCard({
 export default function SharedScheduleContent({
   resourceType,
   content,
+  permissions,
+  target,
+  mutation,
+  editingDisabled,
+  resourceUnavailable,
 }: {
   resourceType: string;
   content: unknown;
+  permissions: ScheduleCollaborationPermissions;
+  target: CollaborativeMutationTarget;
+  mutation: CollaborativeMutationController;
+  editingDisabled: boolean;
+  resourceUnavailable: boolean;
 }) {
+  const [editingOccurrenceId, setEditingOccurrenceId] =
+    useState<string | null>(null);
   if (resourceType === "template") {
     const result =
       sharedScheduleTemplateContentSchema.safeParse(content);
@@ -206,6 +244,31 @@ export default function SharedScheduleContent({
 
     const record = result.data;
 
+    const eligibility = getDailyScheduleEligibility(
+      permissions,
+      record,
+    );
+
+    const canEditProgress =
+      eligibility.canEditProgress;
+
+    const activeOccurrenceId =
+      canEditProgress &&
+      record.activities.some(
+        (item) =>
+          item.occurrenceId === editingOccurrenceId &&
+          item.collaboration.progressEditable,
+      )
+        ? editingOccurrenceId
+        : null;
+
+    if (
+      editingOccurrenceId !== null &&
+      activeOccurrenceId === null
+    ) {
+      setEditingOccurrenceId(null);
+    }
+
     return (
       <div className="space-y-4">
         <SharedSection title="Daily schedule">
@@ -255,7 +318,41 @@ export default function SharedScheduleContent({
                 key={item.occurrenceId}
                 activity={item.activity}
                 progress={item.progress}
-              />
+              >
+                {canEditProgress &&
+                  item.collaboration.progressEditable && (
+                  activeOccurrenceId === item.occurrenceId ? (
+                    <SharedScheduleProgressEditor
+                      mutation={mutation}
+                      target={target}
+                      occurrenceId={item.occurrenceId}
+                      progress={item.progress}
+                      disabled={resourceUnavailable}
+                      onClose={() => {
+                        setEditingOccurrenceId(null);
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={
+                        editingDisabled ||
+                        activeOccurrenceId !== null
+                      }
+                      onClick={() => {
+                        mutation.clearError();
+                        setEditingOccurrenceId(
+                          item.occurrenceId,
+                        );
+                      }}
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                      Edit progress
+                    </button>
+                  )
+                )}
+              </ActivityCard>
             ))}
         </SharedSection>
       </div>

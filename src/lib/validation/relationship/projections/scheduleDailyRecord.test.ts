@@ -70,6 +70,10 @@ function occurrence(
     activity: activity(),
     occurrenceId: "occurrence-a",
     progress: progress(),
+    collaboration: {
+      progressEditable: true,
+      timingEditable: true,
+    },
     ...overrides,
   };
 }
@@ -338,6 +342,8 @@ describe("sharedDailyActivityRecordSchema", () => {
     { occurrenceId: undefined },
     { progress: null },
     { progress: undefined },
+    { collaboration: null },
+    { collaboration: undefined },
   ])("rejects invalid occurrence field %#", (changes) => {
     expect(
       sharedDailyActivityRecordSchema.safeParse({
@@ -448,6 +454,14 @@ describe("sharedDailyScheduleRecordContentSchema", () => {
   it("accepts a finalized daily record", () => {
     const value = dailyRecord({
       finalizedAt: "2026-12-30T00:00:00.000Z",
+      activities: [
+        occurrence({
+          collaboration: {
+            progressEditable: false,
+            timingEditable: false,
+          },
+        }),
+      ],
     });
 
     expect(
@@ -774,6 +788,77 @@ describe("shared daily schedule privacy", () => {
             },
           },
         ],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("shared daily activity collaboration eligibility", () => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, false],
+  ])(
+    "accepts progress=%s and timing=%s",
+    (progressEditable, timingEditable) => {
+      const value = occurrence({
+        collaboration: {
+          progressEditable,
+          timingEditable,
+        },
+      });
+
+      expect(
+        sharedDailyActivityRecordSchema.parse(value),
+      ).toEqual(value);
+    },
+  );
+
+  it.each([
+    undefined,
+    null,
+    {},
+    { progressEditable: true },
+    { timingEditable: true },
+    {
+      progressEditable: false,
+      timingEditable: true,
+    },
+    {
+      progressEditable: "true",
+      timingEditable: true,
+    },
+    {
+      progressEditable: true,
+      timingEditable: 1,
+    },
+  ])("rejects invalid eligibility %#", (collaboration) => {
+    expect(
+      sharedDailyActivityRecordSchema.safeParse({
+        ...occurrence(),
+        collaboration,
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    "link",
+    "linkedRecordId",
+    "reminder",
+    "notes",
+    "privateNotes",
+    "reason",
+    "ownerUserId",
+    "grantId",
+  ])("rejects protected eligibility field %s", (field) => {
+    expect(
+      sharedDailyActivityRecordSchema.safeParse({
+        ...occurrence(),
+        collaboration: {
+          progressEditable: false,
+          timingEditable: false,
+          [field]: "private",
+        },
       }).success,
     ).toBe(false);
   });

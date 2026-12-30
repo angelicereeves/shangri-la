@@ -36,21 +36,47 @@ export function useRelationshipAction(
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
 
+  const [uncertainRequest, setUncertainRequest] =
+    useState<RelationshipApiRequestInput | null>(null);
+
+  const [identity, setIdentity] = useState(() => ({
+    userId,
+  }));
+
+  if (identity.userId !== userId) {
+    setIdentity({ userId });
+    setBusy(false);
+    setError(null);
+    setUncertain(false);
+    setUncertainRequest(null);
+  }
+
   const lock = useRef(false);
+  const uncertainRef = useRef(false);
+
+  const activeIdentity = useRef<
+    typeof identity | null
+  >(null);
   const sessionRef = useRef<AbortController | null>(null);
 
   useLayoutEffect(() => {
     const session = new AbortController();
     sessionRef.current = session;
+    activeIdentity.current = identity;
+    lock.current = false;
+    uncertainRef.current = false;
 
     return () => {
       session.abort();
 
       if (sessionRef.current === session) {
         sessionRef.current = null;
+        activeIdentity.current = null;
+        lock.current = false;
+        uncertainRef.current = false;
       }
     };
-  }, [userId]);
+  }, [identity]);
 
   useRegisterNavigationGuard(
     busy,
@@ -64,12 +90,14 @@ export function useRelationshipAction(
     request: Request,
     successTitle: string,
     confirmation?: () => Promise<boolean>,
+    validateBeforeDispatch?: () => boolean,
   ) {
     const session = sessionRef.current;
 
     if (
+      activeIdentity.current !== identity ||
       lock.current ||
-      uncertain ||
+      uncertainRef.current ||
       !session ||
       session.signal.aborted
     ) {
@@ -80,12 +108,34 @@ export function useRelationshipAction(
     setBusy(true);
     setError(null);
 
+    let dispatched = false;
+
     try {
       if (confirmation && !(await confirmation())) {
         return null;
       }
 
       if (session.signal.aborted) return null;
+
+      if (
+        validateBeforeDispatch &&
+        !validateBeforeDispatch()
+      ) {
+        const message =
+          "The resource or its permissions have changed. Review the latest information before trying again.";
+
+        setError(message);
+
+        notify({
+          title: "Action no longer available",
+          description: message,
+          tone: "error",
+        });
+
+        return null;
+      }
+
+      dispatched = true;
 
       const result = await executeRelationshipRequest(
         request,
@@ -114,22 +164,29 @@ export function useRelationshipAction(
           : "Unable to complete the requested action.";
 
       const outcomeUncertain =
-        !(failure instanceof RelationshipClientError) ||
-        [
+        dispatched &&
+        (
+          !(failure instanceof RelationshipClientError) ||
+          [
           "NETWORK_ERROR",
           "INVALID_RESPONSE",
           "REQUEST_ABORTED",
           "INTERNAL_ERROR",
           "TEMPORARILY_UNAVAILABLE",
-        ].includes(failure.code);
+          ].includes(failure.code)
+        );
 
       setError(message);
 
       if (outcomeUncertain) {
+        uncertainRef.current = true;
+        setUncertainRequest(request);
         setUncertain(true);
       }
 
-      onRefresh();
+      if (dispatched) {
+        onRefresh();
+      }
 
       notify({
         title: outcomeUncertain
@@ -149,9 +206,14 @@ export function useRelationshipAction(
   }
 
   function acknowledgeUncertainOutcome() {
-    if (lock.current) return;
+    if (
+      activeIdentity.current !== identity ||
+      lock.current
+    ) return;
 
+    uncertainRef.current = false;
     setUncertain(false);
+    setUncertainRequest(null);
     setError(null);
   }
 
@@ -160,8 +222,13 @@ export function useRelationshipAction(
     busy,
     error,
     uncertain,
+    uncertainRequest,
     acknowledgeUncertainOutcome,
     isLocked: () => lock.current,
-    clearError: () => setError(null),
+    clearError: () => {
+      if (activeIdentity.current === identity) {
+        setError(null);
+      }
+    },
   };
 }

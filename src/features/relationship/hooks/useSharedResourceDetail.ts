@@ -16,7 +16,8 @@ import type {
 } from "@/lib/validation/relationship/sharedResourceResponses";
 
 interface DetailState {
-  key: string;
+  identity: string;
+  revision: number;
   resource: SharedResourceViewResponse | null;
   error: string | null;
   accessLost: boolean;
@@ -30,11 +31,14 @@ export function useSharedResourceDetail(
   const [state, setState] =
     useState<DetailState | null>(null);
 
-  const key = JSON.stringify([
+  const identity = JSON.stringify([
     userId,
     grantId,
-    revision,
   ]);
+
+  if (state !== null && state.identity !== identity) {
+    setState(null);
+  }
 
   useEffect(() => {
     if (!grantId) return;
@@ -59,7 +63,8 @@ export function useSharedResourceDetail(
         if (controller.signal.aborted) return;
 
         setState({
-          key,
+          identity,
+          revision,
           resource,
           error: null,
           accessLost: false,
@@ -71,31 +76,56 @@ export function useSharedResourceDetail(
           error instanceof RelationshipClientError &&
           isRelationshipAccessError(error);
 
-        setState({
-          key,
-          resource: null,
-          error: accessLost
-            ? "This resource is no longer available to your account."
-            : error instanceof RelationshipClientError
-              ? error.message
-              : "Unable to load this shared resource.",
+        const message = accessLost
+          ? "This resource is no longer available to your account."
+          : error instanceof RelationshipClientError
+            ? error.message
+            : "Unable to load this shared resource.";
+
+        setState((previous) => ({
+          identity,
+          revision,
+          resource:
+            !accessLost &&
+            previous?.identity === identity
+              ? previous.resource
+              : null,
+          error: message,
           accessLost,
-        });
+        }));
       }
     }
 
     void load();
 
     return () => controller.abort();
-  }, [userId, grantId, key]);
+  }, [userId, grantId, identity, revision]);
 
   const current =
-    grantId && state?.key === key ? state : null;
+    grantId && state?.identity === identity
+      ? state
+      : null;
+
+  const pending =
+    Boolean(grantId) &&
+    (
+      !current ||
+      current.revision !== revision
+    );
+
+  const resource = current?.resource ?? null;
 
   return {
-    resource: current?.resource ?? null,
-    loading: Boolean(grantId && !current),
-    error: current?.error ?? null,
+    resource,
+    loading: pending && resource === null,
+    refreshing: pending && resource !== null,
+    refreshFailed:
+      !pending &&
+      resource !== null &&
+      current?.error != null,
+    error: pending
+      ? null
+      : current?.error ?? null,
     accessLost: current?.accessLost ?? false,
   };
 }

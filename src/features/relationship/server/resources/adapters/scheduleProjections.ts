@@ -90,6 +90,19 @@ export function projectDailyScheduleRecord(
         occurrenceId:
           activity.occurrenceId,
 
+        collaboration: {
+          progressEditable:
+            !record.finalizedAt &&
+            !activity.link &&
+            !progress.linkedRecordId,
+
+          timingEditable:
+            !record.finalizedAt &&
+            !activity.link &&
+            !progress.linkedRecordId &&
+            !activity.reminder,
+        },
+
         progress: {
           status: progress.status,
           startedAt:

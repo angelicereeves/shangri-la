@@ -20,6 +20,10 @@ import {
 import ScrollSection from "@/components/shared/ScrollSection";
 
 import {
+  useNavigationGuard,
+} from "@/hooks/useNavigationGuard";
+
+import {
   executeRelationshipRequest,
 } from "../client/relationshipService";
 
@@ -30,6 +34,10 @@ import {
 import {
   useSharedResourceDetail,
 } from "../hooks/useSharedResourceDetail";
+
+import {
+  useCollaborativeMutation,
+} from "../hooks/useCollaborativeMutation";
 
 import SharedResourceCard from "./shared/SharedResourceCard";
 import SharedResourceDetail from "./shared/SharedResourceDetail";
@@ -163,6 +171,21 @@ export default function RelationshipSharedWorkspace({
 }: {
   userId: string;
 }) {
+  return (
+    <RelationshipSharedWorkspaceSession
+      key={userId}
+      userId={userId}
+    />
+  );
+}
+
+function RelationshipSharedWorkspaceSession({
+  userId,
+}: {
+  userId: string;
+}) {
+  const { requestNavigation } = useNavigationGuard();
+
   const [revision, setRevision] = useState(0);
 
   const [connectionId, setConnectionId] =
@@ -180,6 +203,11 @@ export default function RelationshipSharedWorkspace({
   const refresh = useCallback(() => {
     setRevision((value) => value + 1);
   }, []);
+
+  const mutation = useCollaborativeMutation(
+    userId,
+    refresh,
+  );
 
   const connections = useSharedConnections(
     userId,
@@ -276,13 +304,30 @@ export default function RelationshipSharedWorkspace({
   }
 
   function openResource(grantId: string) {
-    setSelectedGrantId(grantId);
-    refresh();
+    if (mutation.isLocked()) return;
+
+    if (selectedGrantId === grantId) {
+      refresh();
+      return;
+    }
+
+    if (selectedGrantId === null) {
+      setSelectedGrantId(grantId);
+      refresh();
+      return;
+    }
+
+    void requestNavigation(() => {
+      setSelectedGrantId(grantId);
+      refresh();
+    });
   }
 
   function closeResource() {
-    setSelectedGrantId(null);
-    refresh();
+    void requestNavigation(() => {
+      setSelectedGrantId(null);
+      refresh();
+    });
   }
 
   function clearFilters() {
@@ -324,7 +369,7 @@ export default function RelationshipSharedWorkspace({
             onClick={refresh}
             disabled={
               selectedGrantId
-                ? detail.loading
+                ? detail.loading || detail.refreshing
                 : resources.loading
             }
           >
@@ -347,6 +392,44 @@ export default function RelationshipSharedWorkspace({
           </p>
         </div>
       </div>
+
+      {mutation.uncertain &&
+        mutation.uncertainRequest &&
+        selectedGrantId !==
+          mutation.uncertainRequest.input.grantId && (
+          <div
+            role="alert"
+            className="space-y-3 rounded-xl border border-warning/20 bg-warning/5 p-4"
+          >
+            <p className="font-semibold text-warning">
+              Unresolved collaborative action
+            </p>
+
+            <p className="text-sm text-muted">
+              A previous collaborative action may have been
+              completed. Further collaborative changes are
+              paused until you review or acknowledge its
+              uncertain outcome.
+            </p>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={mutation.busy}
+                onClick={() => {
+                  const request = mutation.uncertainRequest;
+
+                  if (!request) return;
+
+                  openResource(request.input.grantId);
+                }}
+              >
+                Review affected resource
+              </button>
+            </div>
+          </div>
+        )}
 
       <ScrollSection
         trigger={selectedGrantId ?? "shared-inbox"}
@@ -373,7 +456,7 @@ export default function RelationshipSharedWorkspace({
 
                 Checking access and loading resource...
               </div>
-            ) : detail.error ? (
+            ) : detail.error && !detail.resource ? (
               <div
                 role="alert"
                 className="surface-card space-y-4 p-6"
@@ -393,6 +476,43 @@ export default function RelationshipSharedWorkspace({
                 <p className="text-muted">
                   {detail.error}
                 </p>
+
+                {mutation.uncertain &&
+                  mutation.uncertainRequest?.input.grantId ===
+                    selectedGrantId && (
+                  <div
+                    role="alert"
+                    className="space-y-3 rounded-xl border border-warning/20 bg-warning/5 p-4"
+                  >
+                    <p className="font-semibold text-warning">
+                      Previous action outcome uncertain
+                    </p>
+
+                    <p className="text-sm text-muted">
+                      Your previous action may have been completed.
+                      The resource is currently unavailable, so its
+                      outcome cannot be verified here.
+                    </p>
+
+                    {detail.accessLost ? (
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        disabled={mutation.busy}
+                        onClick={
+                          mutation.acknowledgeUncertainOutcome
+                        }
+                      >
+                        Acknowledge and continue
+                      </button>
+                    ) : (
+                      <p className="text-sm text-muted">
+                        Try loading the resource again before
+                        continuing.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-3">
                   <button
@@ -417,6 +537,11 @@ export default function RelationshipSharedWorkspace({
               </div>
             ) : detail.resource ? (
               <SharedResourceDetail
+                key={detail.resource.grantId}
+                mutation={mutation}
+                refreshing={detail.refreshing}
+                refreshFailed={detail.refreshFailed}
+                refreshError={detail.error}
                 resource={detail.resource}
                 ownerName={ownerName(
                   detail.resource.connectionId,

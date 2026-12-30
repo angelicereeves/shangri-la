@@ -179,3 +179,87 @@ describe("Schedule shared resource projections", () => {
       .not.toContain("private-linked-record");
   });
 });
+
+describe("Daily Schedule collaboration eligibility", () => {
+  it.each([
+    ["ordinary", true, true],
+    ["linked-activity", false, false],
+    ["linked-progress", false, false],
+    ["reminder", true, false],
+    ["finalized", false, false],
+    ["private-notes", true, true],
+  ] as const)(
+    "projects eligibility for %s",
+    (condition, progressEditable, timingEditable) => {
+      const record = createTestDailyScheduleRecord();
+
+      const item = record.activities[0];
+
+      delete item.activity.link;
+      delete item.activity.reminder;
+      delete item.progress.linkedRecordId;
+      delete record.finalizedAt;
+
+      switch (condition) {
+        case "linked-activity":
+          item.activity.link = {
+            feature: "habits",
+            entityType: "habit",
+            entityId: "private-habit-id",
+            autoComplete: true,
+          };
+          break;
+
+        case "linked-progress":
+          item.progress.linkedRecordId =
+            "private-linked-record";
+          break;
+
+        case "reminder":
+          item.activity.reminder = {
+            enabled: true,
+            minutesBefore: 15,
+          };
+          break;
+
+        case "finalized":
+          record.finalizedAt =
+            "2026-12-30T00:00:00.000Z";
+          break;
+
+        case "private-notes":
+          item.activity.notes = "private-activity-notes";
+          item.progress.notes = "private-progress-notes";
+          break;
+      }
+
+      const result = projectDailyScheduleRecord(record);
+
+      expect(result).toMatchObject({
+        activities: [
+          {
+            collaboration: {
+              progressEditable,
+              timingEditable,
+            },
+          },
+        ],
+      });
+
+      const serialized = JSON.stringify(result);
+
+      for (const protectedValue of [
+        '"link":',
+        '"linkedRecordId":',
+        '"reminder":',
+        '"notes":',
+        "private-habit-id",
+        "private-linked-record",
+        "private-activity-notes",
+        "private-progress-notes",
+      ]) {
+        expect(serialized).not.toContain(protectedValue);
+      }
+    },
+  );
+});
