@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 
+import SharedGoalConfigurationWorkspace
+  from "./SharedGoalConfigurationWorkspace";
+
 import SharedGoalChildWorkspace from "./SharedGoalChildWorkspace";
 
 import type {
@@ -44,7 +47,7 @@ export default function SharedGoalContent({
   editingDisabled?: boolean;
 }) {
   const [activeWorkspace, setActiveWorkspace] =
-    useState<"milestone" | "action" | "progress" | null>(
+    useState<"milestone" | "action" | "progress" | "configuration" | null>(
       null,
     );
 
@@ -126,6 +129,23 @@ export default function SharedGoalContent({
           />
         </div>
       </SharedSection>
+
+      <SharedGoalConfigurationWorkspace
+        content={result.data}
+        permissions={permissions}
+        target={target}
+        mutation={mutation}
+        editingDisabled={editingDisabled}
+        otherEditorActive={
+          activeWorkspace !== null &&
+          activeWorkspace !== "configuration"
+        }
+        onEditorChange={(active) =>
+          setActiveWorkspace(
+            active ? "configuration" : null,
+          )
+        }
+      />
 
       <SharedGoalChildWorkspace
         kind="milestone"

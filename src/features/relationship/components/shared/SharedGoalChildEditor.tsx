@@ -46,6 +46,7 @@ import {
   getGoalChildEligibility,
   getGoalChildItemEligibility,
   getGoalChildResourceFingerprint,
+  isGoalActionParentAvailable,
 } from "../../client/collaboration/goalChildEligibility";
 
 import SharedGoalEditorShell from "./SharedGoalEditorShell";
@@ -109,7 +110,10 @@ export default function SharedGoalChildEditor({
     kind,
   );
 
-  const milestones = content.milestones.items;
+  const milestones = content.milestones.items.filter(
+    (milestone) =>
+      isGoalActionParentAvailable(content, milestone.id),
+  );
 
   const selectedParentExists =
     form.milestoneId === "" ||
@@ -117,19 +121,17 @@ export default function SharedGoalChildEditor({
       (milestone) => milestone.id === form.milestoneId,
     );
 
-  const parentUnchanged =
-    isEditing &&
-    form.milestoneId === initial.milestoneId;
-
   const validParent =
     isMilestone ||
-    selectedParentExists ||
-    parentUnchanged;
+    isGoalActionParentAvailable(
+      content,
+      form.milestoneId || null,
+    );
 
   const validation = validateGoalChildDraft(() => {
     if (!validParent) {
       throw new Error(
-        "Select an available parent milestone.",
+        "Select an open, available parent milestone.",
       );
     }
 
@@ -292,12 +294,11 @@ export default function SharedGoalChildEditor({
                   Goal-level action
                 </option>
 
-                {!selectedParentExists &&
-                  parentUnchanged && (
-                    <option value={form.milestoneId}>
-                      Existing milestone (unavailable)
-                    </option>
-                  )}
+                {!selectedParentExists && (
+                  <option value={form.milestoneId} disabled>
+                    Existing milestone (unavailable)
+                  </option>
+                )}
 
                 {milestones.map((milestone) => (
                   <option
@@ -311,7 +312,7 @@ export default function SharedGoalChildEditor({
 
               {content.milestones.hasMore && (
                 <span className="block text-xs text-muted">
-                  Only currently shared milestones are
+                  Only open, currently shared milestones are
                   available for assignment.
                 </span>
               )}

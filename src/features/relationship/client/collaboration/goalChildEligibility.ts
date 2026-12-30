@@ -48,6 +48,27 @@ export function getGoalChildCollection(
     : content.actions;
 }
 
+export function isGoalActionParentAvailable(
+  content: SharedGoalContent,
+  milestoneId: string | null,
+): boolean {
+  if (milestoneId === null) {
+    return true;
+  }
+
+  const parent = content.milestones.items.find(
+    (milestone) => milestone.id === milestoneId,
+  );
+
+  return (
+    parent !== undefined &&
+    (
+      parent.status === "not_started" ||
+      parent.status === "in_progress"
+    )
+  );
+}
+
 export function getGoalChildEligibility(
   permissions: GoalCollaborationPermissions,
   content: SharedGoalContent,
@@ -70,7 +91,6 @@ export function getGoalChildEligibility(
 
   const canProgress =
     writable &&
-    content.goal.status === "active" &&
     permissions.capabilities.includes(
       GOAL_CHILD_PROGRESS_CAPABILITY,
     );
@@ -150,14 +170,35 @@ export function getGoalChildItemEligibility(
     getGoalChildCollection(content, kind)
       .items.some((item) => item.id === child.id);
 
+  const parentAvailable =
+    child !== null &&
+    (
+      !("milestoneId" in child) ||
+      isGoalActionParentAvailable(
+        content,
+        child.milestoneId,
+      )
+    );
+
   return {
-    canEdit: eligibility.canManage && validChild,
+    canEdit:
+      eligibility.canManage &&
+      validChild &&
+      parentAvailable,
 
     transitions:
       eligibility.canProgress &&
       validChild &&
+      parentAvailable &&
       child !== null
-        ? getGoalChildTransitions(child)
+        ? getGoalChildTransitions(child).filter(
+            (transition) =>
+              content.goal.status === "active" ||
+              (
+                transition !== "start" &&
+                transition !== "complete"
+              ),
+          )
         : [],
   };
 }

@@ -64,6 +64,7 @@ const permissions = {
     "history.edit",
     "children.manage",
     "children.progress",
+    "configuration.edit",
   ],
 };
 
@@ -1088,4 +1089,358 @@ describe("Shared Goal structural collaboration", () => {
     expect(button("Add action")?.disabled).toBe(false);
     expect(button("Record progress")?.disabled).toBe(false);
   });
+
+  it("isolates configuration permissions", async () => {
+    await render({
+      permissions: {
+        canCollaborate: true,
+        capabilities: ["configuration.edit"],
+      },
+    });
+
+    expect(button("Edit goal details")).toBeDefined();
+    expect(button("Add milestone")).toBeUndefined();
+    expect(button("Add action")).toBeUndefined();
+    expect(button("Record progress")).toBeUndefined();
+  });
+
+  it("hides configuration editing without permission", async () => {
+    await render({
+      permissions: {
+        canCollaborate: true,
+        capabilities: ["children.manage"],
+      },
+    });
+
+    expect(button("Edit goal details")).toBeUndefined();
+  });
+
+  it("initializes configuration with existing goal values", async () => {
+    await render();
+    await click("Edit goal details");
+
+    expect(input('input[type="text"]').value).toBe(
+      createContent().goal.title,
+    );
+
+    expect(button("Save changes")?.disabled).toBe(true);
+  });
+
+  it("submits only changed goal configuration fields", async () => {
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Updated shared goal",
+    );
+
+    await click("Save changes");
+
+    expectOperation("configuration.update", {
+      expectedVersion: 5,
+      updates: {
+        title: "Updated shared goal",
+      },
+    });
+  });
+
+  it("clears an existing goal priority", async () => {
+    const content = createContent();
+
+    await render({
+      content: {
+        ...content,
+        goal: {
+          ...content.goal,
+          priority: "high",
+        },
+      },
+    });
+
+    await click("Edit goal details");
+    await selectValue("Priority", "");
+    await click("Save changes");
+
+    expectOperation("configuration.update", {
+      expectedVersion: 5,
+      updates: {
+        priority: null,
+      },
+    });
+  });
+
+  it("blocks other workspaces during configuration editing", async () => {
+    await render();
+    await click("Edit goal details");
+
+    expect(button("Add milestone")?.disabled).toBe(true);
+    expect(button("Add action")?.disabled).toBe(true);
+    expect(button("Record progress")?.disabled).toBe(true);
+    expect(container.querySelectorAll("form")).toHaveLength(1);
+  });
+
+  it("blocks configuration during structural editing", async () => {
+    await render();
+    await click("Add milestone");
+
+    expect(button("Edit goal details")?.disabled).toBe(true);
+  });
+
+  it("blocks configuration during progress editing", async () => {
+    await render();
+    await click("Record progress");
+
+    expect(button("Edit goal details")?.disabled).toBe(true);
+  });
+
+  it("preserves configuration drafts after permission revocation", async () => {
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Unsaved goal",
+    );
+
+    await render({
+      permissions: {
+        canCollaborate: false,
+        capabilities: [],
+      },
+    });
+
+    expect(editor()).not.toBeNull();
+    expect(input('input[type="text"]').value).toBe(
+      "Unsaved goal",
+    );
+
+    expect(button("Save changes")?.disabled).toBe(true);
+  });
+
+  it("blocks stale configuration drafts", async () => {
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Unsaved goal",
+    );
+
+    const content = createContent();
+
+    await render({
+      content: {
+        ...content,
+        concurrency: {
+          ...content.concurrency,
+          version: 6,
+        },
+      },
+    });
+
+    expect(editor()).not.toBeNull();
+    expect(button("Save changes")?.disabled).toBe(true);
+  });
+
+  it("protects unsaved configuration drafts", async () => {
+    mocks.canLeave.mockResolvedValue(false);
+
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Unsaved goal",
+    );
+
+    await cancelEditor();
+
+    expect(mocks.canLeave).toHaveBeenCalledTimes(1);
+    expect(editor()).not.toBeNull();
+  });
+
+  it("preserves configuration drafts after failure", async () => {
+    execute.mockRejectedValue(
+      new Error("Unable to update goal."),
+    );
+
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Unsaved goal",
+    );
+
+    await click("Save changes");
+
+    expect(editor()).not.toBeNull();
+    expect(input('input[type="text"]').value).toBe(
+      "Unsaved goal",
+    );
+
+    expect(container.textContent).toContain(
+      "Unable to update goal.",
+    );
+  });
+
+  it("closes successful configuration editors", async () => {
+    execute.mockResolvedValue({ success: true });
+
+    await render();
+    await click("Edit goal details");
+
+    await setInput(
+      'input[type="text"]',
+      "Updated goal",
+    );
+
+    await click("Save changes");
+
+    expect(editor()).toBeNull();
+    expect(button("Edit goal details")?.disabled).toBe(false);
+    expect(button("Add milestone")?.disabled).toBe(false);
+    expect(button("Record progress")?.disabled).toBe(false);
+  });
+
+
+  it.each([
+    "completed",
+    "skipped",
+    "cancelled",
+  ] as const)(
+    "blocks action mutations under a %s milestone",
+    async (status) => {
+      const content = createContent();
+
+      await render({
+        content: {
+          ...content,
+          milestones: {
+            ...content.milestones,
+            items: content.milestones.items.map((item) =>
+              item.id === "milestone-a"
+                ? { ...item, status }
+                : item,
+            ),
+          },
+        },
+      });
+
+      expect(
+        childButton("First action", "Edit"),
+      ).toBeUndefined();
+
+      expect(
+        childButton("First action", "Complete"),
+      ).toBeUndefined();
+
+      expect(
+        childButton("Second action", "Edit"),
+      ).toBeDefined();
+    },
+  );
+
+  it("excludes closed milestones from action assignment", async () => {
+    const content = createContent();
+
+    await render({
+      content: {
+        ...content,
+        milestones: {
+          ...content.milestones,
+          items: content.milestones.items.map((item) =>
+            item.id === "milestone-b"
+              ? { ...item, status: "cancelled" as const }
+              : item,
+          ),
+        },
+      },
+    });
+
+    await click("Add action");
+
+    const options = Array.from(
+      editor()?.querySelectorAll("option") ?? [],
+    );
+
+    expect(
+      options.some(
+        (option) => option.value === "milestone-a",
+      ),
+    ).toBe(true);
+
+    expect(
+      options.some(
+        (option) => option.value === "milestone-b",
+      ),
+    ).toBe(false);
+  });
+
+  it("preserves an action draft when its parent closes", async () => {
+    await render();
+    await clickChild("First action", "Edit");
+
+    await setInput(
+      'input[type="text"]',
+      "Unsaved action",
+    );
+
+    const content = createContent();
+
+    await render({
+      content: {
+        ...content,
+        milestones: {
+          ...content.milestones,
+          items: content.milestones.items.map((item) =>
+            item.id === "milestone-a"
+              ? { ...item, status: "cancelled" as const }
+              : item,
+          ),
+        },
+      },
+    });
+
+    expect(editor()).not.toBeNull();
+
+    expect(input('input[type="text"]').value).toBe(
+      "Unsaved action",
+    );
+
+    expect(button("Save changes")?.disabled).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("exposes permitted transitions while a goal is paused", async () => {
+    const content = createContent();
+
+    await render({
+      content: {
+        ...content,
+        goal: {
+          ...content.goal,
+          status: "paused",
+        },
+      },
+    });
+
+    expect(
+      childButton("First milestone", "Start"),
+    ).toBeUndefined();
+
+    expect(
+      childButton("First milestone", "Complete"),
+    ).toBeUndefined();
+
+    expect(
+      childButton("First milestone", "Skip"),
+    ).toBeDefined();
+
+    expect(
+      childButton("First milestone", "Cancel"),
+    ).toBeDefined();
+  });
+
 });
