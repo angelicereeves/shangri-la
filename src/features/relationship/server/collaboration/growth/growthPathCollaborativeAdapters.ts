@@ -1,7 +1,13 @@
 import "server-only";
 
 import type { Firestore, Transaction } from "firebase-admin/firestore";
-import { z } from "zod";
+import {
+  pathConfigurationPayload,
+  createStepPayload,
+  updateStepPayload,
+  reorderStepPayload,
+  progressStepPayload,
+} from "../../../shared/collaboration/growthPathCollaboration";
 
 import { COLLECTIONS } from "@/config/database";
 import type { GrowthCollectionName } from "@/config/growthPersistence";
@@ -26,47 +32,15 @@ import { prepareGrowthOperationReceipt } from "./growthReceiptPersistence";
 import { withCollaborativeGrowthErrors } from "./growthErrorTranslation";
 import { createGrowthCollaborativeMutationIdentity } from "./growthMutationIdentity";
 
-const pathConfigurationPayload = z.strictObject({
-  expectedVersion: z.number().int().positive(),
-  updates: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
-  }).refine((value) => Object.keys(value).length > 0),
-});
 
-const createStepPayload = z.strictObject({
-  pathId: z.string().min(1),
-  expectedPathVersion: z.number().int().positive(),
-  title: z.string().trim().min(1).max(500),
-  description: z.string().trim().max(5000).optional(),
-});
 
-const updateStepPayload = z.strictObject({
-  entityId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
-  pathId: z.string().min(1),
-  expectedPathVersion: z.number().int().positive(),
-  changes: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
-  }).refine((value) => Object.keys(value).length > 0),
-});
 
-const reorderStepPayload = z.strictObject({
-  entityId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
-  pathId: z.string().min(1),
-  expectedPathVersion: z.number().int().positive(),
-  order: z.number().int().min(0),
-});
 
-const progressStepPayload = z.strictObject({
-  entityId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
-  pathId: z.string().min(1),
-  expectedPathVersion: z.number().int().positive(),
-  status: z.enum(["not-started", "in-progress", "completed"]),
-});
+
+
+
+
+
 
 type PathKind = "configuration" | "create-step" | "update-step" | "reorder-step" | "progress-step";
 

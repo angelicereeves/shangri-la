@@ -1,3 +1,17 @@
+"use client";
+
+import SharedGrowthWorkspace from "./SharedGrowthWorkspace";
+
+import SharedGrowthConfigurationWorkspace
+  from "./SharedGrowthConfigurationWorkspace";
+
+import type {
+  ComponentProps,
+} from "react";
+
+type ConfigurationWorkspaceProps =
+  ComponentProps<typeof SharedGrowthConfigurationWorkspace>;
+
 import {
   sharedGrowthSkillContentSchema,
   sharedGrowthInterestContentSchema,
@@ -14,51 +28,22 @@ import {
   SharedMetric,
   SharedProgress,
   SharedEmpty,
-  SharedTruncationNotice,
 } from "./SharedResourcePresentation";
-
-function GrowthChildCard({
-  title,
-  description,
-  status,
-  detail,
-}: {
-  title: string;
-  description: string | null;
-  status: string;
-  detail?: string;
-}) {
-  return (
-    <article className="space-y-2 rounded-xl border border-border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h4 className="break-words font-semibold">
-          {title}
-        </h4>
-
-        <span className="badge">
-          {formatSharedLabel(status)}
-        </span>
-      </div>
-
-      {description && (
-        <p className="whitespace-pre-wrap break-words text-sm text-muted">
-          {description}
-        </p>
-      )}
-
-      {detail && (
-        <p className="text-sm text-muted">{detail}</p>
-      )}
-    </article>
-  );
-}
 
 export default function SharedGrowthContent({
   resourceType,
   content,
+  permissions,
+  target,
+  mutation,
+  editingDisabled = false,
 }: {
   resourceType: string;
   content: unknown;
+  permissions?: ConfigurationWorkspaceProps["permissions"];
+  target?: ConfigurationWorkspaceProps["target"];
+  mutation?: ConfigurationWorkspaceProps["mutation"];
+  editingDisabled?: boolean;
 }) {
   switch (resourceType) {
     case "skill": {
@@ -68,7 +53,8 @@ export default function SharedGrowthContent({
       if (!result.success) break;
 
       return (
-        <SharedSection title="Skill development">
+        <div className="space-y-4">
+          <SharedSection title="Skill development">
           <div className="grid gap-3 sm:grid-cols-2">
             <SharedMetric
               label="Current proficiency"
@@ -86,7 +72,18 @@ export default function SharedGrowthContent({
                   )}
             />
           </div>
-        </SharedSection>
+          </SharedSection>
+
+          <SharedGrowthConfigurationWorkspace
+            resourceType="skill"
+            resourceLabel="skill"
+            content={result.data}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
+        </div>
       );
     }
 
@@ -97,11 +94,23 @@ export default function SharedGrowthContent({
       if (!result.success) break;
 
       return (
-        <SharedSection title="Interest">
+        <div className="space-y-4">
+          <SharedSection title="Interest">
           <p className="whitespace-pre-wrap break-words">
             {result.data.description ?? "No description provided."}
           </p>
-        </SharedSection>
+          </SharedSection>
+
+          <SharedGrowthConfigurationWorkspace
+            resourceType="interest"
+            resourceLabel="interest"
+            content={result.data}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
+        </div>
       );
     }
 
@@ -112,11 +121,23 @@ export default function SharedGrowthContent({
       if (!result.success) break;
 
       return (
-        <SharedSection title="Personal development">
+        <div className="space-y-4">
+          <SharedSection title="Personal development">
           <p className="whitespace-pre-wrap break-words">
             {result.data.description ?? "No description provided."}
           </p>
-        </SharedSection>
+          </SharedSection>
+
+          <SharedGrowthConfigurationWorkspace
+            resourceType="development-area"
+            resourceLabel="development area"
+            content={result.data}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
+        </div>
       );
     }
 
@@ -127,7 +148,8 @@ export default function SharedGrowthContent({
       if (!result.success) break;
 
       return (
-        <SharedSection title="Career direction">
+        <div className="space-y-4">
+          <SharedSection title="Career direction">
           <div className="grid gap-3 sm:grid-cols-2">
             <SharedMetric
               label="Status"
@@ -139,7 +161,18 @@ export default function SharedGrowthContent({
               value={result.data.targetDate ?? "Not set"}
             />
           </div>
-        </SharedSection>
+          </SharedSection>
+
+          <SharedGrowthConfigurationWorkspace
+            resourceType="career-direction"
+            resourceLabel="career direction"
+            content={result.data}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
+        </div>
       );
     }
 
@@ -150,11 +183,23 @@ export default function SharedGrowthContent({
       if (!result.success) break;
 
       return (
-        <SharedSection title="Career role">
+        <div className="space-y-4">
+          <SharedSection title="Career role">
           <p className="whitespace-pre-wrap break-words">
             {result.data.description ?? "No description provided."}
           </p>
-        </SharedSection>
+          </SharedSection>
+
+          <SharedGrowthConfigurationWorkspace
+            resourceType="career-role"
+            resourceLabel="career role"
+            content={result.data}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
+        </div>
       );
     }
 
@@ -197,27 +242,14 @@ export default function SharedGrowthContent({
             </div>
           </SharedSection>
 
-          <SharedSection title="Learning units">
-            {item.units.items.length === 0 && (
-              <SharedEmpty>No shared learning units.</SharedEmpty>
-            )}
-
-            {item.units.items.map((unit) => (
-              <GrowthChildCard
-                key={unit.id}
-                title={unit.title}
-                description={unit.description}
-                status={unit.status}
-                detail={unit.estimatedDurationMs === null
-                  ? undefined
-                  : `Estimated duration: ${Math.round(
-                      unit.estimatedDurationMs / 60000
-                    )} minutes`}
-              />
-            ))}
-
-            {item.units.hasMore && <SharedTruncationNotice />}
-          </SharedSection>
+          <SharedGrowthWorkspace
+            resourceType="learning-item"
+            content={item}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
         </div>
       );
     }
@@ -256,25 +288,14 @@ export default function SharedGrowthContent({
             </div>
           </SharedSection>
 
-          <SharedSection title="Development steps">
-            {path.steps.items.length === 0 && (
-              <SharedEmpty>No shared development steps.</SharedEmpty>
-            )}
-
-            {path.steps.items.map((step) => (
-              <GrowthChildCard
-                key={step.id}
-                title={step.title}
-                description={step.description}
-                status={step.status}
-                detail={step.targetCompletionDate
-                  ? `Target: ${step.targetCompletionDate}`
-                  : undefined}
-              />
-            ))}
-
-            {path.steps.hasMore && <SharedTruncationNotice />}
-          </SharedSection>
+          <SharedGrowthWorkspace
+            resourceType="path"
+            content={path}
+            permissions={permissions}
+            target={target}
+            mutation={mutation}
+            editingDisabled={editingDisabled}
+          />
         </div>
       );
     }

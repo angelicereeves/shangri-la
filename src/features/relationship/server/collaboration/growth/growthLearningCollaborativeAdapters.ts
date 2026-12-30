@@ -1,7 +1,13 @@
 import "server-only";
 
 import type { Firestore, Transaction } from "firebase-admin/firestore";
-import { z } from "zod";
+import {
+  itemConfigurationPayload,
+  progressPayload,
+  createUnitPayload,
+  updateUnitPayload,
+  progressUnitPayload,
+} from "../../../shared/collaboration/growthLearningCollaboration";
 
 import { COLLECTIONS } from "@/config/database";
 import type { GrowthCollectionName } from "@/config/growthPersistence";
@@ -41,42 +47,15 @@ import { prepareGrowthOperationReceipt } from "./growthReceiptPersistence";
 import { withCollaborativeGrowthErrors } from "./growthErrorTranslation";
 import { createGrowthCollaborativeMutationIdentity } from "./growthMutationIdentity";
 
-const itemConfigurationPayload = z.strictObject({
-  expectedVersion: z.number().int().positive(),
-  updates: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
-  }).refine((value) => Object.keys(value).length > 0),
-});
 
-const progressPayload = z.strictObject({
-  expectedVersion: z.number().int().positive(),
-  progressBasisPoints: z.number().int().min(0).max(10000),
-});
 
-const createUnitPayload = z.strictObject({
-  learningItemId: z.string().min(1),
-  title: z.string().trim().min(1).max(500),
-  description: z.string().trim().max(5000).optional(),
-  order: z.number().int().min(0),
-  estimatedDurationMs: z.number().int().positive().optional(),
-});
 
-const updateUnitPayload = z.strictObject({
-  entityId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
-  changes: z.strictObject({
-    title: z.string().trim().min(1).max(500).optional(),
-    description: z.string().trim().max(5000).nullable().optional(),
-    order: z.number().int().min(0).optional(),
-  }).refine((value) => Object.keys(value).length > 0),
-});
 
-const progressUnitPayload = z.strictObject({
-  entityId: z.string().min(1),
-  expectedVersion: z.number().int().positive(),
-  status: z.enum(["not-started", "in-progress", "completed"]),
-});
+
+
+
+
+
 
 type LearningKind =
   | "configuration"

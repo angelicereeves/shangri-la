@@ -298,6 +298,14 @@ export default function SharedResourceDetail({
         <SharedGrowthContent
           resourceType={resource.resource.resourceType}
           content={content}
+          permissions={permissions}
+          target={{
+            grantId: resource.grantId,
+            expectedGrantRevision: resource.grantRevision,
+            resource: resource.resource,
+          }}
+          mutation={mutation}
+          editingDisabled={editingDisabled}
         />
       ) : (
         <SharedEmpty>
