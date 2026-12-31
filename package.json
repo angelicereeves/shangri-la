@@ -17,6 +17,8 @@
     "emulators:fresh": "node scripts/emulators/start.mjs --fresh",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "node scripts/test-browser.mjs",
+    "test:browser:chromium": "node scripts/test-browser.mjs --project=chromium",
     "test:growth:server": "firebase emulators:exec --config firebase.growth-server-test.json --only auth,firestore --project demo-shangri-la \"node scripts/test-growth-server.mjs\"",
     "test:relationship:integration": "firebase emulators:exec --config firebase.relationship-test.json --only auth,firestore --project demo-shangri-la-relationship \"node scripts/test-relationship-integration.mjs\""
   },
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.51.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",

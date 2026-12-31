@@ -392,6 +392,11 @@ describe("SharedScheduleTemplateActivityFields", () => {
     await change(input("start"), "08:00");
     await change(input("end"), "08:45");
 
+    expect(input("start").className).toContain("min-w-0");
+    expect(input("start").className).toContain("max-w-full");
+    expect(input("end").className).toContain("min-w-0");
+    expect(input("end").className).toContain("max-w-full");
+
     expect(currentDraft.title).toBe("Morning walk");
 
     const result = validate();

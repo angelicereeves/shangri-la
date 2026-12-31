@@ -952,7 +952,7 @@ function ActivityEditorForm({
             {draft.timingMode === "fixed" && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
+                  <div className="min-w-0 space-y-2">
                     <label
                       htmlFor={`${id}-start`}
                       className={LABEL_CLASS_NAME}
@@ -971,7 +971,7 @@ function ActivityEditorForm({
                         )
                       }
                       disabled={busy}
-                      className={INPUT_CLASS_NAME}
+                      className={`${INPUT_CLASS_NAME} min-w-0 max-w-full`}
                     />
 
                     <FieldError
@@ -979,7 +979,7 @@ function ActivityEditorForm({
                     />
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="min-w-0 space-y-2">
                     <label
                       htmlFor={`${id}-end`}
                       className={LABEL_CLASS_NAME}
@@ -998,7 +998,7 @@ function ActivityEditorForm({
                         )
                       }
                       disabled={busy}
-                      className={INPUT_CLASS_NAME}
+                      className={`${INPUT_CLASS_NAME} min-w-0 max-w-full`}
                     />
 
                     <FieldError

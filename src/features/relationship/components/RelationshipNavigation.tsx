@@ -53,7 +53,7 @@ export default function RelationshipNavigation({
   return (
     <nav
       aria-label="Relationship workspace"
-      className="flex gap-2 overflow-x-auto rounded-2xl border border-border bg-surface p-2"
+      className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-surface p-2 sm:grid-cols-5"
     >
       {relationshipSections.map(({ id, label, icon: Icon }) => {
         const active = activeSection === id;
@@ -66,9 +66,9 @@ export default function RelationshipNavigation({
             aria-current={active ? "page" : undefined}
             onClick={() => onChange(id)}
             className={[
-              "flex min-h-12 shrink-0 items-center justify-center gap-2",
-              "rounded-xl px-4 py-3 text-sm font-semibold",
-              "transition-colors sm:flex-1",
+              "flex min-h-12 min-w-0 items-center justify-center gap-2",
+              "rounded-xl px-2 py-3 text-center text-xs font-semibold leading-tight sm:px-3 sm:text-sm",
+              "whitespace-normal transition-colors",
               active
                 ? "bg-primary-soft text-foreground"
                 : "text-muted hover:bg-surface-secondary hover:text-foreground",

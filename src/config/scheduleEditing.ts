@@ -37,3 +37,21 @@ export const SCHEDULE_EDITING_DEFAULTS = {
 
   automaticallyRetryConflictedWrites: false,
 } as const;
+
+/**
+ * Structural editing is opt-in during local development so an accidentally
+ * misconfigured local client cannot write to a live Firebase project. Deployed
+ * environments use the existing authenticated and transactional write paths by
+ * default, with an explicit false value available for a deliberate read-only
+ * deployment.
+ */
+export function isScheduleStructuralWritesEnabled(
+  nodeEnvironment = process.env.NODE_ENV,
+  configuredValue = process.env.NEXT_PUBLIC_ENABLE_SCHEDULE_WRITES,
+): boolean {
+  if (configuredValue === "false") {
+    return false;
+  }
+
+  return nodeEnvironment !== "development" || configuredValue === "true";
+}

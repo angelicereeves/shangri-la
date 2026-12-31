@@ -349,6 +349,11 @@ describe("ScheduleActivityEditor timing", () => {
     await change(input("duration"), "");
     await selectTiming("fixed");
 
+    expect(input("start").className).toContain("min-w-0");
+    expect(input("start").className).toContain("max-w-full");
+    expect(input("end").className).toContain("min-w-0");
+    expect(input("end").className).toContain("max-w-full");
+
     await submit();
 
     expect(onSubmit).toHaveBeenCalledTimes(1);

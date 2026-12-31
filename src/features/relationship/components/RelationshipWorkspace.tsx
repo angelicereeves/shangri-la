@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import RelationshipOverview from "./overview/RelationshipOverview";
 
@@ -28,6 +29,8 @@ function AuthenticatedRelationshipWorkspace({
 }: {
   userId: string;
 }) {
+  const searchParams = useSearchParams();
+
   const [section, setSection] =
     useState<RelationshipSection>("overview");
 
@@ -36,6 +39,28 @@ function AuthenticatedRelationshipWorkspace({
 
   const [createRequested, setCreateRequested] =
     useState(false);
+
+  useEffect(() => {
+    const requested = searchParams.get("section");
+    const validSections: readonly RelationshipSection[] = [
+      "overview",
+      "relationships",
+      "connections",
+      "sharing",
+      "shared-with-me",
+    ];
+
+    if (!requested || !validSections.includes(requested as RelationshipSection)) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setSection(requested as RelationshipSection);
+      setCreateRequested(false);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [searchParams]);
 
   const {
     requestNavigation,
