@@ -197,7 +197,7 @@ export default function ColorPicker({
               />
             </div>
 
-            <div className="min-w-32 flex-1">
+            <div className="min-w-0 flex-1">
               <label
                 htmlFor={`${id}-hex`}
                 className="mb-2 block text-xs font-medium text-muted"
