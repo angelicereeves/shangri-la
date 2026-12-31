@@ -12,6 +12,10 @@ const accountFile = path.resolve(
   process.cwd(),
   "test-results/browser-account.json",
 );
+const accountsFile = path.resolve(
+  process.cwd(),
+  "test-results/browser-accounts.json",
+);
 
 export default async function globalSetup() {
   if (process.env.PLAYWRIGHT_USE_EMULATORS !== "1") {
@@ -30,32 +34,39 @@ export default async function globalSetup() {
   const adminAuth = getAuth(app);
   const firestore = getFirestore(app);
 
-  const uid = `browser-${randomUUID()}`;
-  const email = `${uid}@example.com`;
-  const password = "BrowserTest-Password-123!";
-
-  await adminAuth.createUser({
-    uid,
-    email,
-    password,
-    emailVerified: true,
-    displayName: "Browser Test Account",
+  const accounts = ["owner", "recipient"].map((role) => {
+    const uid = `browser-${role}-${randomUUID()}`;
+    return {
+      role,
+      uid,
+      email: `${uid}@example.com`,
+      password: "BrowserTest-Password-123!",
+    } satisfies BrowserAccount & { role: string };
   });
 
-  await firestore.collection("users").doc(uid).set({
-    uid,
-    email,
-    displayName: "Browser Test Account",
-    firstName: "Browser",
-    role: "user",
-    onboardingStatus: "completed",
-    onboardingVersion: 1,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-    lastLoginAt: FieldValue.serverTimestamp(),
-  });
+  for (const account of accounts) {
+    await adminAuth.createUser({
+      uid: account.uid,
+      email: account.email,
+      password: account.password,
+      emailVerified: true,
+      displayName: `Browser ${account.role} account`,
+    });
 
-  await firestore.collection("users").doc(uid).collection("preferences").doc("general").set({
+    await firestore.collection("users").doc(account.uid).set({
+      uid: account.uid,
+      email: account.email,
+      displayName: `Browser ${account.role} account`,
+      firstName: "Browser",
+      role: "user",
+      onboardingStatus: "completed",
+      onboardingVersion: 1,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      lastLoginAt: FieldValue.serverTimestamp(),
+    });
+
+    await firestore.collection("users").doc(account.uid).collection("preferences").doc("general").set({
     appearance: {
       theme: "emerald",
       midnightAccent: null,
@@ -84,7 +95,7 @@ export default async function globalSetup() {
       showClosingMessage: true,
     },
     notifications: {
-      enabled: false,
+      enabled: true,
       scheduleReminders: false,
       habitReminders: false,
       hydrationReminders: false,
@@ -113,8 +124,10 @@ export default async function globalSetup() {
       learning: true,
     },
     updatedAt: FieldValue.serverTimestamp(),
-  });
+    });
+  }
 
   await mkdir(path.dirname(accountFile), { recursive: true });
-  await writeFile(accountFile, JSON.stringify({ uid, email, password } satisfies BrowserAccount));
+  await writeFile(accountFile, JSON.stringify(accounts[0]));
+  await writeFile(accountsFile, JSON.stringify(accounts));
 }
