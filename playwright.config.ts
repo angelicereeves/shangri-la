@@ -5,6 +5,7 @@ const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3100";
 export default defineConfig({
   testDir: "./tests/browser",
   fullyParallel: false,
+  workers: 1,
   timeout: 45_000,
   expect: { timeout: 10_000 },
   globalSetup: "./tests/browser/global-setup.ts",

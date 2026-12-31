@@ -34,7 +34,7 @@ export default async function globalSetup() {
   const adminAuth = getAuth(app);
   const firestore = getFirestore(app);
 
-  const accounts = ["owner", "recipient"].map((role) => {
+  const accounts = ["owner", "recipient", "sharing-owner", "sharing-recipient"].map((role) => {
     const uid = `browser-${role}-${randomUUID()}`;
     return {
       role,
@@ -125,6 +125,45 @@ export default async function globalSetup() {
     },
     updatedAt: FieldValue.serverTimestamp(),
     });
+
+    if (account.role === "owner") {
+      const now = FieldValue.serverTimestamp();
+      await firestore.doc(`users/${account.uid}/scheduleTemplates/browser-template`).set({
+        id: "browser-template",
+        userId: account.uid,
+        name: "Browser smoke routine",
+        type: "custom",
+        color: "emerald",
+        icon: "calendar",
+        activities: [{
+          id: "browser-morning-activity",
+          title: "Browser morning activity",
+          category: "routine",
+          color: "emerald",
+          icon: "calendar",
+          timing: { mode: "fixed", startTime: "08:00", endTime: "08:30" },
+          priority: "medium",
+          optional: false,
+          sortOrder: 0,
+          createdAt: "2026-12-01T08:00:00.000Z",
+          updatedAt: "2026-12-01T08:00:00.000Z",
+        }],
+        archived: false,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await firestore.doc(`users/${account.uid}/scheduleAssignments/browser-assignment`).set({
+        id: "browser-assignment",
+        userId: account.uid,
+        templateId: "browser-template",
+        recurrence: { type: "daily", startDate: "2026-12-01" },
+        enabled: true,
+        priority: 10,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   await mkdir(path.dirname(accountFile), { recursive: true });
