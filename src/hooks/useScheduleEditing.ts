@@ -38,6 +38,10 @@ import {
   isScheduleDateSaving,
 } from "@/features/schedule/utils/scheduleState";
 
+import {
+  isScheduleStructuralWritesEnabled,
+} from "@/config/scheduleEditing";
+
 import type {
   DateKey,
   EntityId,
@@ -160,12 +164,12 @@ export interface UseScheduleEditingResult
    Editing hook
 ========================================================= */
 
-// Explicit local-development opt-in. Never enable recurring writes here.
-const DATE_SPECIFIC_WRITES_ENABLED: boolean =
-  process.env.NODE_ENV === "development" &&
-  process.env.NEXT_PUBLIC_ENABLE_SCHEDULE_WRITES === "true";
+const STRUCTURAL_WRITES_ENABLED =
+  isScheduleStructuralWritesEnabled();
 
-function isDevelopmentWriteScope(scope: ScheduleEditingPreview["scope"]): boolean {
+function isSupportedWriteScope(
+  scope: ScheduleEditingPreview["scope"],
+): boolean {
   return scope === "this-day";
 }
 
@@ -206,7 +210,10 @@ export function useScheduleEditing():
     setState(createInitialEditingState());
   }
 
-  const applyEnabled = enabled && Boolean(userId) && DATE_SPECIFIC_WRITES_ENABLED;
+  const applyEnabled =
+    enabled &&
+    Boolean(userId) &&
+    STRUCTURAL_WRITES_ENABLED;
 
   const mountedRef = useRef(false);
 
@@ -429,7 +436,7 @@ export function useScheduleEditing():
         throw new Error("Structural schedule writes are currently disabled.");
       }
 
-      if (!isDevelopmentWriteScope(editingPreview.scope)) {
+      if (!isSupportedWriteScope(editingPreview.scope)) {
         throw new Error("Recurring schedule writes are currently disabled.");
       }
 
