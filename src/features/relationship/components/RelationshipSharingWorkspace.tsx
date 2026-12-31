@@ -575,7 +575,11 @@ export default function RelationshipSharingWorkspace({
     function apply() {
       setDefinitionKey(nextKey);
       setSelected([]);
-      setConfiguration(emptyConfiguration());
+      setConfiguration(
+        relationshipId
+          ? defaultSharingConfiguration(connected)
+          : emptyConfiguration(),
+      );
       setValidationError(null);
     }
 

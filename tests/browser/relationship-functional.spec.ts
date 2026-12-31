@@ -150,7 +150,6 @@ test("Growth skill sharing grants view access and revokes it", async ({
     await page.getByRole("button", { name: skillTitle }).click();
     const sharedAccess = page.getByRole("button", { name: /^Shared Allow your connected/ });
     await expect(sharedAccess).toBeEnabled();
-    await sharedAccess.click();
     await expect(sharedAccess).toHaveAttribute("aria-pressed", "true");
     const saveSharing = page.getByRole("button", { name: "Save sharing" });
     await expect(saveSharing).toBeEnabled();
