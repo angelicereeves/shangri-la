@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 
+import { useSearchParams } from "next/navigation";
+
 import {
   Inbox,
   ShieldCheck,
@@ -184,6 +186,7 @@ function RelationshipSharedWorkspaceSession({
 }: {
   userId: string;
 }) {
+  const searchParams = useSearchParams();
   const { requestNavigation } = useNavigationGuard();
 
   const [revision, setRevision] = useState(0);
@@ -198,7 +201,21 @@ function RelationshipSharedWorkspaceSession({
     useState("");
 
   const [selectedGrantId, setSelectedGrantId] =
-    useState<string | null>(null);
+    useState<string | null>(() =>
+      searchParams.get("grantId"),
+    );
+
+  useEffect(() => {
+    const requestedGrantId = searchParams.get("grantId");
+
+    if (requestedGrantId === selectedGrantId) return;
+
+    const timer = window.setTimeout(() => {
+      setSelectedGrantId(requestedGrantId);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [searchParams, selectedGrantId]);
 
   const refresh = useCallback(() => {
     setRevision((value) => value + 1);

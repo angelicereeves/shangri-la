@@ -24,6 +24,8 @@ import {
   NotificationItem,
 } from "./NotificationItem";
 
+import { useNotificationNavigation } from "./useNotificationNavigation";
+
 import {
   NotificationFilterControls,
 } from "./NotificationFilterControls";
@@ -62,6 +64,8 @@ export function NotificationHistoryWorkspace() {
     state.refreshing ||
     state.loadingMore ||
     state.mutating;
+
+  const openNotification = useNotificationNavigation();
 
   const initialLoading =
     state.status === "idle" ||
@@ -414,6 +418,9 @@ export function NotificationHistoryWorkspace() {
                         notificationId,
                         requestedState,
                       );
+                    }}
+                    onOpen={(notification) => {
+                      void openNotification(notification);
                     }}
                   />
                 </li>

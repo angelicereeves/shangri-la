@@ -33,6 +33,7 @@ import RelationshipResourcePicker, {
 } from "./RelationshipResourcePicker";
 
 import RelationshipSharingEditor, {
+  defaultSharingConfiguration,
   isSharingConfigurationValid,
   type SharingConfiguration,
 } from "./RelationshipSharingEditor";
@@ -490,6 +491,21 @@ export default function RelationshipSharingWorkspace({
       )
     );
 
+  const validationGuidance = !editor
+    ? null
+    : !relationship
+      ? "Choose a relationship to continue."
+      : !definition
+        ? "Choose a resource type and select at least one resource."
+        : editor.kind === "create" && selected.length === 0
+          ? "Select at least one resource to share."
+          : !configuration.mode
+            ? "Choose an access level to continue."
+            : configuration.mode === "collaborative" &&
+                configuration.capabilities.length === 0
+              ? "Select at least one collaboration permission."
+              : null;
+
   function resetEditor() {
     setEditor(null);
     setRelationshipId("");
@@ -592,8 +608,20 @@ export default function RelationshipSharingWorkspace({
     if (nextId === relationshipId) return;
 
     function apply() {
+      const nextRelationship = activeRelationships.find(
+        (record) => record.id === nextId,
+      );
+      const nextConnection = discovery.connections.find(
+        (item) =>
+          item.id === nextRelationship?.connectionId &&
+          item.status === "connected" &&
+          item.participant !== null,
+      );
+
       setRelationshipId(nextId);
-      setConfiguration(emptyConfiguration());
+      setConfiguration(
+        defaultSharingConfiguration(nextConnection !== undefined),
+      );
       setValidationError(null);
     }
 
@@ -1130,6 +1158,12 @@ export default function RelationshipSharingWorkspace({
                     </button>
                   )}
               </div>
+            )}
+
+            {!valid && !validationError && !action.error && validationGuidance && (
+              <p className="muted-text text-sm" role="status">
+                {validationGuidance}
+              </p>
             )}
 
             <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-5">

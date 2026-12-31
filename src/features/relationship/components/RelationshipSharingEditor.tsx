@@ -17,6 +17,16 @@ export interface SharingConfiguration {
   capabilities: string[];
 }
 
+/** New shares default to the least-privileged useful access level. */
+export function defaultSharingConfiguration(
+  connected: boolean,
+): SharingConfiguration {
+  return {
+    mode: connected ? "shared" : "associated",
+    capabilities: [],
+  };
+}
+
 const modeDetails = {
   associated: {
     label: "Private association",

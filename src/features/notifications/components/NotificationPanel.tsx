@@ -25,6 +25,8 @@ import {
   NotificationItem,
 } from "./NotificationItem";
 
+import { useNotificationNavigation } from "./useNotificationNavigation";
+
 export interface NotificationPanelProps {
   readonly id: string;
   readonly onClose: () => void;
@@ -55,6 +57,8 @@ export function NotificationPanel({
     state.refreshing ||
     state.loadingMore ||
     state.mutating;
+
+  const openNotification = useNotificationNavigation(onClose);
 
   const initialLoading =
     state.status === "loading" ||
@@ -333,6 +337,9 @@ export function NotificationPanel({
                       notificationId,
                       requestedState,
                     );
+                  }}
+                  onOpen={(notification) => {
+                    void openNotification(notification);
                   }}
                 />
               </li>
